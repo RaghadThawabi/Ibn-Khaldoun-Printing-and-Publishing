@@ -37,8 +37,28 @@ const copy: Record<string, string> = {
   partially_delivered: 'تم التسليم جزئياً', completed: 'مكتمل', on_hold: 'معلّق', cancelled: 'ملغي',
   whatsapp: 'واتساب', messenger: 'ماسنجر', phone: 'اتصال هاتفي', manager_phone: 'هاتف المدير',
   in_person: 'حضوري', internal: 'داخلي', other: 'أخرى',
-  not_required: 'غير مطلوب', waiting: 'بانتظار التصميم', under_review: 'مراجعة', requires_revision: 'يتطلب تعديلاً',
-  approved: 'معتمد', not_started: 'لم يبدأ', delivered: 'تم التسليم',
+};
+const designStatusLabels: Record<string, string> = {
+  waiting: 'لم يبدأ',
+  in_progress: 'قيد التصميم',
+  under_review: 'قيد المراجعة',
+  requires_revision: 'يحتاج تعديلات',
+  approved: 'تمت الموافقة',
+  not_required: 'لا يتطلب تصميم',
+};
+const productionStatusLabels: Record<string, string> = {
+  not_started: 'لم يبدأ',
+  in_progress: 'قيد الإنتاج',
+  on_hold: 'معلّق',
+  ready: 'مكتمل',
+};
+const productStatusLabels: Record<string, string> = {
+  new: 'جديد',
+  in_progress: 'قيد العمل',
+  ready: 'جاهز',
+  delivered: 'تم التسليم',
+  on_hold: 'معلّق',
+  cancelled: 'ملغي',
 };
 const roleNames: Record<string, string> = {
   admin: 'مدير النظام', manager: 'مدير', order_reception: 'استقبال الطلبات', designer: 'مصمم',
@@ -47,6 +67,7 @@ const roleNames: Record<string, string> = {
 const statusClass = (s: string) => ['on_hold', 'cancelled'].includes(s) ? 'badge badge-red' :
   ['new', 'in_progress', 'partially_ready'].includes(s) ? 'badge badge-warn' : 'badge';
 const displayStatus = (s?: string | null) => s ? copy[s] || s : '—';
+const displayStageStatus = (labels: Record<string, string>, status: string) => labels[status] || status;
 const niceDate = (d?: string | null) => d ? new Intl.DateTimeFormat('ar', { dateStyle: 'medium' }).format(new Date(d)) : 'غير محدد';
 const errText = (e: unknown) => e instanceof Error ? e.message : 'تعذّر إتمام العملية. حاول مرة أخرى.';
 
@@ -464,7 +485,7 @@ function OrderDetail() {
             const canUpdateThisDesign = canEditOrder || (role === 'designer' && (!item.designerUserId || item.designerUserId === profile.data?.user?.id));
             return <div className="item-form" key={item.id}>
               <div className="inline" style={{ justifyContent: 'space-between' }}>
-                <strong>{item.productName}</strong><span className={statusClass(item.status)}>{displayStatus(item.status)}</span>
+                <strong>{item.productName}</strong><span className={statusClass(item.status)}>{displayStageStatus(productStatusLabels, item.status)}</span>
               </div>
               <div className="meta-row"><span>الكمية</span><strong>{item.quantity} {item.unit || ''}</strong></div>
               {item.dimensions && <div className="meta-row"><span>المقاس</span><strong>{item.dimensions}</strong></div>}
@@ -474,19 +495,19 @@ function OrderDetail() {
                 {canEditDesign ? <div className="field">
                   <label htmlFor={`select-design-status-${item.id}`}>حالة التصميم</label>
                   <select id={`select-design-status-${item.id}`} className="select" value={item.designStatus} disabled={!canUpdateThisDesign} onChange={e => void updateItemValue(item.id, 'designStatus', e.target.value)} data-testid={`select-design-status-${item.id}`}>
-                    {['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved'].map(s => <option key={s} value={s}>{displayStatus(s)}</option>)}
+                    {Object.entries(designStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
-                </div> : <div className="meta-row"><span>حالة التصميم</span><strong>{displayStatus(item.designStatus)}</strong></div>}
+                </div> : <div className="meta-row"><span>حالة التصميم</span><strong>{displayStageStatus(designStatusLabels, item.designStatus)}</strong></div>}
                 {canEditProduction ? <div className="field">
                   <label htmlFor={`select-production-status-${item.id}`}>حالة الإنتاج</label>
                   <select id={`select-production-status-${item.id}`} className="select" value={item.productionStatus} onChange={e => void updateItemValue(item.id, 'productionStatus', e.target.value)} data-testid={`select-production-status-${item.id}`}>
-                    {['not_started', 'in_progress', 'on_hold', 'ready'].map(s => <option key={s} value={s}>{displayStatus(s)}</option>)}
+                    {Object.entries(productionStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
-                </div> : <div className="meta-row"><span>حالة الإنتاج</span><strong>{displayStatus(item.productionStatus)}</strong></div>}
+                </div> : <div className="meta-row"><span>حالة الإنتاج</span><strong>{displayStageStatus(productionStatusLabels, item.productionStatus)}</strong></div>}
                 {canEditProduction ? <div className="field">
                   <label htmlFor={`select-item-status-${item.id}`}>حالة المنتج</label>
                   <select id={`select-item-status-${item.id}`} className="select" value={item.status} onChange={e => void updateItemValue(item.id, 'status', e.target.value)} data-testid={`select-item-status-${item.id}`}>
-                    {['new', 'in_progress', 'ready', 'delivered', 'on_hold', 'cancelled'].map(s => <option key={s} value={s}>{displayStatus(s)}</option>)}
+                    {Object.entries(productStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </div> : null}
               </div>
