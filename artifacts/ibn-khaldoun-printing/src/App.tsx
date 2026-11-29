@@ -87,13 +87,77 @@ function Home() {
   </div>;
 }
 function AuthStatus() {
+  const clerk = useClerk();
   const { data, isLoading, isError, refetch } = useGetMyAppProfile();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
+  const signOutAndOpenSignUp = async () => {
+    setSigningOut(true);
+    setSignOutError('');
+    try {
+      await clerk.signOut({ redirectUrl: `${basePath}/sign-up` });
+    } catch (error) {
+      setSigningOut(false);
+      setSignOutError(errText(error));
+    }
+  };
   if (isLoading) return <main className="page-content"><Busy label="جارٍ التحقق من صلاحية الوصول" /></main>;
   if (isError) return <main className="page-content"><ErrorBox retry={() => void refetch()} /></main>;
   const pending = data?.state === 'pending_invitation';
   const needsSetup = data?.state === 'setup_required';
   const suspended = data?.state === 'suspended';
-  return <div className="welcome" dir="rtl"><section className="welcome-aside"><div className="brand-row" style={{ border: 0 }}><div className="brand-mark">خ</div><strong>مطبعة ابن خلدون</strong></div><div className="welcome-copy"><h1>{pending ? 'حسابك بانتظار التفعيل.' : suspended ? 'تم إيقاف هذا الحساب.' : 'نجهّز مساحة العمل.'}</h1><p>{pending ? 'لم يُفعّل مدير النظام هذا الحساب بعد.' : suspended ? 'تواصل مع مدير النظام إذا كنت تعتقد أن هذا الإيقاف غير مقصود.' : needsSetup ? 'لم يُجهّز المسؤول الأول بعد. عيّن بريده في INITIAL_ADMIN_EMAIL ثم أنشئ حسابه.' : 'لم يكتمل إعداد وصول الشركة بعد. يرجى التواصل مع مدير النظام.'}</p></div><div>بوابة فريق العمل</div></section><section className="welcome-main"><div className="panel" style={{ maxWidth: 420 }}><div className="empty-mark"><ShieldCheck /></div><h2 style={{ marginTop: 0 }}>{pending ? 'دعوة قيد الانتظار' : suspended ? 'الوصول موقوف' : needsSetup ? 'الإعداد مطلوب' : 'تعذّر التحقق من الوصول'}</h2><p style={{ color: '#718080', lineHeight: 1.8 }}>لا يمكن عرض بيانات العمل قبل تفعيل الوصول. إذا كنت تتوقع صلاحية نشطة، تواصل مع مسؤول النظام.</p><button className="btn btn-outline" onClick={() => void refetch()} data-testid="button-check-access">التحقق مجدداً</button></div></section></div>;
+  return (
+    <div className="welcome" dir="rtl">
+      <section className="welcome-aside">
+        <div className="brand-row" style={{ border: 0 }}>
+          <div className="brand-mark">خ</div>
+          <strong>مطبعة ابن خلدون</strong>
+        </div>
+        <div className="welcome-copy">
+          <h1>{pending ? 'حسابك بانتظار التفعيل.' : suspended ? 'تم إيقاف هذا الحساب.' : 'نجهّز مساحة العمل.'}</h1>
+          <p>
+            {pending
+              ? 'لم يُفعّل مدير النظام هذا الحساب بعد.'
+              : suspended
+                ? 'تواصل مع مدير النظام إذا كنت تعتقد أن هذا الإيقاف غير مقصود.'
+                : needsSetup
+                  ? 'لم يُجهّز المسؤول الأول بعد. عيّن بريده في INITIAL_ADMIN_EMAIL ثم أنشئ حسابه.'
+                  : 'لم يكتمل إعداد وصول الشركة بعد. يرجى التواصل مع مدير النظام.'}
+          </p>
+        </div>
+        <div>بوابة فريق العمل</div>
+      </section>
+      <section className="welcome-main">
+        <div className="panel" style={{ maxWidth: 420 }}>
+          <div className="empty-mark"><ShieldCheck /></div>
+          <h2 style={{ marginTop: 0 }}>
+            {pending ? 'دعوة قيد الانتظار' : suspended ? 'الوصول موقوف' : needsSetup ? 'الإعداد مطلوب' : 'تعذّر التحقق من الوصول'}
+          </h2>
+          <p style={{ color: '#718080', lineHeight: 1.8 }}>
+            لا يمكن عرض بيانات العمل قبل تفعيل الوصول. إذا كنت تتوقع صلاحية نشطة، تواصل مع مسؤول النظام.
+          </p>
+          <div className="stack">
+            <button className="btn btn-outline" onClick={() => void refetch()} data-testid="button-check-access">
+              التحقق مجدداً
+            </button>
+            {pending && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => void signOutAndOpenSignUp()}
+                disabled={signingOut}
+                data-testid="button-signout-pending"
+              >
+                <LogOut size={17} />
+                {signingOut ? 'جارٍ تسجيل الخروج...' : 'تسجيل الخروج ثم إنشاء حساب'}
+              </button>
+            )}
+          </div>
+          {signOutError && <p role="alert" style={{ color: '#a64434' }}>{signOutError}</p>}
+        </div>
+      </section>
+    </div>
+  );
 }
 function SignInPage() { return <div className="welcome-main" style={{ minHeight: '100dvh' }}><SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} /></div>; }
 function SignUpPage() { return <div className="welcome-main" style={{ minHeight: '100dvh' }}><SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} /></div>; }
