@@ -422,6 +422,78 @@ export interface OrderListItem {
   createdAt: string;
 }
 
+export type ProjectBoardStage = typeof ProjectBoardStage[keyof typeof ProjectBoardStage];
+
+
+export const ProjectBoardStage = {
+  new: 'new',
+  in_design: 'in_design',
+  awaiting_approval: 'awaiting_approval',
+  in_production: 'in_production',
+  ready_for_delivery: 'ready_for_delivery',
+  delivered: 'delivered',
+  on_hold: 'on_hold',
+  cancelled: 'cancelled',
+} as const;
+
+export interface ProjectBoardProgress {
+  /** @minimum 0 */
+  newCount: number;
+  /** @minimum 0 */
+  designCount: number;
+  /** @minimum 0 */
+  awaitingApprovalCount: number;
+  /** @minimum 0 */
+  productionCount: number;
+  /** @minimum 0 */
+  readyCount: number;
+  /** @minimum 0 */
+  deliveredCount: number;
+  /** @minimum 0 */
+  onHoldCount: number;
+  /** @minimum 0 */
+  cancelledCount: number;
+}
+
+export interface ProjectBoardOrder {
+  id: number;
+  orderNumber: string;
+  customerName: string;
+  branchId: number;
+  branchName: string;
+  /** @nullable */
+  responsibleUserId?: string | null;
+  /** @nullable */
+  responsibleName?: string | null;
+  /** @minimum 0 */
+  itemCount: number;
+  createdAt: string;
+  /** @nullable */
+  requestedDeliveryDate?: string | null;
+  status: OrderStatus;
+  stage: ProjectBoardStage;
+  progress: ProjectBoardProgress;
+  isOverdue: boolean;
+}
+
+export interface ProjectBoardSummary {
+  /** @minimum 0 */
+  totalActiveOrders: number;
+  /** @minimum 0 */
+  productionOrders: number;
+  /** @minimum 0 */
+  readyForDeliveryOrders: number;
+  /** @minimum 0 */
+  deliveredOrders: number;
+  /** @minimum 0 */
+  overdueOrders: number;
+}
+
+export interface ProjectBoardResponse {
+  orders: ProjectBoardOrder[];
+  summary: ProjectBoardSummary;
+}
+
 export type OrderDetail = OrderListItem & ({
   /** @nullable */
   sourceDetails?: string | null;
@@ -511,6 +583,39 @@ search?: string;
  * @maximum 100
  */
 limit?: number;
+};
+
+export type GetProjectBoardParams = {
+branchId?: number;
+/**
+ * Use "unassigned" to show orders without a responsible employee.
+ */
+responsibleUserId?: string;
+status?: OrderStatus;
+/**
+ * @pattern ^\d{4}-\d{2}-\d{2}$
+ */
+createdFrom?: string;
+/**
+ * @pattern ^\d{4}-\d{2}-\d{2}$
+ */
+createdTo?: string;
+/**
+ * @pattern ^\d{4}-\d{2}-\d{2}$
+ */
+deliveryFrom?: string;
+/**
+ * @pattern ^\d{4}-\d{2}-\d{2}$
+ */
+deliveryTo?: string;
+/**
+ * @maxLength 120
+ */
+customerSearch?: string;
+/**
+ * @maxLength 32
+ */
+orderNumberSearch?: string;
 };
 
 export type ListOrdersParams = {

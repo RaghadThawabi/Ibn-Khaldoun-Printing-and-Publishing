@@ -40,6 +40,7 @@ import type {
   DesignerTask,
   ErrorEnvelope,
   FindPossibleDuplicateOrdersParams,
+  GetProjectBoardParams,
   HealthStatus,
   IncomingReference,
   IncomingReferenceInput,
@@ -55,6 +56,7 @@ import type {
   OrderListItem,
   OrderUpdate,
   PossibleDuplicate,
+  ProjectBoardResponse,
   UploadUrlRequest,
   UploadUrlResponse,
   UserInvitation,
@@ -1516,6 +1518,114 @@ export const useUpdateCustomer = <TError = ErrorType<ErrorEnvelope>,
       > => {
       return useMutation(getUpdateCustomerMutationOptions(options), queryClient);
     }
+
+export const getGetProjectBoardUrl = (params?: GetProjectBoardParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/orders/project-board?${stringifiedParams}` : `/api/orders/project-board`
+}
+
+/**
+ * @summary Get branch-scoped order board data and summaries
+ */
+export const getProjectBoard = async (params?: GetProjectBoardParams, options?: Parameters<typeof customFetch>[1]): Promise<ProjectBoardResponse> => {
+
+  return customFetch<ProjectBoardResponse>(getGetProjectBoardUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetProjectBoardQueryKey = (params?: GetProjectBoardParams,) => {
+    return [
+    `/api/orders/project-board`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetProjectBoardQueryOptions = <TData = Awaited<ReturnType<typeof getProjectBoard>>, TError = ErrorType<ErrorEnvelope>>(params?: GetProjectBoardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectBoard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProjectBoardQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProjectBoard>>> = ({ signal }) => getProjectBoard(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProjectBoard>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProjectBoardQueryResult = NonNullable<Awaited<ReturnType<typeof getProjectBoard>>>
+export type GetProjectBoardQueryError = ErrorType<ErrorEnvelope>
+
+
+export function useGetProjectBoard<TData = Awaited<ReturnType<typeof getProjectBoard>>, TError = ErrorType<ErrorEnvelope>>(
+ params: undefined |  GetProjectBoardParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectBoard>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectBoard>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectBoard>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectBoard<TData = Awaited<ReturnType<typeof getProjectBoard>>, TError = ErrorType<ErrorEnvelope>>(
+ params?: GetProjectBoardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectBoard>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectBoard>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectBoard>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectBoard<TData = Awaited<ReturnType<typeof getProjectBoard>>, TError = ErrorType<ErrorEnvelope>>(
+ params?: GetProjectBoardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectBoard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get branch-scoped order board data and summaries
+ */
+
+export function useGetProjectBoard<TData = Awaited<ReturnType<typeof getProjectBoard>>, TError = ErrorType<ErrorEnvelope>>(
+ params?: GetProjectBoardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectBoard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProjectBoardQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListOrdersUrl = (params?: ListOrdersParams,) => {
   const normalizedParams = new URLSearchParams();

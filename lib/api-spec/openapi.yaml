@@ -326,6 +326,83 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /orders/project-board:
+    get:
+      operationId: getProjectBoard
+      tags: [orders]
+      summary: Get branch-scoped order board data and summaries
+      parameters:
+        - name: branchId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: responsibleUserId
+          in: query
+          required: false
+          description: Use "unassigned" to show orders without a responsible employee.
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/OrderStatus"
+        - name: createdFrom
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+        - name: createdTo
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+        - name: deliveryFrom
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+        - name: deliveryTo
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+        - name: customerSearch
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 120
+        - name: orderNumberSearch
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 32
+      responses:
+        "200":
+          description: Matching orders with item-derived stages and real summaries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectBoardResponse"
+        "400":
+          description: Invalid filters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: The user cannot access this board or branch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /orders:
     get:
       operationId: listOrders
@@ -1131,6 +1208,101 @@ components:
         createdAt:
           type: string
           format: date-time
+    ProjectBoardStage:
+      type: string
+      enum: [new, in_design, awaiting_approval, in_production, ready_for_delivery, delivered, on_hold, cancelled]
+    ProjectBoardProgress:
+      type: object
+      required: [newCount, designCount, awaitingApprovalCount, productionCount, readyCount, deliveredCount, onHoldCount, cancelledCount]
+      properties:
+        newCount:
+          type: integer
+          minimum: 0
+        designCount:
+          type: integer
+          minimum: 0
+        awaitingApprovalCount:
+          type: integer
+          minimum: 0
+        productionCount:
+          type: integer
+          minimum: 0
+        readyCount:
+          type: integer
+          minimum: 0
+        deliveredCount:
+          type: integer
+          minimum: 0
+        onHoldCount:
+          type: integer
+          minimum: 0
+        cancelledCount:
+          type: integer
+          minimum: 0
+    ProjectBoardOrder:
+      type: object
+      required: [id, orderNumber, customerName, branchId, branchName, itemCount, createdAt, status, stage, progress, isOverdue]
+      properties:
+        id:
+          type: integer
+        orderNumber:
+          type: string
+        customerName:
+          type: string
+        branchId:
+          type: integer
+        branchName:
+          type: string
+        responsibleUserId:
+          type: [string, "null"]
+        responsibleName:
+          type: [string, "null"]
+        itemCount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        requestedDeliveryDate:
+          type: [string, "null"]
+          format: date
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        stage:
+          $ref: "#/components/schemas/ProjectBoardStage"
+        progress:
+          $ref: "#/components/schemas/ProjectBoardProgress"
+        isOverdue:
+          type: boolean
+    ProjectBoardSummary:
+      type: object
+      required: [totalActiveOrders, productionOrders, readyForDeliveryOrders, deliveredOrders, overdueOrders]
+      properties:
+        totalActiveOrders:
+          type: integer
+          minimum: 0
+        productionOrders:
+          type: integer
+          minimum: 0
+        readyForDeliveryOrders:
+          type: integer
+          minimum: 0
+        deliveredOrders:
+          type: integer
+          minimum: 0
+        overdueOrders:
+          type: integer
+          minimum: 0
+    ProjectBoardResponse:
+      type: object
+      required: [orders, summary]
+      properties:
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectBoardOrder"
+        summary:
+          $ref: "#/components/schemas/ProjectBoardSummary"
     OrderDetail:
       allOf:
         - $ref: "#/components/schemas/OrderListItem"

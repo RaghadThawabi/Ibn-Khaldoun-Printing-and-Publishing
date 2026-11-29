@@ -17,11 +17,12 @@ import {
 import { Link, Route, Switch, Redirect, Router as WouterRouter, useLocation, useParams } from 'wouter';
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowUpRight, Building2, Check, CircleAlert, ClipboardCheck,
-  ClipboardList, FileText, LayoutDashboard, LoaderCircle, LogOut, PackageCheck, Plus, Search,
+  ClipboardList, FileText, LayoutDashboard, LayoutGrid, LoaderCircle, LogOut, PackageCheck, Plus, Search,
   Settings2, ShieldCheck, Store, Upload, UsersRound, X,
 } from 'lucide-react';
 import NotFound from '@/pages/not-found';
 import DesignerTasksPage from '@/pages/designer-tasks';
+import ProjectBoardPage from '@/pages/project-board';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -164,6 +165,7 @@ function SignUpPage() { return <div className="welcome-main" style={{ minHeight:
 
 const navigation = [
   ['/dashboard', 'الرئيسية', LayoutDashboard], ['/orders', 'الطلبات', ClipboardList],
+  ['/orders/board', 'لوحة متابعة الطلبات', LayoutGrid],
   ['/customers', 'العملاء', UsersRound], ['/branches', 'الفروع', Store], ['/team', 'الفريق والصلاحيات', Building2],
 ] as const;
 function Shell({ children }: { children: ReactNode }) {
@@ -178,19 +180,22 @@ function Shell({ children }: { children: ReactNode }) {
   const visibleNavigation = navigation.filter(([href]) =>
     href === '/branches' ? role === 'admin' :
     href === '/team' ? ['admin', 'manager'].includes(role) :
+    href === '/orders/board' ? ['admin', 'manager'].includes(role) :
     true,
   );
   const canSeeDesignerTasks = role === 'designer';
+  const canSeeProjectBoard = ['admin', 'manager'].includes(role);
   const restrictedPage =
     (path === '/branches' && role !== 'admin') ||
     (path === '/team' && !['admin', 'manager'].includes(role)) ||
     (path === '/orders/new' && !['admin', 'manager', 'order_reception'].includes(role)) ||
+    (path === '/orders/board' && !canSeeProjectBoard) ||
     (path === '/designer-tasks' && !canSeeDesignerTasks);
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || '';
   return <div className="app-shell" dir="rtl">
-    <aside className="sidebar"><div className="brand-row"><div className="brand-mark">خ</div><div><strong>ابن خلدون</strong><div style={{ fontSize: 11, color: '#b9cbc5' }}>إدارة الطلبات</div></div></div><nav className="nav-links">{visibleNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={`nav-link ${path === href || (href === '/orders' && path.startsWith('/orders')) ? 'active' : ''}`} data-testid={`link-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}{canSeeDesignerTasks && <Link href="/designer-tasks" className={`nav-link ${path === '/designer-tasks' ? 'active' : ''}`} data-testid="link-nav-designer-tasks"><ClipboardCheck size={19} />مهامي التصميمية</Link>}</nav><div className="sidebar-foot"><div style={{ fontWeight: 700, color: '#f5f1e7' }}>{fullName}</div><div>{roleNames[user?.role || ''] || user?.role}</div><button className="nav-link" style={{ marginTop: 16, width: '100%', background: 'transparent', border: 0, cursor: 'pointer' }} onClick={async () => { await queryClient.cancelQueries(); queryClient.clear(); await clerk.signOut({ redirectUrl: basePath || '/' }); }} data-testid="button-signout"><LogOut size={17} />تسجيل الخروج</button></div></aside>
-    <div className="workspace"><header className="topbar"><div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div><div className="inline"><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div></header><main className="page-content">{restrictedPage ? <div className="panel"><Empty title={path === '/designer-tasks' ? 'هذه الصفحة مخصصة للمصممين' : 'هذه الصفحة مخصصة للإدارة'} detail={path === '/designer-tasks' ? 'يمكن للمصمم عرض مهامه المسندة فقط.' : 'لا يملك حسابك صلاحية إدارة الفروع أو الفريق.'} /></div> : children}</main></div>
-    <nav className="mobile-nav">{(canSeeDesignerTasks ? [['/designer-tasks', 'مهامي التصميمية', ClipboardCheck] as const, ...visibleNavigation.slice(0, 3)] : visibleNavigation.slice(0, 4)).map(([href, label, Icon]) => <Link href={href} key={href} className={path === href ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
+    <aside className="sidebar"><div className="brand-row"><div className="brand-mark">خ</div><div><strong>ابن خلدون</strong><div style={{ fontSize: 11, color: '#b9cbc5' }}>إدارة الطلبات</div></div></div><nav className="nav-links">{visibleNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={`nav-link ${path === href || (href === '/orders' && path.startsWith('/orders') && path !== '/orders/board') ? 'active' : ''}`} data-testid={`link-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}{canSeeDesignerTasks && <Link href="/designer-tasks" className={`nav-link ${path === '/designer-tasks' ? 'active' : ''}`} data-testid="link-nav-designer-tasks"><ClipboardCheck size={19} />مهامي التصميمية</Link>}</nav><div className="sidebar-foot"><div style={{ fontWeight: 700, color: '#f5f1e7' }}>{fullName}</div><div>{roleNames[user?.role || ''] || user?.role}</div><button className="nav-link" style={{ marginTop: 16, width: '100%', background: 'transparent', border: 0, cursor: 'pointer' }} onClick={async () => { await queryClient.cancelQueries(); queryClient.clear(); await clerk.signOut({ redirectUrl: basePath || '/' }); }} data-testid="button-signout"><LogOut size={17} />تسجيل الخروج</button></div></aside>
+    <div className="workspace"><header className="topbar"><div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div><div className="inline"><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div></header><main className="page-content">{restrictedPage ? <div className="panel"><Empty title={path === '/designer-tasks' ? 'هذه الصفحة مخصصة للمصممين' : path === '/orders/board' ? 'هذه اللوحة مخصصة للإدارة' : 'هذه الصفحة مخصصة للإدارة'} detail={path === '/designer-tasks' ? 'يمكن للمصمم عرض مهامه المسندة فقط.' : path === '/orders/board' ? 'يمكن لمدير النظام والمديرين متابعة الطلبات من هنا.' : 'لا يملك حسابك صلاحية إدارة الفروع أو الفريق.'} /></div> : children}</main></div>
+    <nav className="mobile-nav">{(canSeeDesignerTasks ? [['/designer-tasks', 'مهامي التصميمية', ClipboardCheck] as const, ...visibleNavigation.slice(0, 3)] : visibleNavigation.slice(0, 5)).map(([href, label, Icon]) => <Link href={href} key={href} className={path === href ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
   </div>;
 }
 function Protected({ children }: { children: ReactNode }) {
@@ -217,10 +222,11 @@ function Orders() {
   const [status, setStatus] = useState('');
   const profile = useGetMyAppProfile();
   const canCreateOrder = ['admin', 'manager', 'order_reception'].includes(profile.data?.user?.role || '');
+  const canUseBoard = ['admin', 'manager'].includes(profile.data?.user?.role || '');
   const params = useMemo(() => ({ search: search || undefined, status: status ? status as never : undefined, limit: 100 }), [search, status]);
   const q = useListOrders(params);
   const statusOptions = ['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled'];
-  return <><PageTitle title="الطلبات" subtitle="ابحث عن طلب وتابع حالته والمسؤول عنه." action={canCreateOrder ? <Link href="/orders/new" className="btn btn-primary" data-testid="button-new-order"><Plus size={18} />طلب جديد</Link> : undefined} />
+  return <><PageTitle title="الطلبات" subtitle="ابحث عن طلب وتابع حالته والمسؤول عنه." action={<div className="inline">{canUseBoard && <Link href="/orders/board" className="btn btn-outline" data-testid="link-orders-board">لوحة متابعة الطلبات</Link>}{canCreateOrder ? <Link href="/orders/new" className="btn btn-primary" data-testid="button-new-order"><Plus size={18} />طلب جديد</Link> : undefined}</div>} />
     <div className="toolbar"><div style={{ position: 'relative', flex: 1 }}><Search size={18} style={{ position: 'absolute', right: 13, top: 14, color: '#758480' }} /><input className="input" style={{ paddingRight: 40 }} placeholder="رقم الطلب أو اسم العميل" value={search} onChange={e => setSearch(e.target.value)} data-testid="input-search-orders" /></div><select className="select" style={{ maxWidth: 230 }} value={status} onChange={e => setStatus(e.target.value)} data-testid="select-order-status"><option value="">كل الحالات</option>{statusOptions.map(s => <option value={s} key={s}>{displayStatus(s)}</option>)}</select></div>
     {q.isLoading ? <Busy /> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : !q.data?.length ? <div className="panel"><Empty title={search || status ? 'لا توجد نتائج مطابقة' : 'لا توجد طلبات حتى الآن'} detail={search || status ? 'جرّب تغيير كلمات البحث أو حالة الطلب.' : 'سيظهر هنا كل طلب جديد يتم تسجيله في النظام.'} action={canCreateOrder && !search && !status ? <Link href="/orders/new" className="btn btn-primary">إنشاء طلب</Link> : undefined} /></div> :
       <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>الحالة</th><th>المسؤول</th><th>موعد التسليم</th></tr></thead><tbody>{q.data.map(o => <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><span className={statusClass(o.status)}>{displayStatus(o.status)}</span></td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td></tr>)}</tbody></table></div>}
@@ -621,6 +627,7 @@ function Router() {
     <Route path="/"><Show when="signed-in"><Redirect to="/dashboard" /></Show><Show when="signed-out"><Home /></Show></Route>
     <Route path="/sign-in/*?" component={SignInPage} /><Route path="/sign-up/*?" component={SignUpPage} />
     <Route path="/dashboard"><Protected><Dashboard /></Protected></Route>
+    <Route path="/orders/board"><Protected><ProjectBoardPage /></Protected></Route>
     <Route path="/orders"><Protected><Orders /></Protected></Route>
     <Route path="/orders/new"><Protected><NewOrder /></Protected></Route>
     <Route path="/orders/:orderId"><Protected><OrderDetail /></Protected></Route>

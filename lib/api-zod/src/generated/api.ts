@@ -296,6 +296,97 @@ export const UpdateCustomerResponse = zod.object({
 
 
 /**
+ * @summary Get branch-scoped order board data and summaries
+ */
+export const getProjectBoardQueryCreatedFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const getProjectBoardQueryCreatedToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const getProjectBoardQueryDeliveryFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const getProjectBoardQueryDeliveryToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const getProjectBoardQueryCustomerSearchMax = 120;
+
+export const getProjectBoardQueryOrderNumberSearchMax = 32;
+
+
+
+export const GetProjectBoardQueryParams = zod.object({
+  "branchId": zod.coerce.number().int().optional(),
+  "responsibleUserId": zod.coerce.string().optional().describe('Use "unassigned" to show orders without a responsible employee.'),
+  "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']).optional(),
+  "createdFrom": zod.coerce.string().regex(getProjectBoardQueryCreatedFromRegExp).optional(),
+  "createdTo": zod.coerce.string().regex(getProjectBoardQueryCreatedToRegExp).optional(),
+  "deliveryFrom": zod.coerce.string().regex(getProjectBoardQueryDeliveryFromRegExp).optional(),
+  "deliveryTo": zod.coerce.string().regex(getProjectBoardQueryDeliveryToRegExp).optional(),
+  "customerSearch": zod.coerce.string().max(getProjectBoardQueryCustomerSearchMax).optional(),
+  "orderNumberSearch": zod.coerce.string().max(getProjectBoardQueryOrderNumberSearchMax).optional()
+})
+
+export const getProjectBoardResponseOrdersItemItemCountMin = 0;
+
+export const getProjectBoardResponseOrdersItemProgressNewCountMin = 0;
+
+export const getProjectBoardResponseOrdersItemProgressDesignCountMin = 0;
+
+export const getProjectBoardResponseOrdersItemProgressAwaitingApprovalCountMin = 0;
+
+export const getProjectBoardResponseOrdersItemProgressProductionCountMin = 0;
+
+export const getProjectBoardResponseOrdersItemProgressReadyCountMin = 0;
+
+export const getProjectBoardResponseOrdersItemProgressDeliveredCountMin = 0;
+
+export const getProjectBoardResponseOrdersItemProgressOnHoldCountMin = 0;
+
+export const getProjectBoardResponseOrdersItemProgressCancelledCountMin = 0;
+
+export const getProjectBoardResponseSummaryTotalActiveOrdersMin = 0;
+
+export const getProjectBoardResponseSummaryProductionOrdersMin = 0;
+
+export const getProjectBoardResponseSummaryReadyForDeliveryOrdersMin = 0;
+
+export const getProjectBoardResponseSummaryDeliveredOrdersMin = 0;
+
+export const getProjectBoardResponseSummaryOverdueOrdersMin = 0;
+
+
+
+export const GetProjectBoardResponse = zod.object({
+  "orders": zod.array(zod.object({
+  "id": zod.int(),
+  "orderNumber": zod.string(),
+  "customerName": zod.string(),
+  "branchId": zod.int(),
+  "branchName": zod.string(),
+  "responsibleUserId": zod.string().nullish(),
+  "responsibleName": zod.string().nullish(),
+  "itemCount": zod.int().min(getProjectBoardResponseOrdersItemItemCountMin),
+  "createdAt": zod.coerce.date(),
+  "requestedDeliveryDate": zod.coerce.date().nullish(),
+  "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
+  "stage": zod.enum(['new', 'in_design', 'awaiting_approval', 'in_production', 'ready_for_delivery', 'delivered', 'on_hold', 'cancelled']),
+  "progress": zod.object({
+  "newCount": zod.int().min(getProjectBoardResponseOrdersItemProgressNewCountMin),
+  "designCount": zod.int().min(getProjectBoardResponseOrdersItemProgressDesignCountMin),
+  "awaitingApprovalCount": zod.int().min(getProjectBoardResponseOrdersItemProgressAwaitingApprovalCountMin),
+  "productionCount": zod.int().min(getProjectBoardResponseOrdersItemProgressProductionCountMin),
+  "readyCount": zod.int().min(getProjectBoardResponseOrdersItemProgressReadyCountMin),
+  "deliveredCount": zod.int().min(getProjectBoardResponseOrdersItemProgressDeliveredCountMin),
+  "onHoldCount": zod.int().min(getProjectBoardResponseOrdersItemProgressOnHoldCountMin),
+  "cancelledCount": zod.int().min(getProjectBoardResponseOrdersItemProgressCancelledCountMin)
+}),
+  "isOverdue": zod.boolean()
+})),
+  "summary": zod.object({
+  "totalActiveOrders": zod.int().min(getProjectBoardResponseSummaryTotalActiveOrdersMin),
+  "productionOrders": zod.int().min(getProjectBoardResponseSummaryProductionOrdersMin),
+  "readyForDeliveryOrders": zod.int().min(getProjectBoardResponseSummaryReadyForDeliveryOrdersMin),
+  "deliveredOrders": zod.int().min(getProjectBoardResponseSummaryDeliveredOrdersMin),
+  "overdueOrders": zod.int().min(getProjectBoardResponseSummaryOverdueOrdersMin)
+})
+})
+
+
+/**
  * @summary Search and filter orders
  */
 export const listOrdersQueryLimitDefault = 50;
