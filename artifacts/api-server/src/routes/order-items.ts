@@ -73,9 +73,25 @@ router.patch(
       return;
     }
 
+    let assignedDesigner:
+      | { firstName: string | null; lastName: string | null; email: string }
+      | null = null;
+    let previousDesigner:
+      | { firstName: string | null; lastName: string | null; email: string }
+      | null = null;
+    const designerAssignmentChanged =
+      updates.designerUserId !== undefined &&
+      updates.designerUserId !== item.designerUserId;
     if (updates.designerUserId !== undefined && updates.designerUserId !== null) {
       const [designer] = await db
-        .select({ id: appUsers.id, role: appUsers.role, status: appUsers.status })
+        .select({
+          id: appUsers.id,
+          role: appUsers.role,
+          status: appUsers.status,
+          firstName: appUsers.firstName,
+          lastName: appUsers.lastName,
+          email: appUsers.email,
+        })
         .from(appUsers)
         .where(eq(appUsers.id, updates.designerUserId))
         .limit(1);
@@ -92,7 +108,27 @@ router.patch(
         res.status(400).json({ error: "Choose an active designer assigned to this branch." });
         return;
       }
+      assignedDesigner = designer;
     }
+    if (designerAssignmentChanged && item.designerUserId) {
+      const [profile] = await db
+        .select({
+          firstName: appUsers.firstName,
+          lastName: appUsers.lastName,
+          email: appUsers.email,
+        })
+        .from(appUsers)
+        .where(eq(appUsers.id, item.designerUserId))
+        .limit(1);
+      previousDesigner = profile ?? null;
+    }
+    const displayDesigner = (
+      profile: typeof assignedDesigner,
+    ): string =>
+      profile
+        ? [profile.firstName, profile.lastName].filter(Boolean).join(" ") ||
+          profile.email
+        : "مصمم غير معروف";
 
     const update: Partial<typeof orderItems.$inferInsert> = {
       ...updates,
@@ -112,12 +148,35 @@ router.patch(
     await db.transaction(async (tx) => {
       await tx.update(orderItems).set(update).where(eq(orderItems.id, item.id));
       await tx.update(orders).set({ updatedAt: new Date() }).where(eq(orders.id, order.id));
-      await tx.insert(orderActivity).values({
-        orderId: order.id,
-        actorUserId: actor.id,
-        action: "item_updated",
-        summary: `تم تحديث تقدم المنتج: ${item.productName}`,
-      });
+      if (designerAssignmentChanged) {
+        const assignmentAction = updates.designerUserId === null
+          ? "designer_unassigned"
+          : item.designerUserId
+            ? "designer_reassigned"
+            : "designer_assigned";
+        const assignmentSummary = updates.designerUserId === null
+          ? `تم إلغاء إسناد تصميم المنتج «${item.productName}» من ${displayDesigner(previousDesigner)}.`
+          : item.designerUserId
+            ? `تم تغيير مصمم المنتج «${item.productName}» من ${displayDesigner(previousDesigner)} إلى ${displayDesigner(assignedDesigner)}.`
+            : `تم إسناد تصميم المنتج «${item.productName}» إلى ${displayDesigner(assignedDesigner)}.`;
+        await tx.insert(orderActivity).values({
+          orderId: order.id,
+          actorUserId: actor.id,
+          action: assignmentAction,
+          summary: assignmentSummary,
+        });
+      }
+      if (
+        !designerAssignmentChanged ||
+        Object.keys(updates).some((key) => key !== "designerUserId")
+      ) {
+        await tx.insert(orderActivity).values({
+          orderId: order.id,
+          actorUserId: actor.id,
+          action: "item_updated",
+          summary: `تم تحديث تقدم المنتج: ${item.productName}`,
+        });
+      }
     });
     const [updated] = await db
       .select()

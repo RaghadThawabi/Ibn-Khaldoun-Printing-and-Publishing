@@ -183,6 +183,12 @@ export async function fetchOrderDetail(orderId: number) {
       actorUserId: entry.actorUserId,
       action: entry.action,
       summary: entry.summary,
+      actorName: (() => {
+        const actor = users.get(entry.actorUserId);
+        return actor
+          ? [actor.firstName, actor.lastName].filter(Boolean).join(" ") || actor.email
+          : "مستخدم غير معروف";
+      })(),
       occurredAt: toIso(entry.occurredAt),
     })),
     updatedAt: toIso(record.order.updatedAt),

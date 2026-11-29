@@ -1047,7 +1047,7 @@ components:
           format: date-time
     ActivityEvent:
       type: object
-      required: [id, actorUserId, action, summary, occurredAt]
+      required: [id, actorUserId, action, summary, actorName, occurredAt]
       properties:
         id:
           type: integer
@@ -1056,6 +1056,8 @@ components:
         action:
           type: string
         summary:
+          type: string
+        actorName:
           type: string
         occurredAt:
           type: string

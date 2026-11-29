@@ -486,6 +486,7 @@ export const CreateOrderResponse = zod.object({
   "actorUserId": zod.string(),
   "action": zod.string(),
   "summary": zod.string(),
+  "actorName": zod.string(),
   "occurredAt": zod.coerce.date()
 })),
   "updatedAt": zod.coerce.date()
@@ -674,6 +675,7 @@ export const GetOrderResponse = zod.object({
   "actorUserId": zod.string(),
   "action": zod.string(),
   "summary": zod.string(),
+  "actorName": zod.string(),
   "occurredAt": zod.coerce.date()
 })),
   "updatedAt": zod.coerce.date()
@@ -798,6 +800,7 @@ export const UpdateOrderResponse = zod.object({
   "actorUserId": zod.string(),
   "action": zod.string(),
   "summary": zod.string(),
+  "actorName": zod.string(),
   "occurredAt": zod.coerce.date()
 })),
   "updatedAt": zod.coerce.date()
@@ -843,6 +846,7 @@ export const ListOrderActivityResponseItem = zod.object({
   "actorUserId": zod.string(),
   "action": zod.string(),
   "summary": zod.string(),
+  "actorName": zod.string(),
   "occurredAt": zod.coerce.date()
 })
 export const ListOrderActivityResponse = zod.array(ListOrderActivityResponseItem)

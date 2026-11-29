@@ -11,5 +11,6 @@ export interface ActivityEvent {
   actorUserId: string;
   action: string;
   summary: string;
+  actorName: string;
   occurredAt: Date;
 }

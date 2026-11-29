@@ -38,6 +38,7 @@ import {
 import {
   fetchOrderDetail,
   fetchOrderSummaries,
+  getAppUsersByIds,
   normalizePhone,
   orderForUser,
   toIso,
@@ -409,6 +410,7 @@ router.get(
       .from(orderActivity)
       .where(eq(orderActivity.orderId, order.id))
       .orderBy(orderActivity.occurredAt);
+    const actors = await getAppUsersByIds(rows.map((entry) => entry.actorUserId));
     res.json(
       ListOrderActivityResponse.parse(
         rows.map((entry) => ({
@@ -416,6 +418,12 @@ router.get(
           actorUserId: entry.actorUserId,
           action: entry.action,
           summary: entry.summary,
+          actorName: (() => {
+            const actor = actors.get(entry.actorUserId);
+            return actor
+              ? [actor.firstName, actor.lastName].filter(Boolean).join(" ") || actor.email
+              : "مستخدم غير معروف";
+          })(),
           occurredAt: toIso(entry.occurredAt),
         })),
       ),
