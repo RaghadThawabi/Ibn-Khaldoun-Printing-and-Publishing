@@ -37,6 +37,7 @@ import type {
   CustomerInput,
   CustomerUpdate,
   DashboardSummary,
+  DesignerTask,
   ErrorEnvelope,
   FindPossibleDuplicateOrdersParams,
   HealthStatus,
@@ -44,6 +45,7 @@ import type {
   IncomingReferenceInput,
   ListBranchesParams,
   ListCustomersParams,
+  ListDesignerTasksParams,
   ListOrdersParams,
   MyProfileResponse,
   OrderDetail,
@@ -1808,6 +1810,114 @@ export function useFindPossibleDuplicateOrders<TData = Awaited<ReturnType<typeof
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getFindPossibleDuplicateOrdersQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListDesignerTasksUrl = (params?: ListDesignerTasksParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/designer-tasks?${stringifiedParams}` : `/api/designer-tasks`
+}
+
+/**
+ * @summary List products assigned to the current designer
+ */
+export const listDesignerTasks = async (params?: ListDesignerTasksParams, options?: Parameters<typeof customFetch>[1]): Promise<DesignerTask[]> => {
+
+  return customFetch<DesignerTask[]>(getListDesignerTasksUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDesignerTasksQueryKey = (params?: ListDesignerTasksParams,) => {
+    return [
+    `/api/designer-tasks`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListDesignerTasksQueryOptions = <TData = Awaited<ReturnType<typeof listDesignerTasks>>, TError = ErrorType<ErrorEnvelope>>(params?: ListDesignerTasksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerTasks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDesignerTasksQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDesignerTasks>>> = ({ signal }) => listDesignerTasks(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDesignerTasks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListDesignerTasksQueryResult = NonNullable<Awaited<ReturnType<typeof listDesignerTasks>>>
+export type ListDesignerTasksQueryError = ErrorType<ErrorEnvelope>
+
+
+export function useListDesignerTasks<TData = Awaited<ReturnType<typeof listDesignerTasks>>, TError = ErrorType<ErrorEnvelope>>(
+ params: undefined |  ListDesignerTasksParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerTasks>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDesignerTasks>>,
+          TError,
+          Awaited<ReturnType<typeof listDesignerTasks>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDesignerTasks<TData = Awaited<ReturnType<typeof listDesignerTasks>>, TError = ErrorType<ErrorEnvelope>>(
+ params?: ListDesignerTasksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerTasks>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDesignerTasks>>,
+          TError,
+          Awaited<ReturnType<typeof listDesignerTasks>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDesignerTasks<TData = Awaited<ReturnType<typeof listDesignerTasks>>, TError = ErrorType<ErrorEnvelope>>(
+ params?: ListDesignerTasksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerTasks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List products assigned to the current designer
+ */
+
+export function useListDesignerTasks<TData = Awaited<ReturnType<typeof listDesignerTasks>>, TError = ErrorType<ErrorEnvelope>>(
+ params?: ListDesignerTasksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerTasks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListDesignerTasksQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

@@ -419,6 +419,39 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/PossibleDuplicate"
+  /designer-tasks:
+    get:
+      operationId: listDesignerTasks
+      tags: [orders]
+      summary: List products assigned to the current designer
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 120
+        - name: designStatus
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/DesignStatus"
+      responses:
+        "200":
+          description: Product items assigned to the authenticated designer.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DesignerTask"
+        "403":
+          description: Only designers can list designer tasks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /orders/{orderId}:
     get:
       operationId: getOrder
@@ -717,6 +750,19 @@ components:
         createdAt:
           type: string
           format: date-time
+    DesignerSummary:
+      type: object
+      required: [id, email, firstName, lastName]
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+          format: email
+        firstName:
+          type: [string, "null"]
+        lastName:
+          type: [string, "null"]
     MyProfileResponse:
       type: object
       required: [state, hasAdministrator]
@@ -872,6 +918,10 @@ components:
               $ref: "#/components/schemas/DesignStatus"
             designerUserId:
               type: [string, "null"]
+            designer:
+              anyOf:
+                - $ref: "#/components/schemas/DesignerSummary"
+                - type: "null"
             productionStatus:
               $ref: "#/components/schemas/ProductionStatus"
             notes:
@@ -882,6 +932,30 @@ components:
             updatedAt:
               type: string
               format: date-time
+    DesignerTask:
+      type: object
+      required: [itemId, orderId, orderNumber, customerName, branchId, branchName, productName, quantity, designStatus]
+      properties:
+        itemId:
+          type: integer
+        orderId:
+          type: integer
+        orderNumber:
+          type: string
+        customerName:
+          type: string
+        branchId:
+          type: integer
+        branchName:
+          type: string
+        productName:
+          type: string
+        quantity:
+          type: number
+        unit:
+          type: [string, "null"]
+        designStatus:
+          $ref: "#/components/schemas/DesignStatus"
     OrderItemUpdate:
       type: object
       properties:

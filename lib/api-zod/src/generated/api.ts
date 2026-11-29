@@ -453,6 +453,12 @@ export const CreateOrderResponse = zod.object({
   "status": zod.enum(['new', 'in_progress', 'ready', 'delivered', 'on_hold', 'cancelled']),
   "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']),
   "designerUserId": zod.string().nullish(),
+  "designer": zod.union([zod.object({
+  "id": zod.string(),
+  "email": zod.email(),
+  "firstName": zod.string().nullable(),
+  "lastName": zod.string().nullable()
+}),zod.null()]).optional(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
@@ -539,6 +545,33 @@ export const FindPossibleDuplicateOrdersResponse = zod.array(FindPossibleDuplica
 
 
 /**
+ * @summary List products assigned to the current designer
+ */
+export const listDesignerTasksQuerySearchMax = 120;
+
+
+
+export const ListDesignerTasksQueryParams = zod.object({
+  "search": zod.coerce.string().min(1).max(listDesignerTasksQuerySearchMax).optional(),
+  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']).optional()
+})
+
+export const ListDesignerTasksResponseItem = zod.object({
+  "itemId": zod.int(),
+  "orderId": zod.int(),
+  "orderNumber": zod.string(),
+  "customerName": zod.string(),
+  "branchId": zod.int(),
+  "branchName": zod.string(),
+  "productName": zod.string(),
+  "quantity": zod.number(),
+  "unit": zod.string().nullish(),
+  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved'])
+})
+export const ListDesignerTasksResponse = zod.array(ListDesignerTasksResponseItem)
+
+
+/**
  * @summary Get order details, items, references, attachments, and history
  */
 export const GetOrderParams = zod.object({
@@ -608,6 +641,12 @@ export const GetOrderResponse = zod.object({
   "status": zod.enum(['new', 'in_progress', 'ready', 'delivered', 'on_hold', 'cancelled']),
   "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']),
   "designerUserId": zod.string().nullish(),
+  "designer": zod.union([zod.object({
+  "id": zod.string(),
+  "email": zod.email(),
+  "firstName": zod.string().nullable(),
+  "lastName": zod.string().nullable()
+}),zod.null()]).optional(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
@@ -726,6 +765,12 @@ export const UpdateOrderResponse = zod.object({
   "status": zod.enum(['new', 'in_progress', 'ready', 'delivered', 'on_hold', 'cancelled']),
   "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']),
   "designerUserId": zod.string().nullish(),
+  "designer": zod.union([zod.object({
+  "id": zod.string(),
+  "email": zod.email(),
+  "firstName": zod.string().nullable(),
+  "lastName": zod.string().nullable()
+}),zod.null()]).optional(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
@@ -903,6 +948,12 @@ export const UpdateOrderItemResponse = zod.object({
   "status": zod.enum(['new', 'in_progress', 'ready', 'delivered', 'on_hold', 'cancelled']),
   "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']),
   "designerUserId": zod.string().nullish(),
+  "designer": zod.union([zod.object({
+  "id": zod.string(),
+  "email": zod.email(),
+  "firstName": zod.string().nullable(),
+  "lastName": zod.string().nullable()
+}),zod.null()]).optional(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),

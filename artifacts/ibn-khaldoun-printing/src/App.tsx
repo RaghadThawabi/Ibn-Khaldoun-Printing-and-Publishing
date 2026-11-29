@@ -16,14 +16,16 @@ import {
 } from '@workspace/api-client-react';
 import { Link, Route, Switch, Redirect, Router as WouterRouter, useLocation, useParams } from 'wouter';
 import {
-  Activity, ArrowDownToLine, ArrowLeft, ArrowUpRight, Building2, Check, CircleAlert,
+  Activity, ArrowDownToLine, ArrowLeft, ArrowUpRight, Building2, Check, CircleAlert, ClipboardCheck,
   ClipboardList, FileText, LayoutDashboard, LoaderCircle, LogOut, PackageCheck, Plus, Search,
   Settings2, ShieldCheck, Store, Upload, UsersRound, X,
 } from 'lucide-react';
 import NotFound from '@/pages/not-found';
+import DesignerTasksPage from '@/pages/designer-tasks';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus } from '@/lib/status-labels';
 import '@/index.css';
 
 const queryClient = new QueryClient();
@@ -38,28 +40,6 @@ const copy: Record<string, string> = {
   whatsapp: 'واتساب', messenger: 'ماسنجر', phone: 'اتصال هاتفي', manager_phone: 'هاتف المدير',
   in_person: 'حضوري', internal: 'داخلي', other: 'أخرى',
 };
-const designStatusLabels: Record<string, string> = {
-  waiting: 'لم يبدأ',
-  in_progress: 'قيد التصميم',
-  under_review: 'قيد المراجعة',
-  requires_revision: 'يحتاج تعديلات',
-  approved: 'تمت الموافقة',
-  not_required: 'لا يتطلب تصميم',
-};
-const productionStatusLabels: Record<string, string> = {
-  not_started: 'لم يبدأ',
-  in_progress: 'قيد الإنتاج',
-  on_hold: 'معلّق',
-  ready: 'مكتمل',
-};
-const productStatusLabels: Record<string, string> = {
-  new: 'جديد',
-  in_progress: 'قيد العمل',
-  ready: 'جاهز',
-  delivered: 'تم التسليم',
-  on_hold: 'معلّق',
-  cancelled: 'ملغي',
-};
 const roleNames: Record<string, string> = {
   admin: 'مدير النظام', manager: 'مدير', order_reception: 'استقبال الطلبات', designer: 'مصمم',
   production_employee: 'موظف إنتاج', accountant: 'محاسب', delivery_coordinator: 'منسق تسليم',
@@ -67,7 +47,6 @@ const roleNames: Record<string, string> = {
 const statusClass = (s: string) => ['on_hold', 'cancelled'].includes(s) ? 'badge badge-red' :
   ['new', 'in_progress', 'partially_ready'].includes(s) ? 'badge badge-warn' : 'badge';
 const displayStatus = (s?: string | null) => s ? copy[s] || s : '—';
-const displayStageStatus = (labels: Record<string, string>, status: string) => labels[status] || status;
 const niceDate = (d?: string | null) => d ? new Intl.DateTimeFormat('ar', { dateStyle: 'medium' }).format(new Date(d)) : 'غير محدد';
 const errText = (e: unknown) => e instanceof Error ? e.message : 'تعذّر إتمام العملية. حاول مرة أخرى.';
 
@@ -201,15 +180,17 @@ function Shell({ children }: { children: ReactNode }) {
     href === '/team' ? ['admin', 'manager'].includes(role) :
     true,
   );
+  const canSeeDesignerTasks = role === 'designer';
   const restrictedPage =
     (path === '/branches' && role !== 'admin') ||
     (path === '/team' && !['admin', 'manager'].includes(role)) ||
-    (path === '/orders/new' && !['admin', 'manager', 'order_reception'].includes(role));
+    (path === '/orders/new' && !['admin', 'manager', 'order_reception'].includes(role)) ||
+    (path === '/designer-tasks' && !canSeeDesignerTasks);
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || '';
   return <div className="app-shell" dir="rtl">
-    <aside className="sidebar"><div className="brand-row"><div className="brand-mark">خ</div><div><strong>ابن خلدون</strong><div style={{ fontSize: 11, color: '#b9cbc5' }}>إدارة الطلبات</div></div></div><nav className="nav-links">{visibleNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={`nav-link ${path === href || (href === '/orders' && path.startsWith('/orders')) ? 'active' : ''}`} data-testid={`link-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav><div className="sidebar-foot"><div style={{ fontWeight: 700, color: '#f5f1e7' }}>{fullName}</div><div>{roleNames[user?.role || ''] || user?.role}</div><button className="nav-link" style={{ marginTop: 16, width: '100%', background: 'transparent', border: 0, cursor: 'pointer' }} onClick={async () => { await queryClient.cancelQueries(); queryClient.clear(); await clerk.signOut({ redirectUrl: basePath || '/' }); }} data-testid="button-signout"><LogOut size={17} />تسجيل الخروج</button></div></aside>
-    <div className="workspace"><header className="topbar"><div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div><div className="inline"><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div></header><main className="page-content">{restrictedPage ? <div className="panel"><Empty title="هذه الصفحة مخصصة للإدارة" detail="لا يملك حسابك صلاحية إدارة الفروع أو الفريق." /></div> : children}</main></div>
-    <nav className="mobile-nav">{visibleNavigation.slice(0, 4).map(([href, label, Icon]) => <Link href={href} key={href} className={path === href ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
+    <aside className="sidebar"><div className="brand-row"><div className="brand-mark">خ</div><div><strong>ابن خلدون</strong><div style={{ fontSize: 11, color: '#b9cbc5' }}>إدارة الطلبات</div></div></div><nav className="nav-links">{visibleNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={`nav-link ${path === href || (href === '/orders' && path.startsWith('/orders')) ? 'active' : ''}`} data-testid={`link-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}{canSeeDesignerTasks && <Link href="/designer-tasks" className={`nav-link ${path === '/designer-tasks' ? 'active' : ''}`} data-testid="link-nav-designer-tasks"><ClipboardCheck size={19} />مهامي التصميمية</Link>}</nav><div className="sidebar-foot"><div style={{ fontWeight: 700, color: '#f5f1e7' }}>{fullName}</div><div>{roleNames[user?.role || ''] || user?.role}</div><button className="nav-link" style={{ marginTop: 16, width: '100%', background: 'transparent', border: 0, cursor: 'pointer' }} onClick={async () => { await queryClient.cancelQueries(); queryClient.clear(); await clerk.signOut({ redirectUrl: basePath || '/' }); }} data-testid="button-signout"><LogOut size={17} />تسجيل الخروج</button></div></aside>
+    <div className="workspace"><header className="topbar"><div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div><div className="inline"><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div></header><main className="page-content">{restrictedPage ? <div className="panel"><Empty title={path === '/designer-tasks' ? 'هذه الصفحة مخصصة للمصممين' : 'هذه الصفحة مخصصة للإدارة'} detail={path === '/designer-tasks' ? 'يمكن للمصمم عرض مهامه المسندة فقط.' : 'لا يملك حسابك صلاحية إدارة الفروع أو الفريق.'} /></div> : children}</main></div>
+    <nav className="mobile-nav">{(canSeeDesignerTasks ? [['/designer-tasks', 'مهامي التصميمية', ClipboardCheck] as const, ...visibleNavigation.slice(0, 3)] : visibleNavigation.slice(0, 4)).map(([href, label, Icon]) => <Link href={href} key={href} className={path === href ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
   </div>;
 }
 function Protected({ children }: { children: ReactNode }) {
@@ -377,6 +358,7 @@ function OrderDetail() {
   const profile = useGetMyAppProfile();
   const role = profile.data?.user?.role || '';
   const canEditOrder = ['admin', 'manager', 'order_reception'].includes(role);
+  const canAssignDesigner = ['admin', 'manager'].includes(role);
   const canEditDesign = canEditOrder || role === 'designer';
   const canEditProduction = canEditOrder || role === 'production_employee';
   const canAssignOrder = canEditOrder;
@@ -387,6 +369,7 @@ function OrderDetail() {
   const [referenceSource, setReferenceSource] = useState('whatsapp');
   const [referenceDetails, setReferenceDetails] = useState('');
   const [error, setError] = useState('');
+  const [assignmentSuccess, setAssignmentSuccess] = useState<number | null>(null);
   const invalidate = async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: getGetOrderQueryKey(id) }),
@@ -417,6 +400,17 @@ function OrderDetail() {
     try {
       await updateItem.mutateAsync({ itemId, data: { [field]: value } as never });
       await invalidate();
+    } catch (err) {
+      setError(errText(err));
+    }
+  };
+  const updateDesignerAssignment = async (itemId: number, designerUserId: string) => {
+    setError('');
+    setAssignmentSuccess(null);
+    try {
+      await updateItem.mutateAsync({ itemId, data: { designerUserId: designerUserId || null } });
+      await invalidate();
+      setAssignmentSuccess(itemId);
     } catch (err) {
       setError(errText(err));
     }
@@ -482,7 +476,14 @@ function OrderDetail() {
         <section className="panel">
           <h2 style={{ fontSize: 20, marginTop: 0 }}>المنتجات والتقدم</h2>
           {o.items.map(item => {
-            const canUpdateThisDesign = canEditOrder || (role === 'designer' && (!item.designerUserId || item.designerUserId === profile.data?.user?.id));
+            const canUpdateThisDesign = canEditOrder || (role === 'designer' && item.designerUserId === profile.data?.user?.id);
+            const currentDesigner = item.designer
+              ? [item.designer.firstName, item.designer.lastName].filter(Boolean).join(' ') || item.designer.email
+              : 'غير معيّن';
+            const branchDesigners = (team.data || []).filter(user =>
+              user.status === 'active' && user.role === 'designer' && user.branchIds.includes(o.branch.id),
+            );
+            const currentDesignerIsSelectable = branchDesigners.some(user => user.id === item.designerUserId);
             return <div className="item-form" key={item.id}>
               <div className="inline" style={{ justifyContent: 'space-between' }}>
                 <strong>{item.productName}</strong><span className={statusClass(item.status)}>{displayStageStatus(productStatusLabels, item.status)}</span>
@@ -491,6 +492,29 @@ function OrderDetail() {
               {item.dimensions && <div className="meta-row"><span>المقاس</span><strong>{item.dimensions}</strong></div>}
               {item.material && <div className="meta-row"><span>الخامة</span><strong>{item.material}</strong></div>}
               {item.specifications && <p>{item.specifications}</p>}
+              <div className="designer-assignment-row">
+                <div className="designer-assignment-current">
+                  <span>مصمم المنتج</span>
+                  <strong data-testid={`text-item-designer-${item.id}`}>{currentDesigner}</strong>
+                </div>
+                {canAssignDesigner && <div className="field designer-assignment-control">
+                  <label htmlFor={`select-item-designer-${item.id}`}>إسناد التصميم</label>
+                  <select id={`select-item-designer-${item.id}`} className="select"
+                    value={item.designerUserId || ''}
+                    disabled={updateItem.isPending || team.isLoading}
+                    onChange={event => void updateDesignerAssignment(item.id, event.target.value)}
+                    data-testid={`select-item-designer-${item.id}`}>
+                    <option value="">بدون مصمم</option>
+                    {item.designerUserId && !currentDesignerIsSelectable && <option value={item.designerUserId} disabled>{currentDesigner} · غير متاح</option>}
+                    {branchDesigners.map(user => <option value={user.id} key={user.id}>{[user.firstName, user.lastName].filter(Boolean).join(' ') || user.email}</option>)}
+                  </select>
+                  {team.isLoading && <small role="status" data-testid={`text-item-designers-loading-${item.id}`}>جارٍ تحميل المصممين...</small>}
+                  {updateItem.isPending && <small role="status" data-testid={`text-item-assignment-loading-${item.id}`}>جارٍ حفظ الإسناد...</small>}
+                  {team.isError && <small role="alert" style={{ color: '#a64434' }}>تعذّر تحميل قائمة المصممين.</small>}
+                  {!team.isLoading && !team.isError && branchDesigners.length === 0 && <small>لا يوجد مصممون نشطون في هذا الفرع.</small>}
+                  {assignmentSuccess === item.id && <small role="status" style={{ color: '#286d64' }} data-testid={`text-item-assignment-success-${item.id}`}>تم تحديث الإسناد.</small>}
+                </div>}
+              </div>
               <div className="form-grid">
                 {canEditDesign ? <div className="field">
                   <label htmlFor={`select-design-status-${item.id}`}>حالة التصميم</label>
@@ -600,6 +624,7 @@ function Router() {
     <Route path="/orders"><Protected><Orders /></Protected></Route>
     <Route path="/orders/new"><Protected><NewOrder /></Protected></Route>
     <Route path="/orders/:orderId"><Protected><OrderDetail /></Protected></Route>
+    <Route path="/designer-tasks"><Protected><DesignerTasksPage /></Protected></Route>
     <Route path="/customers"><Protected><Customers /></Protected></Route>
     <Route path="/customers/:customerId"><Protected><CustomerRecord /></Protected></Route>
     <Route path="/branches"><Protected><Branches /></Protected></Route>

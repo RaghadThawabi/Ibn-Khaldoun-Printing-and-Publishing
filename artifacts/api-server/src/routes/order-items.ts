@@ -38,21 +38,23 @@ router.patch(
     }
 
     const updates = parsed.data;
+    const canManageDesignerAssignment = ["admin", "manager"].includes(actor.role);
+    if (updates.designerUserId !== undefined && !canManageDesignerAssignment) {
+      res.status(403).json({ error: "Only administrators and managers can assign designers." });
+      return;
+    }
+
     if (actor.role === "designer") {
-      if (item.designerUserId && item.designerUserId !== actor.id) {
-        res.status(403).json({ error: "This product is assigned to another designer." });
+      if (item.designerUserId !== actor.id) {
+        res.status(403).json({ error: "Designers can only update products assigned to them." });
         return;
       }
       if (
         Object.keys(updates).some(
-          (key) => !["designStatus", "designerUserId", "notes"].includes(key),
+          (key) => !["designStatus", "notes"].includes(key),
         )
       ) {
         res.status(403).json({ error: "Designers can update only design progress and notes." });
-        return;
-      }
-      if (updates.designerUserId && updates.designerUserId !== actor.id) {
-        res.status(403).json({ error: "A designer can only assign the product to themselves." });
         return;
       }
     } else if (actor.role === "production_employee") {
@@ -71,7 +73,7 @@ router.patch(
       return;
     }
 
-    if (updates.designerUserId) {
+    if (updates.designerUserId !== undefined && updates.designerUserId !== null) {
       const [designer] = await db
         .select({ id: appUsers.id, role: appUsers.role, status: appUsers.status })
         .from(appUsers)
@@ -107,10 +109,6 @@ router.patch(
     ) {
       update.designStatus = "waiting";
     }
-    if (actor.role === "designer" && !item.designerUserId) {
-      update.designerUserId = actor.id;
-    }
-
     await db.transaction(async (tx) => {
       await tx.update(orderItems).set(update).where(eq(orderItems.id, item.id));
       await tx.update(orders).set({ updatedAt: new Date() }).where(eq(orders.id, order.id));

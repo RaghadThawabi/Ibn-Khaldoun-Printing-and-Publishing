@@ -105,5 +105,33 @@ tr[data-clickable="true"]{cursor:pointer}tr[data-clickable="true"]:hover{backgro
 .welcome-copy{position:relative;z-index:1;max-width:520px}.welcome-copy h1{font-size:clamp(38px,5vw,64px);line-height:1.2;margin:32px 0 18px;letter-spacing:-.04em}
 .welcome-copy p{font-size:18px;line-height:1.9;color:#d4ddd9;max-width:440px}.welcome-main{display:grid;place-items:center;padding:30px}
 .welcome-card{max-width:420px;width:100%}.welcome-card h2{font-size:28px;margin:0 0 8px}.welcome-card p{color:#718080;line-height:1.8;margin:0 0 25px}
+.designer-task-count{display:inline-flex;align-items:center;gap:9px;padding:11px 14px;border:1px solid #d7dfd4;border-radius:12px;background:#eaf0e8;color:#286d64;font-weight:700;white-space:nowrap}
+.designer-task-filters{margin-bottom:20px}
+.designer-task-search{position:relative;flex:1;min-width:220px}
+.designer-task-search svg{position:absolute;right:13px;top:14px;color:#758480}
+.designer-task-search .input{max-width:none;padding-right:42px}
+.designer-task-status-filter{max-width:260px}
+.designer-task-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.designer-task-card{padding:19px 20px;border:1px solid #e1ddd1;border-radius:15px;background:#fbfaf5;box-shadow:0 5px 18px rgba(46,57,47,.035)}
+.designer-task-card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:15px;border-bottom:1px solid #ece8dd}
+.designer-task-order-label,.designer-task-details span,.designer-task-update label,.designer-assignment-current span{display:block;font-size:12px;color:#718080;font-weight:600}
+.designer-task-order{display:inline-flex;align-items:center;gap:7px;color:#286d64;font-weight:800;font-size:18px;text-decoration:none;margin-top:3px}
+.designer-task-order:hover{text-decoration:underline}
+.designer-task-details{display:grid;grid-template-columns:1fr 1fr;gap:15px 20px;padding:17px 0}
+.designer-task-details strong{display:block;margin-top:4px;color:#203b45;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.designer-task-update{display:grid;grid-template-columns:minmax(0,.6fr) minmax(170px,1fr);align-items:center;gap:12px;border-top:1px solid #ece8dd;padding-top:14px}
+.designer-task-update label{font-size:13px;color:#334d50}
+.designer-task-feedback{font-size:13px;margin:10px 0 0}
+.designer-task-feedback.success{color:#286d64}.designer-task-feedback.error{color:#a64434}
+.designer-task-empty{text-align:center;padding:42px 22px}
+.designer-task-empty h3{margin:0 0 7px;color:#203b45}
+.designer-task-empty p{color:#687a7a;margin:0 auto 17px;max-width:420px}
+.designer-task-skeleton{height:245px;border-radius:15px;background:linear-gradient(90deg,#ece9df,#f5f3ec,#ece9df);background-size:200% 100%;animation:shimmer 1.6s infinite}
+.designer-assignment-row{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:14px 0;margin:3px 0 12px;border-top:1px solid #eeeade;border-bottom:1px solid #eeeade}
+.designer-assignment-current{display:grid;gap:5px;min-width:150px}
+.designer-assignment-current strong{font-size:14px;color:#203b45}
+.designer-assignment-control{margin:0;flex:1;max-width:410px}
+@media(max-width:900px){.designer-task-list{grid-template-columns:1fr}}
+@media(max-width:700px){.designer-task-filters{align-items:stretch}.designer-task-search{flex-basis:100%}.designer-task-status-filter{max-width:none;width:100%}.designer-task-count{padding:9px 11px;font-size:13px}.designer-task-skeleton{height:230px}.designer-assignment-row{display:grid}.designer-assignment-control{max-width:none}}
 @media(max-width:900px){.sidebar{width:218px}.metric-grid{grid-template-columns:repeat(2,1fr)}.order-layout{grid-template-columns:1fr}}
 @media(max-width:700px){.sidebar{display:none}.mobile-nav{display:flex;position:fixed;bottom:0;inset-inline:0;background:#203b45;z-index:20;justify-content:space-around;padding:8px 4px env(safe-area-inset-bottom);box-shadow:0 -5px 16px #203b4520}.mobile-nav a{color:#d4ddd9;text-decoration:none;display:grid;justify-items:center;gap:2px;font-size:10px;padding:5px}.mobile-nav a.active{color:#a9d1c1}.topbar{height:62px}.page-content{padding-top:25px;padding-bottom:94px}.metric-grid{gap:9px}.metric{padding:15px;min-height:110px}.metric-value{font-size:29px}.page-heading{align-items:center}.page-heading h1{font-size:25px}.form-grid{grid-template-columns:1fr}.welcome{grid-template-columns:1fr}.welcome-aside{min-height:36vh;padding:28px}.welcome-copy h1{font-size:37px;margin:22px 0 10px}.welcome-copy p{font-size:15px}.welcome-main{padding:32px 22px}.toolbar .input{max-width:none;width:100%}}

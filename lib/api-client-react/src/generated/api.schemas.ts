@@ -73,6 +73,15 @@ export interface AppUser {
   createdAt: string;
 }
 
+export interface DesignerSummary {
+  id: string;
+  email: string;
+  /** @nullable */
+  firstName: string | null;
+  /** @nullable */
+  lastName: string | null;
+}
+
 export type MyProfileResponseState = typeof MyProfileResponseState[keyof typeof MyProfileResponseState];
 
 
@@ -254,12 +263,27 @@ export type OrderItem = OrderItemInput & ({
   designStatus: DesignStatus;
   /** @nullable */
   designerUserId?: string | null;
+  designer?: DesignerSummary | null;
   productionStatus: ProductionStatus;
   /** @nullable */
   notes?: string | null;
   createdAt: string;
   updatedAt: string;
 });
+
+export interface DesignerTask {
+  itemId: number;
+  orderId: number;
+  orderNumber: string;
+  customerName: string;
+  branchId: number;
+  branchName: string;
+  productName: string;
+  quantity: number;
+  /** @nullable */
+  unit?: string | null;
+  designStatus: DesignStatus;
+}
 
 export interface OrderItemUpdate {
   /**
@@ -506,5 +530,14 @@ export type FindPossibleDuplicateOrdersParams = {
  * @minLength 3
  */
 phone: string;
+};
+
+export type ListDesignerTasksParams = {
+/**
+ * @minLength 1
+ * @maxLength 120
+ */
+search?: string;
+designStatus?: DesignStatus;
 };
 

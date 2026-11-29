@@ -135,7 +135,22 @@ export async function fetchOrderDetail(orderId: number) {
     ...attachments.map((attachment) => attachment.uploadedBy),
     ...activity.map((entry) => entry.actorUserId),
   ]);
-  const serializedItems = items.map(serializeOrderItem);
+  const serializedItems = items.map((item) => {
+    const designer = item.designerUserId
+      ? users.get(item.designerUserId)
+      : undefined;
+    return {
+      ...serializeOrderItem(item),
+      designer: designer
+        ? {
+            id: designer.id,
+            email: designer.email,
+            firstName: designer.firstName,
+            lastName: designer.lastName,
+          }
+        : null,
+    };
+  });
 
   return {
     id: record.order.id,

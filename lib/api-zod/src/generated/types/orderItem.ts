@@ -5,6 +5,7 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
+import type { DesignerSummary } from './designerSummary';
 import type { DesignStatus } from './designStatus';
 import type { OrderItemInput } from './orderItemInput';
 import type { OrderItemStatus } from './orderItemStatus';
@@ -16,6 +17,7 @@ export type OrderItem = OrderItemInput & ({
   designStatus: DesignStatus;
   /** @nullable */
   designerUserId?: string | null;
+  designer?: DesignerSummary | null;
   productionStatus: ProductionStatus;
   /** @nullable */
   notes?: string | null;
