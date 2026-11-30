@@ -80,12 +80,15 @@ function ClerkCacheReset() {
 function Home() {
   return <div className="welcome" dir="rtl">
     <section className="welcome-aside">
-      <div className="brand-row" style={{ border: 0, padding: 0 }}><div className="brand-mark">خ</div><div><strong>مطبعة ابن خلدون</strong><div style={{ fontSize: 12, color: '#bfd0cb' }}>نظام متابعة الطلبات</div></div></div>
+      <div className="brand-row" style={{ border: 0, padding: 0 }}><BrandLogo /><div><strong>مطبعة ابن خلدون</strong><div style={{ fontSize: 12, color: '#bfd0cb' }}>نظام متابعة الطلبات</div></div></div>
       <div className="welcome-copy"><div className="badge" style={{ background: '#31535a', color: '#d3e4dc' }}>للاستخدام الداخلي</div><h1>من استلام الطلب<br />إلى جاهزية التسليم.</h1><p>مساحة عمل فريق مطبعة ابن خلدون. سجّل الطلبات، تابع تقدم كل منتج، وابقَ على اطلاع بآخر المستجدات.</p></div>
       <div style={{ color: '#b9cbc5', fontSize: 13, position: 'relative', zIndex: 1 }}>إدارة موحّدة لفروع وفريق المطبعة</div>
     </section>
-    <section className="welcome-main"><div className="welcome-card"><div className="brand-mark" style={{ marginBottom: 25 }}>خ</div><h2>مرحباً بكم</h2><p>سجّل الدخول بحساب العمل للانتقال إلى مساحة الفريق. الوصول إلى النظام مخصص لموظفي المطبعة.</p><Link href="/sign-in" className="btn btn-primary" style={{ width: '100%', minHeight: 52 }} data-testid="link-signin">تسجيل الدخول <ArrowLeft size={18} /></Link><p style={{ margin: '14px 0 0', textAlign: 'center', fontSize: 13 }}><Link href="/sign-up" style={{ color: '#286d64' }} data-testid="link-signup">إنشاء حساب</Link></p><div style={{ marginTop: 15, padding: 15, borderRadius: 11, background: '#ecefe8', color: '#61716f', fontSize: 13, lineHeight: 1.8 }}><ShieldCheck size={17} style={{ verticalAlign: 'middle', marginLeft: 7 }} />لا يكتمل الوصول إلا بحساب تمت دعوته أو تعيينه مسؤولاً للنظام.</div></div></section>
+    <section className="welcome-main"><div className="welcome-card"><BrandLogo size={104} className="brand-logo-card" /><h2>مرحباً بكم</h2><p>سجّل الدخول بحساب العمل للانتقال إلى مساحة الفريق. الوصول إلى النظام مخصص لموظفي المطبعة.</p><Link href="/sign-in" className="btn btn-primary" style={{ width: '100%', minHeight: 52 }} data-testid="link-signin">تسجيل الدخول <ArrowLeft size={18} /></Link><p style={{ margin: '14px 0 0', textAlign: 'center', fontSize: 13 }}><Link href="/sign-up" style={{ color: '#286d64' }} data-testid="link-signup">إنشاء حساب</Link></p><div style={{ marginTop: 15, padding: 15, borderRadius: 11, background: '#ecefe8', color: '#61716f', fontSize: 13, lineHeight: 1.8 }}><ShieldCheck size={17} style={{ verticalAlign: 'middle', marginLeft: 7 }} />لا يكتمل الوصول إلا بحساب تمت دعوته أو تعيينه مسؤولاً للنظام.</div></div></section>
   </div>;
+}
+function BrandLogo({ size = 54, className = '' }: { size?: number; className?: string }) {
+  return <img className={`brand-logo ${className}`} src={`${basePath}/ibn-khaldoun-logo.png`} alt="شعار شركة ابن خلدون للطباعة والنشر" width={size} height={size} />;
 }
 function AuthStatus() {
   const clerk = useClerk();
@@ -111,7 +114,7 @@ function AuthStatus() {
     <div className="welcome" dir="rtl">
       <section className="welcome-aside">
         <div className="brand-row" style={{ border: 0 }}>
-          <div className="brand-mark">خ</div>
+          <BrandLogo />
           <strong>مطبعة ابن خلدون</strong>
         </div>
         <div className="welcome-copy">
@@ -193,8 +196,25 @@ function Shell({ children }: { children: ReactNode }) {
     (path === '/designer-tasks' && !canSeeDesignerTasks);
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || '';
   return <div className="app-shell" dir="rtl">
-    <aside className="sidebar"><div className="brand-row"><div className="brand-mark">خ</div><div><strong>ابن خلدون</strong><div style={{ fontSize: 11, color: '#b9cbc5' }}>إدارة الطلبات</div></div></div><nav className="nav-links">{visibleNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={`nav-link ${path === href || (href === '/orders' && path.startsWith('/orders') && path !== '/orders/board') ? 'active' : ''}`} data-testid={`link-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}{canSeeDesignerTasks && <Link href="/designer-tasks" className={`nav-link ${path === '/designer-tasks' ? 'active' : ''}`} data-testid="link-nav-designer-tasks"><ClipboardCheck size={19} />مهامي التصميمية</Link>}</nav><div className="sidebar-foot"><div style={{ fontWeight: 700, color: '#f5f1e7' }}>{fullName}</div><div>{roleNames[user?.role || ''] || user?.role}</div><button className="nav-link" style={{ marginTop: 16, width: '100%', background: 'transparent', border: 0, cursor: 'pointer' }} onClick={async () => { await queryClient.cancelQueries(); queryClient.clear(); await clerk.signOut({ redirectUrl: basePath || '/' }); }} data-testid="button-signout"><LogOut size={17} />تسجيل الخروج</button></div></aside>
-    <div className="workspace"><header className="topbar"><div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div><div className="inline"><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div></header><main className="page-content">{restrictedPage ? <div className="panel"><Empty title={path === '/designer-tasks' ? 'هذه الصفحة مخصصة للمصممين' : path === '/orders/board' ? 'هذه اللوحة مخصصة للإدارة' : 'هذه الصفحة مخصصة للإدارة'} detail={path === '/designer-tasks' ? 'يمكن للمصمم عرض مهامه المسندة فقط.' : path === '/orders/board' ? 'يمكن لمدير النظام والمديرين متابعة الطلبات من هنا.' : 'لا يملك حسابك صلاحية إدارة الفروع أو الفريق.'} /></div> : children}</main></div>
+    <aside className="sidebar">
+      <div className="brand-row"><BrandLogo size={50} /><div><strong>ابن خلدون</strong><div style={{ fontSize: 11, color: '#b9cbc5' }}>إدارة الطلبات</div></div></div>
+      <nav className="nav-links">
+        {visibleNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={`nav-link ${path === href || (href === '/orders' && path.startsWith('/orders') && path !== '/orders/board') ? 'active' : ''}`} data-testid={`link-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}
+        {canSeeDesignerTasks && <Link href="/designer-tasks" className={`nav-link ${path === '/designer-tasks' ? 'active' : ''}`} data-testid="link-nav-designer-tasks"><ClipboardCheck size={19} />مهامي التصميمية</Link>}
+      </nav>
+      <div className="sidebar-foot">
+        <div style={{ fontWeight: 700, color: '#f5f1e7' }}>{fullName}</div>
+        <div>{roleNames[user?.role || ''] || user?.role}</div>
+        <button className="nav-link" style={{ marginTop: 16, width: '100%', background: 'transparent', border: 0, cursor: 'pointer' }} onClick={async () => { await queryClient.cancelQueries(); queryClient.clear(); await clerk.signOut({ redirectUrl: basePath || '/' }); }} data-testid="button-signout"><LogOut size={17} />تسجيل الخروج</button>
+      </div>
+    </aside>
+    <div className="workspace">
+      <header className="topbar">
+        <div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div>
+        <div className="inline"><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div>
+      </header>
+      <main className="page-content">{restrictedPage ? <div className="panel"><Empty title={path === '/designer-tasks' ? 'هذه الصفحة مخصصة للمصممين' : path === '/orders/board' ? 'هذه اللوحة مخصصة للإدارة' : 'هذه الصفحة مخصصة للإدارة'} detail={path === '/designer-tasks' ? 'يمكن للمصمم عرض مهامه المسندة فقط.' : path === '/orders/board' ? 'يمكن لمدير النظام والمديرين متابعة الطلبات من هنا.' : 'لا يملك حسابك صلاحية إدارة الفروع أو الفريق.'} /></div> : children}</main>
+    </div>
     <nav className="mobile-nav">{(canSeeDesignerTasks ? [['/designer-tasks', 'مهامي التصميمية', ClipboardCheck] as const, ...visibleNavigation.slice(0, 3)] : visibleNavigation.slice(0, 5)).map(([href, label, Icon]) => <Link href={href} key={href} className={path === href ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
   </div>;
 }
@@ -642,7 +662,7 @@ function Router() {
 function ClerkRoutesAndProvider() {
   const [, setLocation] = useLocation();
   return <ClerkProvider publishableKey={clerkPubKey} proxyUrl={clerkProxyUrl} appearance={{
-    theme: shadcn, cssLayerName: 'clerk', options: { logoPlacement: 'inside', logoLinkUrl: basePath || '/', logoImageUrl: `${window.location.origin}${basePath}/logo.svg` },
+    theme: shadcn, cssLayerName: 'clerk', options: { logoPlacement: 'inside', logoLinkUrl: basePath || '/', logoImageUrl: `${window.location.origin}${basePath}/ibn-khaldoun-logo.png` },
     variables: { colorPrimary: '#286d64', colorForeground: '#203b45', colorMutedForeground: '#718080', colorDanger: '#a64434', colorBackground: '#fbfaf5', colorInput: '#fffdf8', colorInputForeground: '#203b45', colorNeutral: '#203b45', fontFamily: "'IBM Plex Sans Arabic', sans-serif", borderRadius: '0.8rem' },
     elements: { rootBox: 'w-full flex justify-center', cardBox: 'bg-[#fbfaf5] rounded-2xl w-[440px] max-w-full overflow-hidden', card: '!shadow-none !border-0 !bg-transparent !rounded-none', footer: '!shadow-none !border-0 !bg-transparent !rounded-none', headerTitle: 'text-[#203b45]', headerSubtitle: 'text-[#718080]', socialButtonsBlockButtonText: 'text-[#203b45]', formFieldLabel: 'text-[#203b45]', footerActionLink: 'text-[#286d64]', footerActionText: 'text-[#718080]', dividerText: 'text-[#718080]', identityPreviewEditButton: 'text-[#286d64]', formFieldSuccessText: 'text-[#286d64]', alertText: 'text-[#a64434]', logoBox: 'rounded-xl', logoImage: 'rounded-lg', socialButtonsBlockButton: 'border-[#d8d7cc]', formButtonPrimary: 'bg-[#286d64] hover:bg-[#205b54]', formFieldInput: 'border-[#d8d7cc] text-[#203b45]', footerAction: 'text-[#718080]', dividerLine: 'bg-[#e1ddd1]', alert: 'border-[#e8c8bd]', otpCodeFieldInput: 'border-[#d8d7cc]', formFieldRow: 'text-[#203b45]', main: 'text-[#203b45]' },
   }} signInUrl={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} localization={{ ...arSA, signIn: { ...(arSA.signIn ?? {}), start: { ...(arSA.signIn?.start ?? {}), title: 'مرحباً بعودتك', subtitle: 'سجّل الدخول إلى حساب العمل' } }, signUp: { ...(arSA.signUp ?? {}), start: { ...(arSA.signUp?.start ?? {}), title: 'إنشاء حساب الموظف', subtitle: 'استخدم الدعوة المرسلة إليك' } } }} routerPush={(to: string) => setLocation(stripBase(to))} routerReplace={(to: string) => setLocation(stripBase(to), { replace: true })}>

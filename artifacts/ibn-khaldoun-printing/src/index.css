@@ -52,7 +52,8 @@ body { font-family: var(--app-font-sans); }
 button, input, select, textarea { font: inherit; }
 .app-shell { min-height:100dvh; display:flex; background:#f5f2e9; }
 .sidebar { width:252px; background:#203b45; color:#f5f1e7; padding:24px 16px; display:flex; flex-direction:column; flex-shrink:0; }
-.brand-mark { width:42px;height:42px;border-radius:13px;background:#286d64;display:grid;place-items:center;color:#f4eddb;font-weight:800;font-size:20px; }
+.brand-logo { display:block;width:54px;height:54px;object-fit:contain;flex:0 0 auto; }
+.brand-logo-card { width:104px;height:104px;margin-bottom:25px; }
 .brand-row { display:flex;align-items:center;gap:12px;padding:3px 10px 28px;border-bottom:1px solid #45606a; }
 .nav-links { display:grid;gap:5px;margin-top:25px; }
 .nav-link { display:flex;align-items:center;gap:12px;padding:12px 13px;border-radius:10px;color:#d4ddd9;text-decoration:none;font-weight:600;font-size:15px;transition:background .16s,color .16s; }
