@@ -230,6 +230,132 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /staff-departments:
+    get:
+      operationId: listStaffDepartments
+      tags: [users]
+      summary: List staff department values
+      responses:
+        "200":
+          description: Department values used by staff profiles.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StaffDepartment"
+    post:
+      operationId: createStaffDepartment
+      tags: [users]
+      summary: Add a staff department value
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffDepartmentInput"
+      responses:
+        "201":
+          description: Department value created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffDepartment"
+        "409":
+          description: A department with this name already exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /staff-departments/{departmentId}:
+    patch:
+      operationId: updateStaffDepartment
+      tags: [users]
+      summary: Rename or deactivate a staff department
+      parameters:
+        - $ref: "#/components/parameters/StaffDepartmentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffDepartmentUpdate"
+      responses:
+        "200":
+          description: Department value updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffDepartment"
+        "404":
+          description: Department not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /designer-capabilities:
+    get:
+      operationId: listDesignerCapabilities
+      tags: [users]
+      summary: List designer skills and specializations
+      responses:
+        "200":
+          description: Skill and specialization values used by designer profiles.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DesignerCapability"
+    post:
+      operationId: createDesignerCapability
+      tags: [users]
+      summary: Add a designer skill or specialization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DesignerCapabilityInput"
+      responses:
+        "201":
+          description: Designer capability created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignerCapability"
+        "409":
+          description: A value with this name and category already exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /designer-capabilities/{capabilityId}:
+    patch:
+      operationId: updateDesignerCapability
+      tags: [users]
+      summary: Rename or deactivate a designer capability
+      parameters:
+        - $ref: "#/components/parameters/DesignerCapabilityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DesignerCapabilityUpdate"
+      responses:
+        "200":
+          description: Designer capability updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignerCapability"
+        "404":
+          description: Designer capability not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /customers:
     get:
       operationId: listCustomers
@@ -750,6 +876,20 @@ components:
       required: true
       schema:
         type: integer
+    StaffDepartmentId:
+      name: departmentId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    DesignerCapabilityId:
+      name: capabilityId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
   schemas:
     HealthStatus:
       type: object
@@ -805,7 +945,7 @@ components:
       enum: [pending, active, suspended]
     AppUser:
       type: object
-      required: [id, email, firstName, lastName, role, status, branchIds, createdAt]
+      required: [id, email, firstName, lastName, role, status, branchIds, departments, skills, specializations, createdAt]
       properties:
         id:
           type: string
@@ -824,9 +964,104 @@ components:
           type: array
           items:
             type: integer
+        departments:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaffValueSummary"
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaffValueSummary"
+        specializations:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaffValueSummary"
         createdAt:
           type: string
           format: date-time
+    StaffValueSummary:
+      type: object
+      required: [id, name, isActive]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        isActive:
+          type: boolean
+    StaffDepartment:
+      type: object
+      required: [id, name, isActive, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    StaffDepartmentInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+    StaffDepartmentUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        isActive:
+          type: boolean
+    DesignerCapabilityCategory:
+      type: string
+      enum: [skill, specialization]
+    DesignerCapability:
+      type: object
+      required: [id, name, category, isActive, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        category:
+          $ref: "#/components/schemas/DesignerCapabilityCategory"
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DesignerCapabilityInput:
+      type: object
+      required: [name, category]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        category:
+          $ref: "#/components/schemas/DesignerCapabilityCategory"
+    DesignerCapabilityUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        isActive:
+          type: boolean
     DesignerSummary:
       type: object
       required: [id, email, firstName, lastName]
@@ -862,6 +1097,22 @@ components:
           $ref: "#/components/schemas/UserStatus"
         branchIds:
           type: array
+          uniqueItems: true
+          items:
+            type: integer
+        departmentIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: integer
+        skillIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: integer
+        specializationIds:
+          type: array
+          uniqueItems: true
           items:
             type: integer
     UserInvitation:

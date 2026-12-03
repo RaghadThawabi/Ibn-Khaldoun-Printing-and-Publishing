@@ -9,7 +9,11 @@ import {
   orderAttachments,
   orderItems,
   orders,
+  designerCapabilities,
+  staffDepartments,
   userBranches,
+  userDepartments,
+  userDesignerCapabilities,
 } from "@workspace/db";
 import type { ActiveAppUser } from "./auth";
 
@@ -42,28 +46,98 @@ export async function getAppUsersByIds(
 ): Promise<Map<string, ReturnType<typeof serializeAppUser>>> {
   const cleanIds = [...new Set(ids.filter((id): id is string => Boolean(id)))];
   if (!cleanIds.length) return new Map();
-  const profiles = await db.select().from(appUsers).where(inArray(appUsers.id, cleanIds));
-  const memberships = await db
-    .select({ userId: userBranches.userId, branchId: userBranches.branchId })
-    .from(userBranches)
-    .where(inArray(userBranches.userId, cleanIds));
+  const [profiles, memberships, departmentMemberships, capabilityMemberships] =
+    await Promise.all([
+      db.select().from(appUsers).where(inArray(appUsers.id, cleanIds)),
+      db
+        .select({ userId: userBranches.userId, branchId: userBranches.branchId })
+        .from(userBranches)
+        .where(inArray(userBranches.userId, cleanIds)),
+      db
+        .select({
+          userId: userDepartments.userId,
+          id: staffDepartments.id,
+          name: staffDepartments.name,
+          isActive: staffDepartments.isActive,
+        })
+        .from(userDepartments)
+        .innerJoin(
+          staffDepartments,
+          eq(userDepartments.departmentId, staffDepartments.id),
+        )
+        .where(inArray(userDepartments.userId, cleanIds)),
+      db
+        .select({
+          userId: userDesignerCapabilities.userId,
+          id: designerCapabilities.id,
+          name: designerCapabilities.name,
+          category: designerCapabilities.category,
+          isActive: designerCapabilities.isActive,
+        })
+        .from(userDesignerCapabilities)
+        .innerJoin(
+          designerCapabilities,
+          eq(userDesignerCapabilities.capabilityId, designerCapabilities.id),
+        )
+        .where(inArray(userDesignerCapabilities.userId, cleanIds)),
+    ]);
   const branchesByUser = new Map<string, number[]>();
   for (const membership of memberships) {
     const list = branchesByUser.get(membership.userId) ?? [];
     list.push(membership.branchId);
     branchesByUser.set(membership.userId, list);
   }
+  const valuesByUser = new Map<
+    string,
+    {
+      departments: Array<{ id: number; name: string; isActive: boolean }>;
+      skills: Array<{ id: number; name: string; isActive: boolean }>;
+      specializations: Array<{ id: number; name: string; isActive: boolean }>;
+    }
+  >();
+  for (const userId of cleanIds) {
+    valuesByUser.set(userId, { departments: [], skills: [], specializations: [] });
+  }
+  for (const membership of departmentMemberships) {
+    valuesByUser.get(membership.userId)?.departments.push({
+      id: membership.id,
+      name: membership.name,
+      isActive: membership.isActive,
+    });
+  }
+  for (const membership of capabilityMemberships) {
+    const values = valuesByUser.get(membership.userId);
+    if (!values) continue;
+    const entry = {
+      id: membership.id,
+      name: membership.name,
+      isActive: membership.isActive,
+    };
+    if (membership.category === "skill") values.skills.push(entry);
+    if (membership.category === "specialization") values.specializations.push(entry);
+  }
   return new Map(
     profiles.map((profile) => [
       profile.id,
-      serializeAppUser(profile, branchesByUser.get(profile.id) ?? []),
+      serializeAppUser(
+        profile,
+        branchesByUser.get(profile.id) ?? [],
+        valuesByUser.get(profile.id),
+      ),
     ]),
   );
 }
 
+type StaffValueSummary = { id: number; name: string; isActive: boolean };
+
 export function serializeAppUser(
   user: typeof appUsers.$inferSelect,
   branchIds: number[],
+  staffValues?: {
+    departments?: StaffValueSummary[];
+    skills?: StaffValueSummary[];
+    specializations?: StaffValueSummary[];
+  },
 ) {
   return {
     id: user.id,
@@ -73,6 +147,9 @@ export function serializeAppUser(
     role: user.role,
     status: user.status,
     branchIds,
+    departments: staffValues?.departments ?? [],
+    skills: staffValues?.skills ?? [],
+    specializations: staffValues?.specializations ?? [],
     createdAt: toIso(user.createdAt),
   };
 }

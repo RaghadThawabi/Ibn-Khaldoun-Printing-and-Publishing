@@ -60,6 +60,12 @@ export const UserStatus = {
   suspended: 'suspended',
 } as const;
 
+export interface StaffValueSummary {
+  id: number;
+  name: string;
+  isActive: boolean;
+}
+
 export interface AppUser {
   id: string;
   email: string;
@@ -70,7 +76,70 @@ export interface AppUser {
   role: UserRole;
   status: UserStatus;
   branchIds: number[];
+  departments: StaffValueSummary[];
+  skills: StaffValueSummary[];
+  specializations: StaffValueSummary[];
   createdAt: string;
+}
+
+export interface StaffDepartment {
+  id: number;
+  name: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffDepartmentInput {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+}
+
+export interface StaffDepartmentUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name?: string;
+  isActive?: boolean;
+}
+
+export type DesignerCapabilityCategory = typeof DesignerCapabilityCategory[keyof typeof DesignerCapabilityCategory];
+
+
+export const DesignerCapabilityCategory = {
+  skill: 'skill',
+  specialization: 'specialization',
+} as const;
+
+export interface DesignerCapability {
+  id: number;
+  name: string;
+  category: DesignerCapabilityCategory;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DesignerCapabilityInput {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  category: DesignerCapabilityCategory;
+}
+
+export interface DesignerCapabilityUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name?: string;
+  isActive?: boolean;
 }
 
 export interface DesignerSummary {
@@ -102,6 +171,9 @@ export interface AppUserUpdate {
   role?: UserRole;
   status?: UserStatus;
   branchIds?: number[];
+  departmentIds?: number[];
+  skillIds?: number[];
+  specializationIds?: number[];
 }
 
 export interface UserInvitation {

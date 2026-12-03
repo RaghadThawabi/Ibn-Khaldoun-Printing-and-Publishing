@@ -12,4 +12,7 @@ export interface AppUserUpdate {
   role?: UserRole;
   status?: UserStatus;
   branchIds?: number[];
+  departmentIds?: number[];
+  skillIds?: number[];
+  specializationIds?: number[];
 }

@@ -16,13 +16,23 @@ import { loadAppProfile, requireAppUser } from "../lib/auth";
 import {
   derivedOrderStatus,
   findOrderIdsForBranches,
+  getAppUsersByIds,
 } from "../lib/orderData";
 
 const router: IRouter = Router();
 
 router.get("/me", async (req, res): Promise<void> => {
   try {
-    res.json(GetMyAppProfileResponse.parse(await loadAppProfile(req)));
+    const profile = await loadAppProfile(req);
+    const user = profile.user
+      ? (await getAppUsersByIds([profile.user.id])).get(profile.user.id) ?? {
+          ...profile.user,
+          departments: [],
+          skills: [],
+          specializations: [],
+        }
+      : null;
+    res.json(GetMyAppProfileResponse.parse({ ...profile, user }));
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") {
       res.status(401).json({ error: "Sign-in required.", code: "unauthenticated" });

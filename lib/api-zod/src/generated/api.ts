@@ -31,6 +31,21 @@ export const GetMyAppProfileResponse = zod.object({
   "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
+  "departments": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "skills": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "specializations": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
   "createdAt": zod.coerce.date()
 }),zod.null()]).optional()
 })
@@ -124,6 +139,21 @@ export const ListAppUsersResponseItem = zod.object({
   "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
+  "departments": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "skills": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "specializations": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
   "createdAt": zod.coerce.date()
 })
 export const ListAppUsersResponse = zod.array(ListAppUsersResponseItem)
@@ -181,7 +211,10 @@ export const UpdateAppUserParams = zod.object({
 export const UpdateAppUserBody = zod.object({
   "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']).optional(),
   "status": zod.enum(['pending', 'active', 'suspended']).optional(),
-  "branchIds": zod.array(zod.int()).optional()
+  "branchIds": zod.array(zod.int()).optional(),
+  "departmentIds": zod.array(zod.int()).optional(),
+  "skillIds": zod.array(zod.int()).optional(),
+  "specializationIds": zod.array(zod.int()).optional()
 })
 
 export const UpdateAppUserResponse = zod.object({
@@ -192,7 +225,148 @@ export const UpdateAppUserResponse = zod.object({
   "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
+  "departments": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "skills": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "specializations": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
   "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary List staff department values
+ */
+export const ListStaffDepartmentsResponseItem = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListStaffDepartmentsResponse = zod.array(ListStaffDepartmentsResponseItem)
+
+
+/**
+ * @summary Add a staff department value
+ */
+export const createStaffDepartmentBodyNameMax = 120;
+
+
+
+export const CreateStaffDepartmentBody = zod.object({
+  "name": zod.string().min(1).max(createStaffDepartmentBodyNameMax)
+})
+
+export const CreateStaffDepartmentResponse = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Rename or deactivate a staff department
+ */
+
+
+
+export const UpdateStaffDepartmentParams = zod.object({
+  "departmentId": zod.coerce.number().int().min(1)
+})
+
+export const updateStaffDepartmentBodyNameMax = 120;
+
+
+
+export const UpdateStaffDepartmentBody = zod.object({
+  "name": zod.string().min(1).max(updateStaffDepartmentBodyNameMax).optional(),
+  "isActive": zod.boolean().optional()
+})
+
+export const UpdateStaffDepartmentResponse = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary List designer skills and specializations
+ */
+export const ListDesignerCapabilitiesResponseItem = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "category": zod.enum(['skill', 'specialization']),
+  "isActive": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListDesignerCapabilitiesResponse = zod.array(ListDesignerCapabilitiesResponseItem)
+
+
+/**
+ * @summary Add a designer skill or specialization
+ */
+export const createDesignerCapabilityBodyNameMax = 120;
+
+
+
+export const CreateDesignerCapabilityBody = zod.object({
+  "name": zod.string().min(1).max(createDesignerCapabilityBodyNameMax),
+  "category": zod.enum(['skill', 'specialization'])
+})
+
+export const CreateDesignerCapabilityResponse = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "category": zod.enum(['skill', 'specialization']),
+  "isActive": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Rename or deactivate a designer capability
+ */
+
+
+
+export const UpdateDesignerCapabilityParams = zod.object({
+  "capabilityId": zod.coerce.number().int().min(1)
+})
+
+export const updateDesignerCapabilityBodyNameMax = 120;
+
+
+
+export const UpdateDesignerCapabilityBody = zod.object({
+  "name": zod.string().min(1).max(updateDesignerCapabilityBodyNameMax).optional(),
+  "isActive": zod.boolean().optional()
+})
+
+export const UpdateDesignerCapabilityResponse = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "category": zod.enum(['skill', 'specialization']),
+  "isActive": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
 })
 
 
@@ -431,6 +605,21 @@ export const ListOrdersResponseItem = zod.object({
   "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
+  "departments": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "skills": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "specializations": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
   "createdAt": zod.coerce.date()
 }),zod.null()]).optional(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),
@@ -523,6 +712,21 @@ export const CreateOrderResponse = zod.object({
   "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
+  "departments": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "skills": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "specializations": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
   "createdAt": zod.coerce.date()
 }),zod.null()]).optional(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),
@@ -625,6 +829,21 @@ export const FindPossibleDuplicateOrdersResponseItem = zod.object({
   "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
+  "departments": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "skills": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "specializations": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
   "createdAt": zod.coerce.date()
 }),zod.null()]).optional(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),
@@ -712,6 +931,21 @@ export const GetOrderResponse = zod.object({
   "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
+  "departments": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "skills": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "specializations": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
   "createdAt": zod.coerce.date()
 }),zod.null()]).optional(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),
@@ -837,6 +1071,21 @@ export const UpdateOrderResponse = zod.object({
   "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
+  "departments": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "skills": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "specializations": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
   "createdAt": zod.coerce.date()
 }),zod.null()]).optional(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),

@@ -59,6 +59,64 @@ export const userBranches = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.branchId] })],
 );
 
+export const staffDepartments = pgTable(
+  "staff_departments",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 120 }).notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("staff_departments_name_lower_uq").on(sql`lower(${table.name})`),
+  ],
+);
+
+export const designerCapabilities = pgTable(
+  "designer_capabilities",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 120 }).notNull(),
+    category: varchar("category", { length: 30 }).notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("designer_capabilities_category_name_lower_uq").on(
+      table.category,
+      sql`lower(${table.name})`,
+    ),
+  ],
+);
+
+export const userDepartments = pgTable(
+  "user_departments",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "cascade" }),
+    departmentId: integer("department_id")
+      .notNull()
+      .references(() => staffDepartments.id, { onDelete: "restrict" }),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.departmentId] })],
+);
+
+export const userDesignerCapabilities = pgTable(
+  "user_designer_capabilities",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "cascade" }),
+    capabilityId: integer("capability_id")
+      .notNull()
+      .references(() => designerCapabilities.id, { onDelete: "restrict" }),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.capabilityId] })],
+);
+
 export const userInvitations = pgTable(
   "user_invitations",
   {

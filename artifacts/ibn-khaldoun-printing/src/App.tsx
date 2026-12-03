@@ -8,6 +8,8 @@ import {
   useGetMyAppProfile, getGetMyAppProfileQueryKey, useGetDashboardSummary, getGetDashboardSummaryQueryKey,
   useListBranches, getListBranchesQueryKey, useCreateBranch, useUpdateBranch,
   useListAppUsers, getListAppUsersQueryKey, useUpdateAppUser,
+  useListStaffDepartments, getListStaffDepartmentsQueryKey, useCreateStaffDepartment, useUpdateStaffDepartment,
+  useListDesignerCapabilities, getListDesignerCapabilitiesQueryKey, useCreateDesignerCapability, useUpdateDesignerCapability,
   useListUserInvitations, getListUserInvitationsQueryKey, useCreateUserInvitation, useRevokeUserInvitation,
   useListCustomers, getListCustomersQueryKey, useCreateCustomer, useGetCustomer, getGetCustomerQueryKey, useUpdateCustomer,
   useListOrders, getListOrdersQueryKey, useCreateOrder, useFindPossibleDuplicateOrders, getFindPossibleDuplicateOrdersQueryKey,
@@ -611,17 +613,138 @@ function Branches() {
   </>;
 }
 function Team() {
-  const qc = useQueryClient(); const branches = useListBranches({ includeInactive: false }); const users = useListAppUsers(); const invites = useListUserInvitations();
-  const profile = useGetMyAppProfile(); const canGrantAdmin = profile.data?.user?.role === 'admin'; const isManager = profile.data?.user?.role === 'manager';
-  const create = useCreateUserInvitation(); const revoke = useRevokeUserInvitation(); const update = useUpdateAppUser();
-  const [email, setEmail] = useState(''); const [role, setRole] = useState('order_reception'); const [branchIds, setBranchIds] = useState<number[]>([]); const [error, setError] = useState(''); const [success, setSuccess] = useState('');
-  const invite = async (e: FormEvent) => { e.preventDefault(); setError(''); setSuccess(''); try { await create.mutateAsync({ data: { email: email.trim(), role: role as never, branchIds } }); setEmail(''); setSuccess('سُجلت صلاحية الموظف. لم يُرسل النظام بريداً إلكترونياً.'); await qc.invalidateQueries({ queryKey: getListUserInvitationsQueryKey() }); } catch (err) { setError(errText(err)); } };
-  const revokeInvite = async (id: number) => { if (!window.confirm('هل تريد إلغاء هذه الدعوة؟')) return; try { await revoke.mutateAsync({ invitationId: id } as never); await qc.invalidateQueries({ queryKey: getListUserInvitationsQueryKey() }); } catch (err) { setError(errText(err)); } };
-  const refresh = async () => Promise.all([qc.invalidateQueries({ queryKey: getListAppUsersQueryKey() }), qc.invalidateQueries({ queryKey: getListUserInvitationsQueryKey() })]);
-  return <><PageTitle title="الفريق والصلاحيات" subtitle="إدارة حسابات العمل والدعوات وتعيين الدور والفروع." />
-    <form className="panel" onSubmit={invite} style={{ marginBottom: 20 }}><h2 style={{ marginTop: 0, fontSize: 20 }}>تجهيز وصول موظف</h2><p style={{ color: '#718080', lineHeight: 1.8 }}>يسجّل النظام البريد والدور والفروع فقط ولا يرسل بريداً تلقائياً. اطلب من الموظف إنشاء حساب باستخدام البريد نفسه عبر <Link href="/sign-up" style={{ color: '#286d64' }}>صفحة التسجيل</Link>.</p><div className="form-grid"><div className="field"><label>البريد الإلكتروني</label><input type="email" required className="input" value={email} onChange={e => setEmail(e.target.value)} data-testid="input-invitation-email" /></div><div className="field"><label>الدور</label><select className="select" value={role} onChange={e => setRole(e.target.value)} data-testid="select-invitation-role">{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></div><div className="field"><label>فروع الوصول {isManager ? '(مطلوبة)' : '(اختياري)'}</label><select multiple required={isManager} className="select" value={branchIds.map(String)} onChange={e => setBranchIds(Array.from(e.target.selectedOptions, o => Number(o.value)))} style={{ minHeight: 80 }} data-testid="select-invitation-branches">{(branches.data || []).filter(b => b.isActive).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div></div>{error && <p role="alert" style={{ color: '#a64434' }}>{error}</p>}{success && <p role="status" style={{ color: '#286d64' }} data-testid="text-invitation-success">{success}</p>}<button className="btn btn-primary" disabled={create.isPending}><Plus size={17} />حفظ صلاحية الوصول</button></form>
-    <div className="stack"><section className="panel"><h2 style={{ fontSize: 20, marginTop: 0 }}>الموظفون</h2>{users.isLoading ? <div className="skeleton" /> : users.isError ? <ErrorBox retry={() => void users.refetch()} /> : !users.data?.length ? <Empty title="لا يوجد موظفون مضافون" detail="تظهر الحسابات بعد تفعيل حساب الموظف." /> : <div className="table-wrap"><table><thead><tr><th>الموظف</th><th>الدور</th><th>الفروع</th><th>الحالة</th></tr></thead><tbody>{users.data.map(u => <tr key={u.id}><td>{[u.firstName,u.lastName].filter(Boolean).join(' ') || u.email}<div style={{ color: '#718080', fontSize: 12 }}>{u.email}</div></td><td><select className="select" value={u.role} onChange={async e => { try { await update.mutateAsync({ userId: u.id, data: { role: e.target.value as never } }); await refresh(); } catch (err) { setError(errText(err)); } }} data-testid={`select-user-role-${u.id}`}>{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select></td><td><select multiple className="select" value={u.branchIds.map(String)} onChange={async e => { const assigned = Array.from(e.target.selectedOptions, option => Number(option.value)); try { await update.mutateAsync({ userId: u.id, data: { branchIds: assigned } }); await refresh(); } catch (err) { setError(errText(err)); } }} style={{ minHeight: 74 }} data-testid={`select-user-branches-${u.id}`}>{(branches.data || []).map(b => <option value={b.id} key={b.id}>{b.name}</option>)}</select></td><td><select className="select" value={u.status} onChange={async e => { try { await update.mutateAsync({ userId: u.id, data: { status: e.target.value as never } }); await refresh(); } catch (err) { setError(errText(err)); } }} data-testid={`select-user-status-${u.id}`}><option value="active">نشط</option><option value="pending">معلّق</option><option value="suspended">موقوف</option></select></td></tr>)}</tbody></table></div>}</section>
-      <section className="panel"><h2 style={{ fontSize: 20, marginTop: 0 }}>دعوات الوصول غير المفعلة</h2>{invites.isLoading ? <div className="skeleton" /> : invites.isError ? <ErrorBox retry={() => void invites.refetch()} /> : !invites.data?.length ? <Empty title="لا توجد صلاحيات بانتظار التسجيل" detail="تظهر هنا صلاحيات الوصول التي حفظتها الإدارة ولم يقبلها الموظف بعد. لم يُرسل بريد تلقائي." /> : <div className="table-wrap"><table><thead><tr><th>البريد</th><th>الدور</th><th>تاريخ التسجيل</th><th></th></tr></thead><tbody>{invites.data.map(i => <tr key={i.id}><td>{i.email}</td><td>{roleNames[i.role] || i.role}</td><td>{niceDate(i.createdAt)}</td><td><button className="btn btn-danger" onClick={() => void revokeInvite(i.id)} data-testid={`button-revoke-invitation-${i.id}`}>إلغاء الصلاحية</button></td></tr>)}</tbody></table></div>}</section></div>
+  const qc = useQueryClient();
+  const branches = useListBranches({ includeInactive: false });
+  const users = useListAppUsers();
+  const invites = useListUserInvitations();
+  const profile = useGetMyAppProfile();
+  const canGrantAdmin = profile.data?.user?.role === 'admin';
+  const isManager = profile.data?.user?.role === 'manager';
+  const create = useCreateUserInvitation();
+  const revoke = useRevokeUserInvitation();
+  const update = useUpdateAppUser();
+  const departments = useListStaffDepartments();
+  const capabilities = useListDesignerCapabilities();
+  const createDepartment = useCreateStaffDepartment();
+  const updateDepartment = useUpdateStaffDepartment();
+  const createCapability = useCreateDesignerCapability();
+  const updateCapability = useUpdateDesignerCapability();
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState('order_reception');
+  const [branchIds, setBranchIds] = useState<number[]>([]);
+  const [departmentName, setDepartmentName] = useState('');
+  const [capabilityName, setCapabilityName] = useState('');
+  const [capabilityCategory, setCapabilityCategory] = useState<'skill' | 'specialization'>('skill');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const activeDepartments = departments.data?.filter(item => item.isActive) || [];
+  const activeSkills = capabilities.data?.filter(item => item.isActive && item.category === 'skill') || [];
+  const activeSpecializations = capabilities.data?.filter(item => item.isActive && item.category === 'specialization') || [];
+
+  const refresh = async () => Promise.all([
+    qc.invalidateQueries({ queryKey: getListAppUsersQueryKey() }),
+    qc.invalidateQueries({ queryKey: getListUserInvitationsQueryKey() }),
+    qc.invalidateQueries({ queryKey: getListStaffDepartmentsQueryKey() }),
+    qc.invalidateQueries({ queryKey: getListDesignerCapabilitiesQueryKey() }),
+  ]);
+  const invite = async (e: FormEvent) => {
+    e.preventDefault(); setError(''); setSuccess('');
+    try {
+      await create.mutateAsync({ data: { email: email.trim(), role: role as never, branchIds } });
+      setEmail('');
+      setSuccess('سُجلت صلاحية الموظف. لم يُرسل النظام بريداً إلكترونياً.');
+      await qc.invalidateQueries({ queryKey: getListUserInvitationsQueryKey() });
+    } catch (err) { setError(errText(err)); }
+  };
+  const revokeInvite = async (id: number) => {
+    if (!window.confirm('هل تريد إلغاء هذه الدعوة؟')) return;
+    try { await revoke.mutateAsync({ invitationId: id } as never); await refresh(); }
+    catch (err) { setError(errText(err)); }
+  };
+  const saveDepartment = async (e: FormEvent) => {
+    e.preventDefault(); setError('');
+    try {
+      await createDepartment.mutateAsync({ data: { name: departmentName.trim() } });
+      setDepartmentName('');
+      await refresh();
+    } catch (err) { setError(errText(err)); }
+  };
+  const saveCapability = async (e: FormEvent) => {
+    e.preventDefault(); setError('');
+    try {
+      await createCapability.mutateAsync({ data: { name: capabilityName.trim(), category: capabilityCategory } });
+      setCapabilityName('');
+      await refresh();
+    } catch (err) { setError(errText(err)); }
+  };
+  const renameDepartment = async (item: { id: number; name: string }) => {
+    const name = window.prompt('اسم القسم', item.name);
+    if (name === null || !name.trim()) return;
+    try { await updateDepartment.mutateAsync({ departmentId: item.id, data: { name: name.trim() } }); await refresh(); }
+    catch (err) { setError(errText(err)); }
+  };
+  const renameCapability = async (item: { id: number; name: string }) => {
+    const name = window.prompt('اسم المهارة أو التخصص', item.name);
+    if (name === null || !name.trim()) return;
+    try { await updateCapability.mutateAsync({ capabilityId: item.id, data: { name: name.trim() } }); await refresh(); }
+    catch (err) { setError(errText(err)); }
+  };
+  const toggleDepartment = async (item: { id: number; isActive: boolean }) => {
+    try { await updateDepartment.mutateAsync({ departmentId: item.id, data: { isActive: !item.isActive } }); await refresh(); }
+    catch (err) { setError(errText(err)); }
+  };
+  const toggleCapability = async (item: { id: number; isActive: boolean }) => {
+    try { await updateCapability.mutateAsync({ capabilityId: item.id, data: { isActive: !item.isActive } }); await refresh(); }
+    catch (err) { setError(errText(err)); }
+  };
+  const updateStaff = async (userId: string, data: { departmentIds?: number[]; skillIds?: number[]; specializationIds?: number[]; role?: never; branchIds?: never; status?: never }) => {
+    setError('');
+    try { await update.mutateAsync({ userId, data }); await refresh(); }
+    catch (err) { setError(errText(err)); }
+  };
+  const inactiveNames = (values: Array<{ name: string; isActive: boolean }>) => values.filter(value => !value.isActive).map(value => value.name);
+
+  return <>
+    <PageTitle title="الفريق والصلاحيات" subtitle="إدارة الحسابات والأدوار والفروع وأقسام الموظفين ومهارات المصممين." />
+    <form className="panel" onSubmit={invite} style={{ marginBottom: 20 }}>
+      <h2 style={{ marginTop: 0, fontSize: 20 }}>تجهيز وصول موظف</h2>
+      <p style={{ color: '#718080', lineHeight: 1.8 }}>يسجّل النظام البريد والدور والفروع فقط ولا يرسل بريداً تلقائياً. اطلب من الموظف إنشاء حساب باستخدام البريد نفسه عبر <Link href="/sign-up" style={{ color: '#286d64' }}>صفحة التسجيل</Link>.</p>
+      <div className="form-grid">
+        <div className="field"><label>البريد الإلكتروني</label><input type="email" required className="input" value={email} onChange={e => setEmail(e.target.value)} data-testid="input-invitation-email" /></div>
+        <div className="field"><label>الدور</label><select className="select" value={role} onChange={e => setRole(e.target.value)} data-testid="select-invitation-role">{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></div>
+        <div className="field"><label>فروع الوصول {isManager ? '(مطلوبة)' : '(اختياري)'}</label><select multiple required={isManager} className="select" value={branchIds.map(String)} onChange={e => setBranchIds(Array.from(e.target.selectedOptions, o => Number(o.value)))} style={{ minHeight: 80 }} data-testid="select-invitation-branches">{(branches.data || []).filter(b => b.isActive).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+      </div>
+      {error && <p role="alert" style={{ color: '#a64434' }}>{error}</p>}
+      {success && <p role="status" style={{ color: '#286d64' }} data-testid="text-invitation-success">{success}</p>}
+      <button className="btn btn-primary" disabled={create.isPending}><Plus size={17} />حفظ صلاحية الوصول</button>
+    </form>
+    <div className="stack">
+      <section className="panel">
+        <h2 style={{ fontSize: 20, marginTop: 0 }}>الموظفون</h2>
+        {users.isLoading ? <div className="skeleton" /> : users.isError ? <ErrorBox retry={() => void users.refetch()} /> : !users.data?.length ? <Empty title="لا يوجد موظفون مضافون" detail="تظهر الحسابات بعد تفعيل حساب الموظف." /> : <div className="table-wrap"><table><thead><tr><th>الموظف</th><th>الدور</th><th>الأقسام</th><th>مهارات المصمم وتخصصاته</th><th>الفروع</th><th>الحالة</th></tr></thead><tbody>{users.data.map(u => <tr key={u.id}>
+          <td>{[u.firstName, u.lastName].filter(Boolean).join(' ') || u.email}<div style={{ color: '#718080', fontSize: 12 }}>{u.email}</div></td>
+          <td><select className="select" value={u.role} onChange={async e => { try { await update.mutateAsync({ userId: u.id, data: { role: e.target.value as never } }); await refresh(); } catch (err) { setError(errText(err)); } }} data-testid={`select-user-role-${u.id}`}>{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select></td>
+          <td><select multiple aria-label={`أقسام ${u.email}`} className="select" value={u.departments.filter(item => item.isActive).map(item => String(item.id))} onChange={e => void updateStaff(u.id, { departmentIds: Array.from(e.target.selectedOptions, option => Number(option.value)) })} disabled={departments.isLoading || departments.isError || update.isPending} style={{ minHeight: 74, minWidth: 160 }} data-testid={`select-user-departments-${u.id}`}>{activeDepartments.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{inactiveNames(u.departments).length > 0 && <small>قيم غير نشطة محفوظة: {inactiveNames(u.departments).join('، ')}</small>}</td>
+          <td>{u.role === 'designer' ? <div className="stack"><div className="field"><label>المهارات</label><select multiple aria-label={`مهارات ${u.email}`} className="select" value={u.skills.filter(item => item.isActive).map(item => String(item.id))} onChange={e => void updateStaff(u.id, { skillIds: Array.from(e.target.selectedOptions, option => Number(option.value)) })} disabled={capabilities.isLoading || capabilities.isError || update.isPending} style={{ minHeight: 60, minWidth: 170 }} data-testid={`select-user-skills-${u.id}`}>{activeSkills.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div><div className="field"><label>التخصصات</label><select multiple aria-label={`تخصصات ${u.email}`} className="select" value={u.specializations.filter(item => item.isActive).map(item => String(item.id))} onChange={e => void updateStaff(u.id, { specializationIds: Array.from(e.target.selectedOptions, option => Number(option.value)) })} disabled={capabilities.isLoading || capabilities.isError || update.isPending} style={{ minHeight: 60, minWidth: 170 }} data-testid={`select-user-specializations-${u.id}`}>{activeSpecializations.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{inactiveNames([...u.skills, ...u.specializations]).length > 0 && <small>قيم غير نشطة محفوظة: {inactiveNames([...u.skills, ...u.specializations]).join('، ')}</small>}</div></div> : '—'}</td>
+          <td><select multiple className="select" value={u.branchIds.map(String)} onChange={async e => { const assigned = Array.from(e.target.selectedOptions, option => Number(option.value)); try { await update.mutateAsync({ userId: u.id, data: { branchIds: assigned } }); await refresh(); } catch (err) { setError(errText(err)); } }} style={{ minHeight: 74 }} data-testid={`select-user-branches-${u.id}`}>{(branches.data || []).map(b => <option value={b.id} key={b.id}>{b.name}</option>)}</select></td>
+          <td><select className="select" value={u.status} onChange={async e => { try { await update.mutateAsync({ userId: u.id, data: { status: e.target.value as never } }); await refresh(); } catch (err) { setError(errText(err)); } }} data-testid={`select-user-status-${u.id}`}><option value="active">نشط</option><option value="pending">معلّق</option><option value="suspended">موقوف</option></select></td>
+        </tr>)}</tbody></table></div>}
+      </section>
+      {canGrantAdmin && <section className="panel">
+        <h2 style={{ fontSize: 20, marginTop: 0 }}>إعداد قيم الأقسام والمهارات</h2>
+        <p style={{ color: '#718080', lineHeight: 1.8 }}>أضف القيم المعتمدة من الشركة. لا توجد أقسام أو مهارات مضافة مسبقاً. إيقاف قيمة لا يحذف ارتباطها بالموظفين.</p>
+        <div className="form-grid">
+          <form onSubmit={saveDepartment} className="field"><label htmlFor="input-staff-department">قسم جديد</label><div className="inline"><input id="input-staff-department" required maxLength={120} className="input" value={departmentName} onChange={e => setDepartmentName(e.target.value)} data-testid="input-staff-department" /><button className="btn btn-primary" disabled={createDepartment.isPending}><Plus size={16} />إضافة</button></div></form>
+          <form onSubmit={saveCapability} className="field"><label htmlFor="input-designer-capability">مهارة أو تخصص جديد</label><div className="inline"><input id="input-designer-capability" required maxLength={120} className="input" value={capabilityName} onChange={e => setCapabilityName(e.target.value)} data-testid="input-designer-capability" /><select className="select" value={capabilityCategory} onChange={e => setCapabilityCategory(e.target.value as 'skill' | 'specialization')} aria-label="نوع قيمة المصمم"><option value="skill">مهارة</option><option value="specialization">تخصص</option></select><button className="btn btn-primary" disabled={createCapability.isPending}><Plus size={16} />إضافة</button></div></form>
+        </div>
+        <div className="form-grid" style={{ marginTop: 18 }}>
+          <div><h3>الأقسام</h3>{departments.isLoading ? <div className="skeleton" /> : departments.isError ? <ErrorBox retry={() => void departments.refetch()} /> : !departments.data?.length ? <p style={{ color: '#718080' }}>لم تُضف قيم أقسام بعد.</p> : departments.data.map(item => <div key={item.id} className="inline" style={{ justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #ece9df' }}><span>{item.name}{!item.isActive && <small> · غير نشط</small>}</span><div className="inline"><button type="button" className="btn btn-outline" onClick={() => void renameDepartment(item)}>تعديل</button><button type="button" className={item.isActive ? 'btn btn-quiet' : 'btn btn-outline'} onClick={() => void toggleDepartment(item)}>{item.isActive ? 'إيقاف' : 'تفعيل'}</button></div></div>)}</div>
+          <div><h3>مهارات المصممين وتخصصاتهم</h3>{capabilities.isLoading ? <div className="skeleton" /> : capabilities.isError ? <ErrorBox retry={() => void capabilities.refetch()} /> : !capabilities.data?.length ? <p style={{ color: '#718080' }}>لم تُضف قيم مهارات أو تخصصات بعد.</p> : capabilities.data.map(item => <div key={item.id} className="inline" style={{ justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #ece9df' }}><span>{item.name}<small> · {item.category === 'skill' ? 'مهارة' : 'تخصص'}{!item.isActive ? ' · غير نشط' : ''}</small></span><div className="inline"><button type="button" className="btn btn-outline" onClick={() => void renameCapability(item)}>تعديل</button><button type="button" className={item.isActive ? 'btn btn-quiet' : 'btn btn-outline'} onClick={() => void toggleCapability(item)}>{item.isActive ? 'إيقاف' : 'تفعيل'}</button></div></div>)}</div>
+        </div>
+      </section>}
+      {error && <p role="alert" style={{ color: '#a64434' }}>{error}</p>}
+      <section className="panel"><h2 style={{ fontSize: 20, marginTop: 0 }}>دعوات الوصول غير المفعلة</h2>{invites.isLoading ? <div className="skeleton" /> : invites.isError ? <ErrorBox retry={() => void invites.refetch()} /> : !invites.data?.length ? <Empty title="لا توجد صلاحيات بانتظار التسجيل" detail="تظهر هنا صلاحيات الوصول التي حفظتها الإدارة ولم يقبلها الموظف بعد. لم يُرسل بريد تلقائي." /> : <div className="table-wrap"><table><thead><tr><th>البريد</th><th>الدور</th><th>تاريخ التسجيل</th><th></th></tr></thead><tbody>{invites.data.map(i => <tr key={i.id}><td>{i.email}</td><td>{roleNames[i.role] || i.role}</td><td>{niceDate(i.createdAt)}</td><td><button className="btn btn-danger" onClick={() => void revokeInvite(i.id)} data-testid={`button-revoke-invitation-${i.id}`}>إلغاء الصلاحية</button></td></tr>)}</tbody></table></div>}</section>
+    </div>
   </>;
 }
 function CustomerRecord() {

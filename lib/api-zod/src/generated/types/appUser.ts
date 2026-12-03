@@ -5,6 +5,7 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
+import type { StaffValueSummary } from './staffValueSummary';
 import type { UserRole } from './userRole';
 import type { UserStatus } from './userStatus';
 
@@ -18,5 +19,8 @@ export interface AppUser {
   role: UserRole;
   status: UserStatus;
   branchIds: number[];
+  departments: StaffValueSummary[];
+  skills: StaffValueSummary[];
+  specializations: StaffValueSummary[];
   createdAt: Date;
 }

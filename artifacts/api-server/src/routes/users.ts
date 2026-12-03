@@ -13,8 +13,12 @@ import {
 import {
   appUsers,
   db,
+  designerCapabilities,
   invitationBranches,
+  staffDepartments,
   userBranches,
+  userDepartments,
+  userDesignerCapabilities,
   userInvitations,
 } from "@workspace/db";
 import {
@@ -251,6 +255,142 @@ router.patch(
       res.status(403).json({ error: "You can only assign your own branches." });
       return;
     }
+    const departmentIds =
+      parsed.data.departmentIds === undefined
+        ? undefined
+        : [...new Set(parsed.data.departmentIds)];
+    const skillIds =
+      parsed.data.skillIds === undefined
+        ? undefined
+        : [...new Set(parsed.data.skillIds)];
+    const specializationIds =
+      parsed.data.specializationIds === undefined
+        ? undefined
+        : [...new Set(parsed.data.specializationIds)];
+    const effectiveRole = parsed.data.role ?? target.role;
+    if (
+      effectiveRole !== "designer" &&
+      ((skillIds?.length ?? 0) > 0 || (specializationIds?.length ?? 0) > 0)
+    ) {
+      res.status(400).json({
+        error: "Only designer profiles can be assigned skills or specializations.",
+      });
+      return;
+    }
+
+    let departmentsForUpdate: number[] | undefined;
+    if (departmentIds !== undefined) {
+      const currentDepartments = await db
+        .select({
+          id: staffDepartments.id,
+          isActive: staffDepartments.isActive,
+        })
+        .from(userDepartments)
+        .innerJoin(
+          staffDepartments,
+          eq(userDepartments.departmentId, staffDepartments.id),
+        )
+        .where(eq(userDepartments.userId, target.id));
+      const existingIds = new Set(currentDepartments.map((entry) => entry.id));
+      const selectedDepartments = departmentIds.length
+        ? await db
+            .select({ id: staffDepartments.id, isActive: staffDepartments.isActive })
+            .from(staffDepartments)
+            .where(inArray(staffDepartments.id, departmentIds))
+        : [];
+      if (
+        selectedDepartments.length !== departmentIds.length ||
+        selectedDepartments.some(
+          (entry) => !entry.isActive && !existingIds.has(entry.id),
+        )
+      ) {
+        res.status(400).json({
+          error: "Choose existing active departments only.",
+        });
+        return;
+      }
+      departmentsForUpdate = [
+        ...new Set([
+          ...departmentIds,
+          ...currentDepartments
+            .filter((entry) => !entry.isActive)
+            .map((entry) => entry.id),
+        ]),
+      ];
+    }
+
+    let capabilitiesForUpdate: number[] | undefined;
+    if (skillIds !== undefined || specializationIds !== undefined) {
+      const currentCapabilities = await db
+        .select({
+          id: designerCapabilities.id,
+          category: designerCapabilities.category,
+          isActive: designerCapabilities.isActive,
+        })
+        .from(userDesignerCapabilities)
+        .innerJoin(
+          designerCapabilities,
+          eq(userDesignerCapabilities.capabilityId, designerCapabilities.id),
+        )
+        .where(eq(userDesignerCapabilities.userId, target.id));
+      const selectedSkillIds =
+        skillIds ??
+        currentCapabilities
+          .filter((entry) => entry.category === "skill")
+          .map((entry) => entry.id);
+      const selectedSpecializationIds =
+        specializationIds ??
+        currentCapabilities
+          .filter((entry) => entry.category === "specialization")
+          .map((entry) => entry.id);
+      const selectedCapabilityIds = [
+        ...new Set([...selectedSkillIds, ...selectedSpecializationIds]),
+      ];
+      const existingById = new Map(
+        currentCapabilities.map((entry) => [entry.id, entry]),
+      );
+      const selectedCapabilities = selectedCapabilityIds.length
+        ? await db
+            .select({
+              id: designerCapabilities.id,
+              category: designerCapabilities.category,
+              isActive: designerCapabilities.isActive,
+            })
+            .from(designerCapabilities)
+            .where(inArray(designerCapabilities.id, selectedCapabilityIds))
+        : [];
+      const selectedById = new Map(
+        selectedCapabilities.map((entry) => [entry.id, entry]),
+      );
+      const validSelections =
+        selectedCapabilities.length === selectedCapabilityIds.length &&
+        selectedSkillIds.every(
+          (id) =>
+            selectedById.get(id)?.category === "skill" &&
+            (selectedById.get(id)?.isActive ||
+              existingById.get(id)?.category === "skill"),
+        ) &&
+        selectedSpecializationIds.every(
+          (id) =>
+            selectedById.get(id)?.category === "specialization" &&
+            (selectedById.get(id)?.isActive ||
+              existingById.get(id)?.category === "specialization"),
+        );
+      if (!validSelections) {
+        res.status(400).json({
+          error: "Choose active designer skills and specializations only.",
+        });
+        return;
+      }
+      capabilitiesForUpdate = [
+        ...new Set([
+          ...selectedCapabilityIds,
+          ...currentCapabilities
+            .filter((entry) => !entry.isActive)
+            .map((entry) => entry.id),
+        ]),
+      ];
+    }
     let updatedBranchIds: number[] | undefined;
     if (parsed.data.branchIds) {
       const requestedBranchIds = [...new Set(parsed.data.branchIds)];
@@ -291,6 +431,32 @@ router.patch(
         if (updatedBranchIds.length) {
           await tx.insert(userBranches).values(
             updatedBranchIds.map((branchId) => ({ userId: target.id, branchId })),
+          );
+        }
+      }
+      if (departmentsForUpdate) {
+        await tx
+          .delete(userDepartments)
+          .where(eq(userDepartments.userId, target.id));
+        if (departmentsForUpdate.length) {
+          await tx.insert(userDepartments).values(
+            departmentsForUpdate.map((departmentId) => ({
+              userId: target.id,
+              departmentId,
+            })),
+          );
+        }
+      }
+      if (capabilitiesForUpdate) {
+        await tx
+          .delete(userDesignerCapabilities)
+          .where(eq(userDesignerCapabilities.userId, target.id));
+        if (capabilitiesForUpdate.length) {
+          await tx.insert(userDesignerCapabilities).values(
+            capabilitiesForUpdate.map((capabilityId) => ({
+              userId: target.id,
+              capabilityId,
+            })),
           );
         }
       }

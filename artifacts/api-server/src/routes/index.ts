@@ -8,6 +8,7 @@ import projectBoardRouter from "./project-board";
 import designerTasksRouter from "./designer-tasks";
 import orderItemsRouter from "./order-items";
 import storageRouter from "./storage";
+import staffCatalogsRouter from "./staff-catalogs";
 import usersRouter from "./users";
 
 const router: IRouter = Router();
@@ -16,6 +17,7 @@ router.use(healthRouter);
 router.use(applicationRouter);
 router.use(branchesRouter);
 router.use(customersRouter);
+router.use(staffCatalogsRouter);
 router.use(usersRouter);
 router.use(designerTasksRouter);
 router.use(projectBoardRouter);

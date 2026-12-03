@@ -37,6 +37,9 @@ import type {
   CustomerInput,
   CustomerUpdate,
   DashboardSummary,
+  DesignerCapability,
+  DesignerCapabilityInput,
+  DesignerCapabilityUpdate,
   DesignerTask,
   ErrorEnvelope,
   FindPossibleDuplicateOrdersParams,
@@ -57,6 +60,9 @@ import type {
   OrderUpdate,
   PossibleDuplicate,
   ProjectBoardResponse,
+  StaffDepartment,
+  StaffDepartmentInput,
+  StaffDepartmentUpdate,
   UploadUrlRequest,
   UploadUrlResponse,
   UserInvitation,
@@ -1131,6 +1137,562 @@ export const useUpdateAppUser = <TError = ErrorType<ErrorEnvelope>,
         TContext
       > => {
       return useMutation(getUpdateAppUserMutationOptions(options), queryClient);
+    }
+
+export const getListStaffDepartmentsUrl = () => {
+
+
+
+
+  return `/api/staff-departments`
+}
+
+/**
+ * @summary List staff department values
+ */
+export const listStaffDepartments = async ( options?: Parameters<typeof customFetch>[1]): Promise<StaffDepartment[]> => {
+
+  return customFetch<StaffDepartment[]>(getListStaffDepartmentsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListStaffDepartmentsQueryKey = () => {
+    return [
+    `/api/staff-departments`
+    ] as const;
+    }
+
+
+export const getListStaffDepartmentsQueryOptions = <TData = Awaited<ReturnType<typeof listStaffDepartments>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStaffDepartments>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListStaffDepartmentsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStaffDepartments>>> = ({ signal }) => listStaffDepartments({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listStaffDepartments>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListStaffDepartmentsQueryResult = NonNullable<Awaited<ReturnType<typeof listStaffDepartments>>>
+export type ListStaffDepartmentsQueryError = ErrorType<unknown>
+
+
+export function useListStaffDepartments<TData = Awaited<ReturnType<typeof listStaffDepartments>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStaffDepartments>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listStaffDepartments>>,
+          TError,
+          Awaited<ReturnType<typeof listStaffDepartments>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListStaffDepartments<TData = Awaited<ReturnType<typeof listStaffDepartments>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStaffDepartments>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listStaffDepartments>>,
+          TError,
+          Awaited<ReturnType<typeof listStaffDepartments>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListStaffDepartments<TData = Awaited<ReturnType<typeof listStaffDepartments>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStaffDepartments>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List staff department values
+ */
+
+export function useListStaffDepartments<TData = Awaited<ReturnType<typeof listStaffDepartments>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStaffDepartments>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListStaffDepartmentsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateStaffDepartmentUrl = () => {
+
+
+
+
+  return `/api/staff-departments`
+}
+
+/**
+ * @summary Add a staff department value
+ */
+export const createStaffDepartment = async (staffDepartmentInput: StaffDepartmentInput, options?: Parameters<typeof customFetch>[1]): Promise<StaffDepartment> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<StaffDepartment>(getCreateStaffDepartmentUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(staffDepartmentInput)
+  }
+);}
+
+
+
+
+
+export const getCreateStaffDepartmentMutationKey = () => ['createStaffDepartment'] as const;
+
+export const getCreateStaffDepartmentMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createStaffDepartment>>, TError,CreateStaffDepartmentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createStaffDepartment>>, TError,CreateStaffDepartmentMutationVariables, TContext> => {
+
+const mutationKey = getCreateStaffDepartmentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createStaffDepartment>>, CreateStaffDepartmentMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createStaffDepartment(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateStaffDepartmentMutationResult = NonNullable<Awaited<ReturnType<typeof createStaffDepartment>>>
+    export type CreateStaffDepartmentMutationBody = BodyType<StaffDepartmentInput>
+    export type CreateStaffDepartmentMutationError = ErrorType<ErrorEnvelope>
+    export type CreateStaffDepartmentMutationVariables = {data: BodyType<StaffDepartmentInput>}
+
+    /**
+ * @summary Add a staff department value
+ */
+export const useCreateStaffDepartment = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createStaffDepartment>>, TError,CreateStaffDepartmentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createStaffDepartment>>,
+        TError,
+        CreateStaffDepartmentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateStaffDepartmentMutationOptions(options), queryClient);
+    }
+
+export const getUpdateStaffDepartmentUrl = (departmentId: number,) => {
+
+
+
+
+  return `/api/staff-departments/${departmentId}`
+}
+
+/**
+ * @summary Rename or deactivate a staff department
+ */
+export const updateStaffDepartment = async (departmentId: number,
+    staffDepartmentUpdate: StaffDepartmentUpdate, options?: Parameters<typeof customFetch>[1]): Promise<StaffDepartment> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<StaffDepartment>(getUpdateStaffDepartmentUrl(departmentId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(staffDepartmentUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateStaffDepartmentMutationKey = () => ['updateStaffDepartment'] as const;
+
+export const getUpdateStaffDepartmentMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateStaffDepartment>>, TError,UpdateStaffDepartmentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateStaffDepartment>>, TError,UpdateStaffDepartmentMutationVariables, TContext> => {
+
+const mutationKey = getUpdateStaffDepartmentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateStaffDepartment>>, UpdateStaffDepartmentMutationVariables> = (props) => {
+          const {departmentId,data} = props ?? {};
+
+          return  updateStaffDepartment(departmentId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateStaffDepartmentMutationResult = NonNullable<Awaited<ReturnType<typeof updateStaffDepartment>>>
+    export type UpdateStaffDepartmentMutationBody = BodyType<StaffDepartmentUpdate>
+    export type UpdateStaffDepartmentMutationError = ErrorType<ErrorEnvelope>
+    export type UpdateStaffDepartmentMutationVariables = {departmentId: number;data: BodyType<StaffDepartmentUpdate>}
+
+    /**
+ * @summary Rename or deactivate a staff department
+ */
+export const useUpdateStaffDepartment = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateStaffDepartment>>, TError,UpdateStaffDepartmentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateStaffDepartment>>,
+        TError,
+        UpdateStaffDepartmentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateStaffDepartmentMutationOptions(options), queryClient);
+    }
+
+export const getListDesignerCapabilitiesUrl = () => {
+
+
+
+
+  return `/api/designer-capabilities`
+}
+
+/**
+ * @summary List designer skills and specializations
+ */
+export const listDesignerCapabilities = async ( options?: Parameters<typeof customFetch>[1]): Promise<DesignerCapability[]> => {
+
+  return customFetch<DesignerCapability[]>(getListDesignerCapabilitiesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDesignerCapabilitiesQueryKey = () => {
+    return [
+    `/api/designer-capabilities`
+    ] as const;
+    }
+
+
+export const getListDesignerCapabilitiesQueryOptions = <TData = Awaited<ReturnType<typeof listDesignerCapabilities>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerCapabilities>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDesignerCapabilitiesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDesignerCapabilities>>> = ({ signal }) => listDesignerCapabilities({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDesignerCapabilities>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListDesignerCapabilitiesQueryResult = NonNullable<Awaited<ReturnType<typeof listDesignerCapabilities>>>
+export type ListDesignerCapabilitiesQueryError = ErrorType<unknown>
+
+
+export function useListDesignerCapabilities<TData = Awaited<ReturnType<typeof listDesignerCapabilities>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerCapabilities>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDesignerCapabilities>>,
+          TError,
+          Awaited<ReturnType<typeof listDesignerCapabilities>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDesignerCapabilities<TData = Awaited<ReturnType<typeof listDesignerCapabilities>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerCapabilities>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDesignerCapabilities>>,
+          TError,
+          Awaited<ReturnType<typeof listDesignerCapabilities>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDesignerCapabilities<TData = Awaited<ReturnType<typeof listDesignerCapabilities>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerCapabilities>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List designer skills and specializations
+ */
+
+export function useListDesignerCapabilities<TData = Awaited<ReturnType<typeof listDesignerCapabilities>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerCapabilities>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListDesignerCapabilitiesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateDesignerCapabilityUrl = () => {
+
+
+
+
+  return `/api/designer-capabilities`
+}
+
+/**
+ * @summary Add a designer skill or specialization
+ */
+export const createDesignerCapability = async (designerCapabilityInput: DesignerCapabilityInput, options?: Parameters<typeof customFetch>[1]): Promise<DesignerCapability> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DesignerCapability>(getCreateDesignerCapabilityUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(designerCapabilityInput)
+  }
+);}
+
+
+
+
+
+export const getCreateDesignerCapabilityMutationKey = () => ['createDesignerCapability'] as const;
+
+export const getCreateDesignerCapabilityMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDesignerCapability>>, TError,CreateDesignerCapabilityMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createDesignerCapability>>, TError,CreateDesignerCapabilityMutationVariables, TContext> => {
+
+const mutationKey = getCreateDesignerCapabilityMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createDesignerCapability>>, CreateDesignerCapabilityMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createDesignerCapability(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateDesignerCapabilityMutationResult = NonNullable<Awaited<ReturnType<typeof createDesignerCapability>>>
+    export type CreateDesignerCapabilityMutationBody = BodyType<DesignerCapabilityInput>
+    export type CreateDesignerCapabilityMutationError = ErrorType<ErrorEnvelope>
+    export type CreateDesignerCapabilityMutationVariables = {data: BodyType<DesignerCapabilityInput>}
+
+    /**
+ * @summary Add a designer skill or specialization
+ */
+export const useCreateDesignerCapability = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDesignerCapability>>, TError,CreateDesignerCapabilityMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createDesignerCapability>>,
+        TError,
+        CreateDesignerCapabilityMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateDesignerCapabilityMutationOptions(options), queryClient);
+    }
+
+export const getUpdateDesignerCapabilityUrl = (capabilityId: number,) => {
+
+
+
+
+  return `/api/designer-capabilities/${capabilityId}`
+}
+
+/**
+ * @summary Rename or deactivate a designer capability
+ */
+export const updateDesignerCapability = async (capabilityId: number,
+    designerCapabilityUpdate: DesignerCapabilityUpdate, options?: Parameters<typeof customFetch>[1]): Promise<DesignerCapability> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DesignerCapability>(getUpdateDesignerCapabilityUrl(capabilityId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(designerCapabilityUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateDesignerCapabilityMutationKey = () => ['updateDesignerCapability'] as const;
+
+export const getUpdateDesignerCapabilityMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDesignerCapability>>, TError,UpdateDesignerCapabilityMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDesignerCapability>>, TError,UpdateDesignerCapabilityMutationVariables, TContext> => {
+
+const mutationKey = getUpdateDesignerCapabilityMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDesignerCapability>>, UpdateDesignerCapabilityMutationVariables> = (props) => {
+          const {capabilityId,data} = props ?? {};
+
+          return  updateDesignerCapability(capabilityId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDesignerCapabilityMutationResult = NonNullable<Awaited<ReturnType<typeof updateDesignerCapability>>>
+    export type UpdateDesignerCapabilityMutationBody = BodyType<DesignerCapabilityUpdate>
+    export type UpdateDesignerCapabilityMutationError = ErrorType<ErrorEnvelope>
+    export type UpdateDesignerCapabilityMutationVariables = {capabilityId: number;data: BodyType<DesignerCapabilityUpdate>}
+
+    /**
+ * @summary Rename or deactivate a designer capability
+ */
+export const useUpdateDesignerCapability = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDesignerCapability>>, TError,UpdateDesignerCapabilityMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateDesignerCapability>>,
+        TError,
+        UpdateDesignerCapabilityMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateDesignerCapabilityMutationOptions(options), queryClient);
     }
 
 export const getListCustomersUrl = (params?: ListCustomersParams,) => {
