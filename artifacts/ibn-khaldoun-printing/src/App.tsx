@@ -47,6 +47,8 @@ const roleNames: Record<string, string> = {
   admin: 'مدير النظام', manager: 'مدير', order_reception: 'استقبال الطلبات', designer: 'مصمم',
   production_employee: 'موظف إنتاج', accountant: 'محاسب', delivery_coordinator: 'منسق تسليم',
 };
+type StaffField = 'role' | 'departmentIds' | 'skillIds' | 'specializationIds' | 'branchIds' | 'status';
+type StaffDraftValue = string | string[];
 const statusClass = (s: string) => ['on_hold', 'cancelled'].includes(s) ? 'badge badge-red' :
   ['new', 'in_progress', 'partially_ready'].includes(s) ? 'badge badge-warn' : 'badge';
 const displayStatus = (s?: string | null) => s ? copy[s] || s : '—';
@@ -398,6 +400,14 @@ function OrderDetail() {
   const [referenceDetails, setReferenceDetails] = useState('');
   const [error, setError] = useState('');
   const [assignmentSuccess, setAssignmentSuccess] = useState<number | null>(null);
+  const [assignmentDrafts, setAssignmentDrafts] = useState<Record<number, string>>({});
+  const [assignmentErrors, setAssignmentErrors] = useState<Record<number, string>>({});
+  const [assignmentSavingId, setAssignmentSavingId] = useState<number | null>(null);
+  const assignmentSavingRef = useRef<number | null>(null);
+  const [responsibleUserDraft, setResponsibleUserDraft] = useState<string | undefined>(undefined);
+  const [responsibleUserSaving, setResponsibleUserSaving] = useState(false);
+  const responsibleUserSavingRef = useRef(false);
+  const [responsibleUserError, setResponsibleUserError] = useState('');
   const invalidate = async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: getGetOrderQueryKey(id) }),
@@ -433,17 +443,67 @@ function OrderDetail() {
     }
   };
   const updateDesignerAssignment = async (itemId: number, designerUserId: string) => {
-    setError('');
+    if (assignmentSavingRef.current !== null) return;
+    assignmentSavingRef.current = itemId;
+    setAssignmentSavingId(itemId);
     setAssignmentSuccess(null);
+    setAssignmentErrors(current => ({ ...current, [itemId]: '' }));
     try {
-      await updateItem.mutateAsync({ itemId, data: { designerUserId: designerUserId || null } });
-      await invalidate();
+      const saved = await updateItem.mutateAsync({ itemId, data: { designerUserId: designerUserId || null } });
+      qc.setQueryData<typeof q.data>(getGetOrderQueryKey(id), current => current
+        ? { ...current, items: current.items.map(item => item.id === itemId ? saved : item) }
+        : current);
+      setAssignmentDrafts(current => {
+        const next = { ...current };
+        delete next[itemId];
+        return next;
+      });
       setAssignmentSuccess(itemId);
-    } catch (err) {
-      setError(errText(err));
+      try {
+        await invalidate();
+      } catch {
+        setAssignmentErrors(current => ({ ...current, [itemId]: 'تم حفظ الإسناد، لكن تعذّر تحديث سجل النشاط. أعد تحميل الصفحة.' }));
+      }
+    } catch {
+      setAssignmentDrafts(current => {
+        const next = { ...current };
+        delete next[itemId];
+        return next;
+      });
+      setAssignmentErrors(current => ({ ...current, [itemId]: 'تعذّر حفظ الإسناد. بقي المصمم الحالي كما هو؛ حاول مرة أخرى.' }));
+    } finally {
+      assignmentSavingRef.current = null;
+      setAssignmentSavingId(null);
+    }
+  };
+  const updateResponsibleAssignment = async () => {
+    if (responsibleUserSavingRef.current || responsibleUserDraft === undefined) return;
+    responsibleUserSavingRef.current = true;
+    setResponsibleUserSaving(true);
+    setResponsibleUserError('');
+    try {
+      const saved = await updateOrder.mutateAsync({
+        orderId: id,
+        data: { responsibleUserId: responsibleUserDraft || null },
+      });
+      qc.setQueryData(getGetOrderQueryKey(id), saved);
+      setResponsibleUserDraft(undefined);
+      try {
+        await invalidate();
+      } catch {
+        setResponsibleUserError('تم حفظ التعيين، لكن تعذّر تحديث بقية بيانات الطلب. أعد تحميل الصفحة.');
+      }
+    } catch {
+      setResponsibleUserDraft(undefined);
+      setResponsibleUserError('تعذّر حفظ المسؤول عن الطلب. بقي التعيين الحالي كما هو؛ حاول مرة أخرى.');
+    } finally {
+      responsibleUserSavingRef.current = false;
+      setResponsibleUserSaving(false);
     }
   };
   const orderStatusOptions = ['none', 'on_hold', 'cancelled'];
+  const currentResponsibleUserId = o.responsibleUser?.id || '';
+  const selectedResponsibleUserId = responsibleUserDraft ?? currentResponsibleUserId;
   return <>
     <PageTitle title={`طلب ${o.orderNumber}`} subtitle={`${o.customer.name} · ${o.branch.name}`} action={<Link href="/orders" className="btn btn-outline"><ArrowLeft size={17} />كل الطلبات</Link>} />
     <div className="order-layout">
@@ -459,15 +519,23 @@ function OrderDetail() {
           <div className="form-grid" style={{ marginTop: 12 }}>
             {canAssignOrder ? <div className="field">
               <label htmlFor="select-order-owner">المسؤول عن الطلب</label>
-              <select id="select-order-owner" className="select" value={o.responsibleUser?.id || ''} onChange={async e => {
-                try {
-                  await updateOrder.mutateAsync({ orderId: id, data: { responsibleUserId: e.target.value || null } });
-                  await invalidate();
-                } catch (err) { setError(errText(err)); }
-              }} data-testid="select-order-owner">
-                <option value="">غير معيّن</option>
-                {(team.data || []).filter(u => u.status === 'active').map(u => <option value={u.id} key={u.id}>{[u.firstName, u.lastName].filter(Boolean).join(' ') || u.email}</option>)}
-              </select>
+              <div className="stack">
+                <select id="select-order-owner" className="select" value={selectedResponsibleUserId} disabled={responsibleUserSaving} onChange={e => {
+                  const value = e.target.value;
+                  setResponsibleUserError('');
+                  setResponsibleUserDraft(value === currentResponsibleUserId ? undefined : value);
+                }} data-testid="select-order-owner">
+                  <option value="">غير معيّن</option>
+                  {(team.data || []).filter(u => u.status === 'active').map(u => <option value={u.id} key={u.id}>{[u.firstName, u.lastName].filter(Boolean).join(' ') || u.email}</option>)}
+                </select>
+                {responsibleUserDraft !== undefined && responsibleUserDraft !== currentResponsibleUserId && <div className="inline">
+                  <button type="button" className="btn btn-primary" disabled={responsibleUserSaving} onClick={() => void updateResponsibleAssignment()} data-testid="button-confirm-order-owner">
+                    {responsibleUserSaving && <LoaderCircle size={16} className="animate-spin" />}{responsibleUserSaving ? 'جارٍ الحفظ...' : 'تأكيد التعيين'}
+                  </button>
+                  <button type="button" className="btn btn-outline" disabled={responsibleUserSaving} onClick={() => { setResponsibleUserDraft(undefined); setResponsibleUserError(''); }} data-testid="button-cancel-order-owner">إلغاء</button>
+                </div>}
+                {responsibleUserError && <small role="alert" style={{ color: '#a64434' }} data-testid="error-order-owner">{responsibleUserError}</small>}
+              </div>
             </div> : <div className="field">
               <label>المسؤول عن الطلب</label>
               <div className="input" style={{ display: 'flex', alignItems: 'center' }}>
@@ -512,6 +580,8 @@ function OrderDetail() {
               user.status === 'active' && user.role === 'designer' && user.branchIds.includes(o.branch.id),
             );
             const currentDesignerIsSelectable = branchDesigners.some(user => user.id === item.designerUserId);
+            const selectedDesignerUserId = assignmentDrafts[item.id] ?? (item.designerUserId || '');
+            const hasDesignerDraft = selectedDesignerUserId !== (item.designerUserId || '');
             return <div className="item-form" key={item.id}>
               <div className="inline" style={{ justifyContent: 'space-between' }}>
                 <strong>{item.productName}</strong><span className={statusClass(item.status)}>{displayStageStatus(productStatusLabels, item.status)}</span>
@@ -528,19 +598,43 @@ function OrderDetail() {
                 {canAssignDesigner && <div className="field designer-assignment-control">
                   <label htmlFor={`select-item-designer-${item.id}`}>إسناد التصميم</label>
                   <select id={`select-item-designer-${item.id}`} className="select"
-                    value={item.designerUserId || ''}
-                    disabled={updateItem.isPending || team.isLoading}
-                    onChange={event => void updateDesignerAssignment(item.id, event.target.value)}
+                    value={selectedDesignerUserId}
+                    disabled={assignmentSavingId !== null || team.isLoading}
+                    onChange={event => {
+                      const value = event.target.value;
+                      setAssignmentSuccess(null);
+                      setAssignmentErrors(current => ({ ...current, [item.id]: '' }));
+                      setAssignmentDrafts(current => {
+                        const next = { ...current };
+                        if (value === (item.designerUserId || '')) delete next[item.id];
+                        else next[item.id] = value;
+                        return next;
+                      });
+                    }}
                     data-testid={`select-item-designer-${item.id}`}>
                     <option value="">بدون مصمم</option>
                     {item.designerUserId && !currentDesignerIsSelectable && <option value={item.designerUserId} disabled>{currentDesigner} · غير متاح</option>}
                     {branchDesigners.map(user => <option value={user.id} key={user.id}>{[user.firstName, user.lastName].filter(Boolean).join(' ') || user.email}</option>)}
                   </select>
+                  {hasDesignerDraft && <div className="inline">
+                    <button type="button" className="btn btn-primary" disabled={assignmentSavingId !== null} onClick={() => void updateDesignerAssignment(item.id, selectedDesignerUserId)} data-testid={`button-confirm-item-designer-${item.id}`}>
+                      {assignmentSavingId === item.id && <LoaderCircle size={16} className="animate-spin" />}{assignmentSavingId === item.id ? 'جارٍ الحفظ...' : 'تأكيد الإسناد'}
+                    </button>
+                    <button type="button" className="btn btn-outline" disabled={assignmentSavingId !== null} onClick={() => {
+                      setAssignmentDrafts(current => {
+                        const next = { ...current };
+                        delete next[item.id];
+                        return next;
+                      });
+                      setAssignmentErrors(current => ({ ...current, [item.id]: '' }));
+                    }} data-testid={`button-cancel-item-designer-${item.id}`}>إلغاء</button>
+                  </div>}
                   {team.isLoading && <small role="status" data-testid={`text-item-designers-loading-${item.id}`}>جارٍ تحميل المصممين...</small>}
-                  {updateItem.isPending && <small role="status" data-testid={`text-item-assignment-loading-${item.id}`}>جارٍ حفظ الإسناد...</small>}
+                  {assignmentSavingId === item.id && <small role="status" data-testid={`text-item-assignment-loading-${item.id}`}>جارٍ حفظ الإسناد...</small>}
                   {team.isError && <small role="alert" style={{ color: '#a64434' }}>تعذّر تحميل قائمة المصممين.</small>}
                   {!team.isLoading && !team.isError && branchDesigners.length === 0 && <small>لا يوجد مصممون نشطون في هذا الفرع.</small>}
                   {assignmentSuccess === item.id && <small role="status" style={{ color: '#286d64' }} data-testid={`text-item-assignment-success-${item.id}`}>تم تحديث الإسناد.</small>}
+                  {assignmentErrors[item.id] && <small role="alert" style={{ color: '#a64434' }} data-testid={`error-item-assignment-${item.id}`}>{assignmentErrors[item.id]}</small>}
                 </div>}
               </div>
               <div className="form-grid">
@@ -637,6 +731,10 @@ function Team() {
   const [capabilityCategory, setCapabilityCategory] = useState<'skill' | 'specialization'>('skill');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [staffDrafts, setStaffDrafts] = useState<Record<string, StaffDraftValue>>({});
+  const [staffErrors, setStaffErrors] = useState<Record<string, string>>({});
+  const [staffSavingKey, setStaffSavingKey] = useState<string | null>(null);
+  const staffSavingKeyRef = useRef<string | null>(null);
   const activeDepartments = departments.data?.filter(item => item.isActive) || [];
   const activeSkills = capabilities.data?.filter(item => item.isActive && item.category === 'skill') || [];
   const activeSpecializations = capabilities.data?.filter(item => item.isActive && item.category === 'specialization') || [];
@@ -697,10 +795,93 @@ function Team() {
     try { await updateCapability.mutateAsync({ capabilityId: item.id, data: { isActive: !item.isActive } }); await refresh(); }
     catch (err) { setError(errText(err)); }
   };
-  const updateStaff = async (userId: string, data: { departmentIds?: number[]; skillIds?: number[]; specializationIds?: number[]; role?: never; branchIds?: never; status?: never }) => {
-    setError('');
-    try { await update.mutateAsync({ userId, data }); await refresh(); }
-    catch (err) { setError(errText(err)); }
+  const staffKey = (userId: string, field: StaffField) => `${userId}:${field}`;
+  const sameStaffValue = (left: StaffDraftValue, right: StaffDraftValue) =>
+    Array.isArray(left) && Array.isArray(right)
+      ? [...left].sort().join('\u0000') === [...right].sort().join('\u0000')
+      : left === right;
+  const getStaffValue = (userId: string, field: StaffField, saved: StaffDraftValue): StaffDraftValue =>
+    staffDrafts[staffKey(userId, field)] ?? saved;
+  const setStaffValue = (userId: string, field: StaffField, value: StaffDraftValue, saved: StaffDraftValue) => {
+    const key = staffKey(userId, field);
+    setStaffDrafts(current => {
+      const next = { ...current };
+      if (sameStaffValue(value, saved)) delete next[key];
+      else next[key] = value;
+      return next;
+    });
+    setStaffErrors(current => ({ ...current, [key]: '' }));
+  };
+  const cancelStaffValue = (userId: string, field: StaffField) => {
+    const key = staffKey(userId, field);
+    setStaffDrafts(current => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setStaffErrors(current => ({ ...current, [key]: '' }));
+  };
+  const saveStaffValue = async (userId: string, field: StaffField) => {
+    const key = staffKey(userId, field);
+    const value = staffDrafts[key];
+    if (value === undefined || staffSavingKeyRef.current !== null) return;
+    staffSavingKeyRef.current = key;
+    setStaffSavingKey(key);
+    setStaffErrors(current => ({ ...current, [key]: '' }));
+    try {
+      let saved: Awaited<ReturnType<typeof update.mutateAsync>>;
+      switch (field) {
+        case 'role':
+          saved = await update.mutateAsync({ userId, data: { role: value as never } });
+          break;
+        case 'departmentIds':
+          saved = await update.mutateAsync({ userId, data: { departmentIds: (value as string[]).map(Number) } });
+          break;
+        case 'skillIds':
+          saved = await update.mutateAsync({ userId, data: { skillIds: (value as string[]).map(Number) } });
+          break;
+        case 'specializationIds':
+          saved = await update.mutateAsync({ userId, data: { specializationIds: (value as string[]).map(Number) } });
+          break;
+        case 'branchIds':
+          saved = await update.mutateAsync({ userId, data: { branchIds: (value as string[]).map(Number) } });
+          break;
+        case 'status':
+          saved = await update.mutateAsync({ userId, data: { status: value as never } });
+          break;
+      }
+      qc.setQueryData<typeof users.data>(getListAppUsersQueryKey(), current => current?.map(user => user.id === saved.id ? saved : user));
+      cancelStaffValue(userId, field);
+      try {
+        await refresh();
+      } catch {
+        setStaffErrors(current => ({ ...current, [key]: 'تم الحفظ، لكن تعذّر تحديث قائمة الموظفين. أعد تحميل الصفحة.' }));
+      }
+    } catch {
+      setStaffDrafts(current => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+      setStaffErrors(current => ({ ...current, [key]: 'تعذّر حفظ التغيير. بقيت القيمة الحالية كما هي؛ حاول مرة أخرى.' }));
+    } finally {
+      staffSavingKeyRef.current = null;
+      setStaffSavingKey(null);
+    }
+  };
+  const staffConfirmation = (userId: string, field: StaffField) => {
+    const key = staffKey(userId, field);
+    const hasDraft = staffDrafts[key] !== undefined;
+    if (!hasDraft && !staffErrors[key]) return null;
+    return <div className="stack">
+      {hasDraft && <div className="inline">
+          <button type="button" className="btn btn-primary" disabled={staffSavingKey !== null} onClick={() => void saveStaffValue(userId, field)} data-testid={`button-confirm-staff-${field}-${userId}`}>
+            {staffSavingKey === key && <LoaderCircle size={16} className="animate-spin" />}{staffSavingKey === key ? 'جارٍ الحفظ...' : 'تأكيد'}
+          </button>
+          <button type="button" className="btn btn-outline" disabled={staffSavingKey !== null} onClick={() => cancelStaffValue(userId, field)} data-testid={`button-cancel-staff-${field}-${userId}`}>إلغاء</button>
+        </div>}
+      {staffErrors[key] && <small role="alert" style={{ color: '#a64434' }} data-testid={`error-staff-${field}-${userId}`}>{staffErrors[key]}</small>}
+    </div>;
   };
   const inactiveNames = (values: Array<{ name: string; isActive: boolean }>) => values.filter(value => !value.isActive).map(value => value.name);
 
@@ -721,14 +902,29 @@ function Team() {
     <div className="stack">
       <section className="panel">
         <h2 style={{ fontSize: 20, marginTop: 0 }}>الموظفون</h2>
-        {users.isLoading ? <div className="skeleton" /> : users.isError ? <ErrorBox retry={() => void users.refetch()} /> : !users.data?.length ? <Empty title="لا يوجد موظفون مضافون" detail="تظهر الحسابات بعد تفعيل حساب الموظف." /> : <div className="table-wrap"><table><thead><tr><th>الموظف</th><th>الدور</th><th>الأقسام</th><th>مهارات المصمم وتخصصاته</th><th>الفروع</th><th>الحالة</th></tr></thead><tbody>{users.data.map(u => <tr key={u.id}>
-          <td>{[u.firstName, u.lastName].filter(Boolean).join(' ') || u.email}<div style={{ color: '#718080', fontSize: 12 }}>{u.email}</div></td>
-          <td><select className="select" value={u.role} onChange={async e => { try { await update.mutateAsync({ userId: u.id, data: { role: e.target.value as never } }); await refresh(); } catch (err) { setError(errText(err)); } }} data-testid={`select-user-role-${u.id}`}>{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select></td>
-          <td><select multiple aria-label={`أقسام ${u.email}`} className="select" value={u.departments.filter(item => item.isActive).map(item => String(item.id))} onChange={e => void updateStaff(u.id, { departmentIds: Array.from(e.target.selectedOptions, option => Number(option.value)) })} disabled={departments.isLoading || departments.isError || update.isPending} style={{ minHeight: 74, minWidth: 160 }} data-testid={`select-user-departments-${u.id}`}>{activeDepartments.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{inactiveNames(u.departments).length > 0 && <small>قيم غير نشطة محفوظة: {inactiveNames(u.departments).join('، ')}</small>}</td>
-          <td>{u.role === 'designer' ? <div className="stack"><div className="field"><label>المهارات</label><select multiple aria-label={`مهارات ${u.email}`} className="select" value={u.skills.filter(item => item.isActive).map(item => String(item.id))} onChange={e => void updateStaff(u.id, { skillIds: Array.from(e.target.selectedOptions, option => Number(option.value)) })} disabled={capabilities.isLoading || capabilities.isError || update.isPending} style={{ minHeight: 60, minWidth: 170 }} data-testid={`select-user-skills-${u.id}`}>{activeSkills.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div><div className="field"><label>التخصصات</label><select multiple aria-label={`تخصصات ${u.email}`} className="select" value={u.specializations.filter(item => item.isActive).map(item => String(item.id))} onChange={e => void updateStaff(u.id, { specializationIds: Array.from(e.target.selectedOptions, option => Number(option.value)) })} disabled={capabilities.isLoading || capabilities.isError || update.isPending} style={{ minHeight: 60, minWidth: 170 }} data-testid={`select-user-specializations-${u.id}`}>{activeSpecializations.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{inactiveNames([...u.skills, ...u.specializations]).length > 0 && <small>قيم غير نشطة محفوظة: {inactiveNames([...u.skills, ...u.specializations]).join('، ')}</small>}</div></div> : '—'}</td>
-          <td><select multiple className="select" value={u.branchIds.map(String)} onChange={async e => { const assigned = Array.from(e.target.selectedOptions, option => Number(option.value)); try { await update.mutateAsync({ userId: u.id, data: { branchIds: assigned } }); await refresh(); } catch (err) { setError(errText(err)); } }} style={{ minHeight: 74 }} data-testid={`select-user-branches-${u.id}`}>{(branches.data || []).map(b => <option value={b.id} key={b.id}>{b.name}</option>)}</select></td>
-          <td><select className="select" value={u.status} onChange={async e => { try { await update.mutateAsync({ userId: u.id, data: { status: e.target.value as never } }); await refresh(); } catch (err) { setError(errText(err)); } }} data-testid={`select-user-status-${u.id}`}><option value="active">نشط</option><option value="pending">معلّق</option><option value="suspended">موقوف</option></select></td>
-        </tr>)}</tbody></table></div>}
+        {users.isLoading ? <div className="skeleton" /> : users.isError ? <ErrorBox retry={() => void users.refetch()} /> : !users.data?.length ? <Empty title="لا يوجد موظفون مضافون" detail="تظهر الحسابات بعد تفعيل حساب الموظف." /> : <div className="table-wrap"><table><thead><tr><th>الموظف</th><th>الدور</th><th>الأقسام</th><th>مهارات المصمم وتخصصاته</th><th>الفروع</th><th>الحالة</th></tr></thead><tbody>{users.data.map(u => {
+          const savedDepartmentIds = u.departments.filter(item => item.isActive).map(item => String(item.id));
+          const savedSkillIds = u.skills.filter(item => item.isActive).map(item => String(item.id));
+          const savedSpecializationIds = u.specializations.filter(item => item.isActive).map(item => String(item.id));
+          const savedBranchIds = u.branchIds.map(String);
+          const roleValue = getStaffValue(u.id, 'role', u.role) as string;
+          const departmentValues = getStaffValue(u.id, 'departmentIds', savedDepartmentIds) as string[];
+          const skillValues = getStaffValue(u.id, 'skillIds', savedSkillIds) as string[];
+          const specializationValues = getStaffValue(u.id, 'specializationIds', savedSpecializationIds) as string[];
+          const branchValues = getStaffValue(u.id, 'branchIds', savedBranchIds) as string[];
+          const statusValue = getStaffValue(u.id, 'status', u.status) as string;
+          return <tr key={u.id}>
+            <td>{[u.firstName, u.lastName].filter(Boolean).join(' ') || u.email}<div style={{ color: '#718080', fontSize: 12 }}>{u.email}</div></td>
+            <td><div className="stack"><select className="select" value={roleValue} disabled={staffSavingKey !== null} onChange={e => setStaffValue(u.id, 'role', e.target.value, u.role)} data-testid={`select-user-role-${u.id}`}>{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select>{staffConfirmation(u.id, 'role')}</div></td>
+            <td><div className="stack"><select multiple aria-label={`أقسام ${u.email}`} className="select" value={departmentValues} onChange={e => setStaffValue(u.id, 'departmentIds', Array.from(e.target.selectedOptions, option => option.value), savedDepartmentIds)} disabled={departments.isLoading || departments.isError || staffSavingKey !== null} style={{ minHeight: 74, minWidth: 160 }} data-testid={`select-user-departments-${u.id}`}>{activeDepartments.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{staffConfirmation(u.id, 'departmentIds')}{inactiveNames(u.departments).length > 0 && <small>قيم غير نشطة محفوظة: {inactiveNames(u.departments).join('، ')}</small>}</div></td>
+            <td>{u.role === 'designer' ? <div className="stack">
+              <div className="field"><label>المهارات</label><select multiple aria-label={`مهارات ${u.email}`} className="select" value={skillValues} onChange={e => setStaffValue(u.id, 'skillIds', Array.from(e.target.selectedOptions, option => option.value), savedSkillIds)} disabled={capabilities.isLoading || capabilities.isError || staffSavingKey !== null} style={{ minHeight: 60, minWidth: 170 }} data-testid={`select-user-skills-${u.id}`}>{activeSkills.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{staffConfirmation(u.id, 'skillIds')}</div>
+              <div className="field"><label>التخصصات</label><select multiple aria-label={`تخصصات ${u.email}`} className="select" value={specializationValues} onChange={e => setStaffValue(u.id, 'specializationIds', Array.from(e.target.selectedOptions, option => option.value), savedSpecializationIds)} disabled={capabilities.isLoading || capabilities.isError || staffSavingKey !== null} style={{ minHeight: 60, minWidth: 170 }} data-testid={`select-user-specializations-${u.id}`}>{activeSpecializations.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{staffConfirmation(u.id, 'specializationIds')}{inactiveNames([...u.skills, ...u.specializations]).length > 0 && <small>قيم غير نشطة محفوظة: {inactiveNames([...u.skills, ...u.specializations]).join('، ')}</small>}</div>
+            </div> : '—'}</td>
+            <td><div className="stack"><select multiple className="select" value={branchValues} disabled={staffSavingKey !== null} onChange={e => setStaffValue(u.id, 'branchIds', Array.from(e.target.selectedOptions, option => option.value), savedBranchIds)} style={{ minHeight: 74 }} data-testid={`select-user-branches-${u.id}`}>{(branches.data || []).map(b => <option value={b.id} key={b.id}>{b.name}</option>)}</select>{staffConfirmation(u.id, 'branchIds')}</div></td>
+            <td><div className="stack"><select className="select" value={statusValue} disabled={staffSavingKey !== null} onChange={e => setStaffValue(u.id, 'status', e.target.value, u.status)} data-testid={`select-user-status-${u.id}`}><option value="active">نشط</option><option value="pending">معلّق</option><option value="suspended">موقوف</option></select>{staffConfirmation(u.id, 'status')}</div></td>
+          </tr>;
+        })}</tbody></table></div>}
       </section>
       {canGrantAdmin && <section className="panel">
         <h2 style={{ fontSize: 20, marginTop: 0 }}>إعداد قيم الأقسام والمهارات</h2>
