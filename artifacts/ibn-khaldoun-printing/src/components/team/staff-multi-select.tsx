@@ -78,28 +78,24 @@ export function StaffMultiSelect({
           <span className="staff-multi-summary">
             {selectedOptions.length === 0 ? (
               <span className="staff-multi-placeholder">{placeholder}</span>
+            ) : selectedOptions.length === 1 ? (
+              <span className="staff-multi-chip" title={selectedOptions[0].label}>
+                {selectedOptions[0].label}
+              </span>
             ) : (
-              <>
-                <span className="staff-multi-chip" title={selectedOptions[0].label}>
-                  {selectedOptions[0].label}
-                </span>
-                {selectedOptions.length > 1 && (
-                  <span className="staff-multi-overflow">
-                    +{selectedOptions.length - 1}
-                  </span>
-                )}
-              </>
+              <span
+                className="staff-multi-count-summary"
+                title={selectedOptions.map((option) => option.label).join(', ')}
+              >
+                {selectedOptions.length} محدد
+              </span>
             )}
           </span>
-          {value.length > 0 && (
-            <span className="staff-multi-count" aria-hidden="true">
-              {value.length}
-            </span>
-          )}
           <ChevronDown size={16} className="staff-multi-chevron" aria-hidden="true" />
         </button>
       </PopoverTrigger>
       <PopoverContent
+        side="bottom"
         align="start"
         sideOffset={5}
         collisionPadding={12}

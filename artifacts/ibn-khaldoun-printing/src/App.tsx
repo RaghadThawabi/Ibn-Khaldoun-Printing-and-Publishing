@@ -874,8 +874,8 @@ function Team() {
   const staffRowActions = (userId: string) => {
     const hasChanges = hasStaffChanges(userId);
     if (!hasChanges && !staffErrors[userId]) return null;
-    return <div className="stack">
-      {hasChanges && <div className="inline">
+    return <div className="stack team-staff-actions">
+      {hasChanges && <div className="inline team-staff-action-buttons">
           <button type="button" className="btn btn-primary" disabled={staffSavingUserId !== null} onClick={() => void saveStaffChanges(userId)} data-testid={`button-save-staff-${userId}`}>
             {staffSavingUserId === userId && <LoaderCircle size={16} className="animate-spin" />}{staffSavingUserId === userId ? 'جارٍ الحفظ...' : 'حفظ التعديلات'}
           </button>
