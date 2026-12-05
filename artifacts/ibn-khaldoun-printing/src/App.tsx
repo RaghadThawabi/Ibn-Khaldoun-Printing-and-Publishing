@@ -28,6 +28,7 @@ import ProjectBoardPage from '@/pages/project-board';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { StaffMultiSelect, type StaffMultiSelectOption } from '@/components/team/staff-multi-select';
 import { designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus } from '@/lib/status-labels';
 import '@/index.css';
 
@@ -708,7 +709,7 @@ function Branches() {
 }
 function Team() {
   const qc = useQueryClient();
-  const branches = useListBranches({ includeInactive: false });
+  const branches = useListBranches({ includeInactive: true });
   const users = useListAppUsers();
   const invites = useListUserInvitations();
   const profile = useGetMyAppProfile();
@@ -735,9 +736,20 @@ function Team() {
   const [staffErrors, setStaffErrors] = useState<Record<string, string>>({});
   const [staffSavingUserId, setStaffSavingUserId] = useState<string | null>(null);
   const staffSavingUserRef = useRef<string | null>(null);
+  const [compactStaffLayout, setCompactStaffLayout] = useState(() =>
+    typeof window !== 'undefined' && !window.matchMedia('(min-width: 1320px)').matches,
+  );
   const activeDepartments = departments.data?.filter(item => item.isActive) || [];
   const activeSkills = capabilities.data?.filter(item => item.isActive && item.category === 'skill') || [];
   const activeSpecializations = capabilities.data?.filter(item => item.isActive && item.category === 'specialization') || [];
+
+  useEffect(() => {
+    const desktopLayout = window.matchMedia('(min-width: 1320px)');
+    const updateLayout = () => setCompactStaffLayout(!desktopLayout.matches);
+    updateLayout();
+    desktopLayout.addEventListener('change', updateLayout);
+    return () => desktopLayout.removeEventListener('change', updateLayout);
+  }, []);
 
   const refresh = async () => Promise.all([
     qc.invalidateQueries({ queryKey: getListAppUsersQueryKey() }),
@@ -872,7 +884,62 @@ function Team() {
       {staffErrors[userId] && <small role="alert" style={{ color: '#a64434' }} data-testid={`error-staff-${userId}`}>{staffErrors[userId]}</small>}
     </div>;
   };
-  const inactiveNames = (values: Array<{ name: string; isActive: boolean }>) => values.filter(value => !value.isActive).map(value => value.name);
+  const mergedOptions = (
+    active: Array<{ id: number; name: string; isActive: boolean }>,
+    current: Array<{ id: number; name: string; isActive: boolean }>,
+  ): StaffMultiSelectOption[] => {
+    const activeIds = new Set(active.map(item => item.id));
+    return [
+      ...active.map(item => ({ value: String(item.id), label: item.name })),
+      ...current
+        .filter(item => !item.isActive && !activeIds.has(item.id))
+        .map(item => ({ value: String(item.id), label: `${item.name} · غير نشط`, disabled: true })),
+    ];
+  };
+  const staffRows = (users.data || []).map(u => {
+    const savedDepartmentIds = u.departments.map(item => String(item.id));
+    const savedSkillIds = u.skills.map(item => String(item.id));
+    const savedSpecializationIds = u.specializations.map(item => String(item.id));
+    const savedBranchIds = u.branchIds.map(String);
+    const roleValue = getStaffValue(u.id, 'role', u.role) as string;
+    const departmentValues = getStaffValue(u.id, 'departmentIds', savedDepartmentIds) as string[];
+    const skillValues = getStaffValue(u.id, 'skillIds', savedSkillIds) as string[];
+    const specializationValues = getStaffValue(u.id, 'specializationIds', savedSpecializationIds) as string[];
+    const branchValues = getStaffValue(u.id, 'branchIds', savedBranchIds) as string[];
+    const statusValue = getStaffValue(u.id, 'status', u.status) as string;
+    const showDesignerFields = roleValue === 'designer' || u.role === 'designer' ||
+      staffDrafts[staffKey(u.id, 'skillIds')] !== undefined ||
+      staffDrafts[staffKey(u.id, 'specializationIds')] !== undefined;
+    const departmentOptions = mergedOptions(activeDepartments, u.departments);
+    const skillOptions = mergedOptions(activeSkills, u.skills);
+    const specializationOptions = mergedOptions(activeSpecializations, u.specializations);
+    const branchOptions = (branches.data || [])
+      .filter(branch => branch.isActive || savedBranchIds.includes(String(branch.id)))
+      .map(branch => ({
+        value: String(branch.id),
+        label: branch.isActive ? branch.name : `${branch.name} · غير نشط`,
+        disabled: !branch.isActive,
+      }));
+    const roleControl = <select className="select" value={roleValue} disabled={staffSavingUserId !== null} onChange={e => setStaffValue(u.id, 'role', e.target.value, u.role)} data-testid={`select-user-role-${u.id}`}>{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select>;
+    const departmentControl = <StaffMultiSelect ariaLabel={`أقسام ${u.email}`} placeholder="اختر الأقسام" value={departmentValues} options={departmentOptions} onChange={value => setStaffValue(u.id, 'departmentIds', value, savedDepartmentIds)} disabled={departments.isLoading || departments.isError || staffSavingUserId !== null} testId={`select-user-departments-${u.id}`} />;
+    const designerControl = showDesignerFields ? <div className="team-designer-fields">
+      <div className="field"><label>المهارات</label><StaffMultiSelect ariaLabel={`مهارات ${u.email}`} placeholder="اختر المهارات" value={skillValues} options={skillOptions} onChange={value => setStaffValue(u.id, 'skillIds', value, savedSkillIds)} disabled={capabilities.isLoading || capabilities.isError || staffSavingUserId !== null} testId={`select-user-skills-${u.id}`} /></div>
+      <div className="field"><label>التخصصات</label><StaffMultiSelect ariaLabel={`تخصصات ${u.email}`} placeholder="اختر التخصصات" value={specializationValues} options={specializationOptions} onChange={value => setStaffValue(u.id, 'specializationIds', value, savedSpecializationIds)} disabled={capabilities.isLoading || capabilities.isError || staffSavingUserId !== null} testId={`select-user-specializations-${u.id}`} /></div>
+    </div> : <span className="team-not-applicable">—</span>;
+    const branchControl = <StaffMultiSelect ariaLabel={`فروع ${u.email}`} placeholder="اختر الفروع" value={branchValues} options={branchOptions} onChange={value => setStaffValue(u.id, 'branchIds', value, savedBranchIds)} disabled={branches.isLoading || branches.isError || staffSavingUserId !== null} testId={`select-user-branches-${u.id}`} />;
+    const statusControl = <select className="select" value={statusValue} disabled={staffSavingUserId !== null} onChange={e => setStaffValue(u.id, 'status', e.target.value, u.status)} data-testid={`select-user-status-${u.id}`}><option value="active">نشط</option><option value="pending">معلّق</option><option value="suspended">موقوف</option></select>;
+    return {
+      user: u,
+      name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email,
+      roleValue,
+      roleControl,
+      departmentControl,
+      designerControl,
+      branchControl,
+      statusControl,
+      actions: staffRowActions(u.id),
+    };
+  });
 
   return <>
     <PageTitle title="الفريق والصلاحيات" subtitle="إدارة الحسابات والأدوار والفروع وأقسام الموظفين ومهارات المصممين." />
@@ -889,35 +956,35 @@ function Team() {
       <button className="btn btn-primary" disabled={create.isPending}><Plus size={17} />حفظ صلاحية الوصول</button>
     </form>
     <div className="stack">
-      <section className="panel">
+      <section className="panel team-staff-panel">
         <h2 style={{ fontSize: 20, marginTop: 0 }}>الموظفون</h2>
-        {users.isLoading ? <div className="skeleton" /> : users.isError ? <ErrorBox retry={() => void users.refetch()} /> : !users.data?.length ? <Empty title="لا يوجد موظفون مضافون" detail="تظهر الحسابات بعد تفعيل حساب الموظف." /> : <div className="table-wrap"><table><thead><tr><th>الموظف</th><th>الدور</th><th>الأقسام</th><th>مهارات المصمم وتخصصاته</th><th>الفروع</th><th>الحالة</th><th>التعديلات</th></tr></thead><tbody>{users.data.map(u => {
-          const savedDepartmentIds = u.departments.filter(item => item.isActive).map(item => String(item.id));
-          const savedSkillIds = u.skills.filter(item => item.isActive).map(item => String(item.id));
-          const savedSpecializationIds = u.specializations.filter(item => item.isActive).map(item => String(item.id));
-          const savedBranchIds = u.branchIds.map(String);
-          const roleValue = getStaffValue(u.id, 'role', u.role) as string;
-          const departmentValues = getStaffValue(u.id, 'departmentIds', savedDepartmentIds) as string[];
-          const skillValues = getStaffValue(u.id, 'skillIds', savedSkillIds) as string[];
-          const specializationValues = getStaffValue(u.id, 'specializationIds', savedSpecializationIds) as string[];
-          const branchValues = getStaffValue(u.id, 'branchIds', savedBranchIds) as string[];
-          const statusValue = getStaffValue(u.id, 'status', u.status) as string;
-          const showDesignerFields = roleValue === 'designer' || u.role === 'designer' ||
-            staffDrafts[staffKey(u.id, 'skillIds')] !== undefined ||
-            staffDrafts[staffKey(u.id, 'specializationIds')] !== undefined;
-          return <tr key={u.id}>
-            <td>{[u.firstName, u.lastName].filter(Boolean).join(' ') || u.email}<div style={{ color: '#718080', fontSize: 12 }}>{u.email}</div></td>
-            <td><select className="select" value={roleValue} disabled={staffSavingUserId !== null} onChange={e => setStaffValue(u.id, 'role', e.target.value, u.role)} data-testid={`select-user-role-${u.id}`}>{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select></td>
-            <td><div className="stack"><select multiple aria-label={`أقسام ${u.email}`} className="select" value={departmentValues} onChange={e => setStaffValue(u.id, 'departmentIds', Array.from(e.target.selectedOptions, option => option.value), savedDepartmentIds)} disabled={departments.isLoading || departments.isError || staffSavingUserId !== null} style={{ minHeight: 74, minWidth: 160 }} data-testid={`select-user-departments-${u.id}`}>{activeDepartments.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{inactiveNames(u.departments).length > 0 && <small>قيم غير نشطة محفوظة: {inactiveNames(u.departments).join('، ')}</small>}</div></td>
-            <td>{showDesignerFields ? <div className="stack">
-              <div className="field"><label>المهارات</label><select multiple aria-label={`مهارات ${u.email}`} className="select" value={skillValues} onChange={e => setStaffValue(u.id, 'skillIds', Array.from(e.target.selectedOptions, option => option.value), savedSkillIds)} disabled={capabilities.isLoading || capabilities.isError || staffSavingUserId !== null} style={{ minHeight: 60, minWidth: 170 }} data-testid={`select-user-skills-${u.id}`}>{activeSkills.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
-              <div className="field"><label>التخصصات</label><select multiple aria-label={`تخصصات ${u.email}`} className="select" value={specializationValues} onChange={e => setStaffValue(u.id, 'specializationIds', Array.from(e.target.selectedOptions, option => option.value), savedSpecializationIds)} disabled={capabilities.isLoading || capabilities.isError || staffSavingUserId !== null} style={{ minHeight: 60, minWidth: 170 }} data-testid={`select-user-specializations-${u.id}`}>{activeSpecializations.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{inactiveNames([...u.skills, ...u.specializations]).length > 0 && <small>قيم غير نشطة محفوظة: {inactiveNames([...u.skills, ...u.specializations]).join('، ')}</small>}</div>
-            </div> : '—'}</td>
-            <td><select multiple className="select" value={branchValues} disabled={staffSavingUserId !== null} onChange={e => setStaffValue(u.id, 'branchIds', Array.from(e.target.selectedOptions, option => option.value), savedBranchIds)} style={{ minHeight: 74 }} data-testid={`select-user-branches-${u.id}`}>{(branches.data || []).map(b => <option value={b.id} key={b.id}>{b.name}</option>)}</select></td>
-            <td><select className="select" value={statusValue} disabled={staffSavingUserId !== null} onChange={e => setStaffValue(u.id, 'status', e.target.value, u.status)} data-testid={`select-user-status-${u.id}`}><option value="active">نشط</option><option value="pending">معلّق</option><option value="suspended">موقوف</option></select></td>
-            <td>{staffRowActions(u.id)}</td>
-          </tr>;
-        })}</tbody></table></div>}
+        {users.isLoading ? <div className="skeleton" /> : users.isError ? <ErrorBox retry={() => void users.refetch()} /> : !users.data?.length ? <Empty title="لا يوجد موظفون مضافون" detail="تظهر الحسابات بعد تفعيل حساب الموظف." /> : compactStaffLayout ? <div className="team-staff-cards">
+          {staffRows.map(row => <article className="team-staff-card" key={row.user.id} data-testid={`card-staff-${row.user.id}`}>
+            <header className="team-staff-card-head">
+              <div className="team-staff-identity">
+                <strong>{row.name}</strong>
+                <span dir="ltr">{row.user.email}</span>
+              </div>
+              <span className="team-staff-role-badge">{roleNames[row.roleValue] || row.roleValue}</span>
+            </header>
+            <div className="team-staff-fields">
+              <div className="team-staff-field"><label>الدور</label>{row.roleControl}</div>
+              <div className="team-staff-field"><label>الحالة</label>{row.statusControl}</div>
+              <div className="team-staff-field"><label>الأقسام</label>{row.departmentControl}</div>
+              <div className="team-staff-field"><label>الفروع</label>{row.branchControl}</div>
+              <div className="team-staff-field team-staff-field-wide"><label>مهارات المصمم وتخصصاته</label>{row.designerControl}</div>
+            </div>
+            {row.actions}
+          </article>)}
+        </div> : <div className="table-wrap team-staff-table-wrap"><table className="team-staff-table"><colgroup><col className="staff-col-employee" /><col className="staff-col-role" /><col className="staff-col-departments" /><col className="staff-col-designer" /><col className="staff-col-branches" /><col className="staff-col-status" /><col className="staff-col-actions" /></colgroup><thead><tr><th>الموظف</th><th>الدور</th><th>الأقسام</th><th>مهارات المصمم وتخصصاته</th><th>الفروع</th><th>الحالة</th><th>التعديلات</th></tr></thead><tbody>{staffRows.map(row => <tr key={row.user.id} data-testid={`row-staff-${row.user.id}`}>
+          <td><div className="team-staff-identity"><strong>{row.name}</strong><span dir="ltr">{row.user.email}</span></div></td>
+          <td>{row.roleControl}</td>
+          <td>{row.departmentControl}</td>
+          <td>{row.designerControl}</td>
+          <td>{row.branchControl}</td>
+          <td>{row.statusControl}</td>
+          <td>{row.actions}</td>
+        </tr>)}</tbody></table></div>}
       </section>
       {canGrantAdmin && <section className="panel">
         <h2 style={{ fontSize: 20, marginTop: 0 }}>إعداد قيم الأقسام والمهارات</h2>
