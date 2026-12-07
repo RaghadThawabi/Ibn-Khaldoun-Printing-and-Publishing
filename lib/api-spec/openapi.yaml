@@ -789,6 +789,32 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /order-items/{itemId}/designer-recommendations:
+    get:
+      operationId: getDesignerRecommendations
+      tags: [orders]
+      summary: Recommend eligible designers for one item without assigning it
+      parameters:
+        - $ref: "#/components/parameters/OrderItemId"
+      responses:
+        "200":
+          description: Up to three eligible branch designers with workload explanations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignerRecommendations"
+        "403":
+          description: The user cannot manage designer assignments for this branch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Order item not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /storage/uploads/request-url:
     post:
       operationId: requestUploadUrl
@@ -1075,6 +1101,76 @@ components:
           type: [string, "null"]
         lastName:
           type: [string, "null"]
+    DesignerRequirementSummary:
+      type: object
+      required: [id, name, category]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        category:
+          $ref: "#/components/schemas/DesignerCapabilityCategory"
+    DesignerWorkload:
+      type: object
+      required: [level, activeTaskCount, urgentTaskCount, overdueTaskCount, dueSoonTaskCount, priorityPoints, capacityKnown, pausedTaskCount, explanation]
+      properties:
+        level:
+          type: string
+          enum: [low, moderate, high]
+        activeTaskCount:
+          type: integer
+          minimum: 0
+        urgentTaskCount:
+          type: integer
+          minimum: 0
+        overdueTaskCount:
+          type: integer
+          minimum: 0
+        dueSoonTaskCount:
+          type: integer
+          minimum: 0
+        priorityPoints:
+          type: integer
+          minimum: 0
+        capacityKnown:
+          type: boolean
+          enum: [false]
+        pausedTaskCount:
+          type: [integer, "null"]
+        explanation:
+          type: string
+    DesignerRecommendation:
+      type: object
+      required: [designer, workload, matchedCapabilities, productContextMatch, reasons]
+      properties:
+        designer:
+          $ref: "#/components/schemas/AppUser"
+        workload:
+          $ref: "#/components/schemas/DesignerWorkload"
+        matchedCapabilities:
+          type: array
+          items:
+            $ref: "#/components/schemas/DesignerRequirementSummary"
+        productContextMatch:
+          type: boolean
+        reasons:
+          type: array
+          items:
+            type: string
+    DesignerRecommendations:
+      type: object
+      required: [itemId, strategyNote, recommendations]
+      properties:
+        itemId:
+          type: integer
+        strategyNote:
+          type: string
+        recommendations:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/DesignerRecommendation"
     MyProfileResponse:
       type: object
       required: [state, hasAdministrator]
@@ -1200,6 +1296,12 @@ components:
     DesignStatus:
       type: string
       enum: [not_required, waiting, in_progress, under_review, requires_revision, approved]
+    DesignType:
+      type: string
+      enum: [new_design, modification, ready_to_print]
+    AssignmentPriority:
+      type: string
+      enum: [low, normal, high, urgent]
     ProductionStatus:
       type: string
       enum: [not_started, in_progress, on_hold, ready]
@@ -1229,6 +1331,25 @@ components:
         material:
           type: [string, "null"]
           maxLength: 300
+        designType:
+          anyOf:
+            - $ref: "#/components/schemas/DesignType"
+            - type: "null"
+        designBrief:
+          type: [string, "null"]
+          maxLength: 4000
+        customerRequirements:
+          type: [string, "null"]
+          maxLength: 4000
+        designInternalNotes:
+          type: [string, "null"]
+          maxLength: 2000
+        requiredCapabilityIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
         designRequired:
           type: boolean
           default: false
@@ -1236,7 +1357,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/OrderItemInput"
         - type: object
-          required: [id, status, designStatus, productionStatus, createdAt, updatedAt]
+          required: [id, status, designStatus, productionStatus, designType, designBrief, customerRequirements, designInternalNotes, requiredCapabilities, assignmentPriority, assignmentDueDate, assignmentNotes, createdAt, updatedAt]
           properties:
             id:
               type: integer
@@ -1250,6 +1371,27 @@ components:
               anyOf:
                 - $ref: "#/components/schemas/DesignerSummary"
                 - type: "null"
+            designType:
+              anyOf:
+                - $ref: "#/components/schemas/DesignType"
+                - type: "null"
+            designBrief:
+              type: [string, "null"]
+            customerRequirements:
+              type: [string, "null"]
+            designInternalNotes:
+              type: [string, "null"]
+            requiredCapabilities:
+              type: array
+              items:
+                $ref: "#/components/schemas/DesignerRequirementSummary"
+            assignmentPriority:
+              $ref: "#/components/schemas/AssignmentPriority"
+            assignmentDueDate:
+              type: [string, "null"]
+              format: date
+            assignmentNotes:
+              type: [string, "null"]
             productionStatus:
               $ref: "#/components/schemas/ProductionStatus"
             notes:
@@ -1262,7 +1404,7 @@ components:
               format: date-time
     DesignerTask:
       type: object
-      required: [itemId, orderId, orderNumber, customerName, branchId, branchName, productName, quantity, designStatus]
+      required: [itemId, orderId, orderNumber, customerName, branchId, branchName, productName, quantity, designStatus, designRequired, designType, designBrief, customerRequirements, designInternalNotes, assignmentPriority, assignmentDueDate, assignmentNotes]
       properties:
         itemId:
           type: integer
@@ -1284,6 +1426,25 @@ components:
           type: [string, "null"]
         designStatus:
           $ref: "#/components/schemas/DesignStatus"
+        designRequired:
+          type: boolean
+        designType:
+          anyOf:
+            - $ref: "#/components/schemas/DesignType"
+            - type: "null"
+        designBrief:
+          type: [string, "null"]
+        customerRequirements:
+          type: [string, "null"]
+        designInternalNotes:
+          type: [string, "null"]
+        assignmentPriority:
+          $ref: "#/components/schemas/AssignmentPriority"
+        assignmentDueDate:
+          type: [string, "null"]
+          format: date
+        assignmentNotes:
+          type: [string, "null"]
     OrderItemUpdate:
       type: object
       properties:
@@ -1306,12 +1467,43 @@ components:
         material:
           type: [string, "null"]
           maxLength: 300
+        designType:
+          anyOf:
+            - $ref: "#/components/schemas/DesignType"
+            - type: "null"
+        designBrief:
+          type: [string, "null"]
+          maxLength: 4000
+        customerRequirements:
+          type: [string, "null"]
+          maxLength: 4000
+        designInternalNotes:
+          type: [string, "null"]
+          maxLength: 2000
+        requiredCapabilityIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
         designRequired:
           type: boolean
         designStatus:
           $ref: "#/components/schemas/DesignStatus"
         designerUserId:
           type: [string, "null"]
+        assignmentPriority:
+          $ref: "#/components/schemas/AssignmentPriority"
+        assignmentDueDate:
+          type: [string, "null"]
+          format: date
+        assignmentNotes:
+          type: [string, "null"]
+          maxLength: 2000
+        reassignmentReason:
+          type: string
+          minLength: 1
+          maxLength: 1000
         productionStatus:
           $ref: "#/components/schemas/ProductionStatus"
         status:

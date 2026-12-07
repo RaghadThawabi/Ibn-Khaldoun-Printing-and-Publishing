@@ -1,0 +1,1 @@
+- [Item capability matching](item-capability-matching.md) — Link order items to the existing designer capability catalog; do not create a second skills list.

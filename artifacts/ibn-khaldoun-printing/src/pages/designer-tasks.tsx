@@ -21,6 +21,8 @@ export default function DesignerTasksPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [priority, setPriority] = useState('');
+  const [dueFilter, setDueFilter] = useState('');
   const [feedback, setFeedback] = useState<{ itemId: number; kind: 'success' | 'error'; text: string } | null>(null);
   const params = useMemo(() => ({
     search: search.trim() || undefined,
@@ -30,6 +32,21 @@ export default function DesignerTasksPage() {
     query: { queryKey: getListDesignerTasksQueryKey(params) },
   });
   const updateItem = useUpdateOrderItem();
+  const visibleTasks = useMemo(() => (tasks.data || []).filter(task => {
+    if (priority && task.assignmentPriority !== priority) return false;
+    if (!dueFilter) return true;
+    if (!task.assignmentDueDate) return dueFilter === 'unscheduled';
+    const due = new Date(`${task.assignmentDueDate.slice(0, 10)}T23:59:59`);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const soon = new Date(today);
+    soon.setDate(soon.getDate() + 3);
+    soon.setHours(23, 59, 59, 999);
+    if (dueFilter === 'overdue') return due < today;
+    if (dueFilter === 'soon') return due >= today && due <= soon;
+    if (dueFilter === 'scheduled') return due >= today;
+    return true;
+  }), [tasks.data, priority, dueFilter]);
 
   const updateStatus = async (itemId: number, orderId: number, designStatus: string) => {
     setFeedback({ itemId, kind: 'success', text: 'جارٍ حفظ الحالة...' });
@@ -56,7 +73,7 @@ export default function DesignerTasksPage() {
       </div>
       <div className="designer-task-count" data-testid="text-designer-task-count">
         <ClipboardCheck size={19} />
-        <span>{tasks.data?.length ?? 0} مهمة</span>
+        <span>{visibleTasks.length} مهمة</span>
       </div>
     </div>
 
@@ -78,6 +95,12 @@ export default function DesignerTasksPage() {
         <option value="">كل حالات التصميم</option>
         {statusOptions.map(value => <option key={value} value={value}>{designStatusLabels[value]}</option>)}
       </select>
+      <select className="select designer-task-status-filter" value={priority} onChange={event => setPriority(event.target.value)} data-testid="select-designer-task-priority" aria-label="تصفية حسب الأولوية">
+        <option value="">كل الأولويات</option><option value="urgent">عاجلة</option><option value="high">عالية</option><option value="normal">عادية</option><option value="low">منخفضة</option>
+      </select>
+      <select className="select designer-task-status-filter" value={dueFilter} onChange={event => setDueFilter(event.target.value)} data-testid="select-designer-task-due" aria-label="تصفية حسب موعد الإنجاز">
+        <option value="">كل المواعيد</option><option value="overdue">متأخرة</option><option value="soon">خلال 3 أيام</option><option value="scheduled">قادمة</option><option value="unscheduled">دون موعد</option>
+      </select>
     </div>
     {feedback && <p className={`designer-task-feedback ${feedback.kind}`} role={feedback.kind === 'error' ? 'alert' : 'status'} data-testid="text-designer-task-feedback">
       {feedback.text}
@@ -90,12 +113,12 @@ export default function DesignerTasksPage() {
       <h3>تعذّر تحميل المهام</h3>
       <p>تحقق من الاتصال ثم أعد المحاولة.</p>
       <button type="button" className="btn btn-outline" onClick={() => void tasks.refetch()} data-testid="button-retry-designer-tasks">إعادة المحاولة</button>
-    </section> : !tasks.data?.length ? <section className="panel designer-task-empty" data-testid="empty-designer-tasks">
+    </section> : !visibleTasks.length ? <section className="panel designer-task-empty" data-testid="empty-designer-tasks">
       <div className="empty-mark"><ClipboardCheck size={24} /></div>
-      <h3>{search || status ? 'لا توجد مهام مطابقة' : 'لا توجد مهام تصميم مسندة'}</h3>
-      <p>{search || status ? 'جرّب تغيير كلمات البحث أو حالة التصميم.' : 'ستظهر هنا المنتجات التي تم إسناد تصميمها إليك.'}</p>
+      <h3>{search || status || priority || dueFilter ? 'لا توجد مهام مطابقة' : 'لا توجد مهام تصميم مسندة'}</h3>
+      <p>{search || status || priority || dueFilter ? 'جرّب تغيير البحث أو حالة التصميم أو الأولوية أو الموعد.' : 'ستظهر هنا المنتجات التي تم إسناد تصميمها إليك.'}</p>
     </section> : <div className="designer-task-list">
-      {tasks.data.map(task => <article className="designer-task-card" key={task.itemId} data-testid={`card-designer-task-${task.itemId}`}>
+      {visibleTasks.map(task => <article className="designer-task-card" key={task.itemId} data-testid={`card-designer-task-${task.itemId}`}>
         <div className="designer-task-card-head">
           <div>
             <div className="designer-task-order-label">الطلب</div>
@@ -110,7 +133,14 @@ export default function DesignerTasksPage() {
           <div><span>المنتج</span><strong data-testid={`text-task-product-${task.itemId}`}>{task.productName}</strong></div>
           <div><span>الكمية</span><strong data-testid={`text-task-quantity-${task.itemId}`}>{task.quantity} {task.unit || ''}</strong></div>
           <div><span>الفرع</span><strong data-testid={`text-task-branch-${task.itemId}`}>{task.branchName}</strong></div>
+          <div><span>نوع التصميم</span><strong>{task.designType === 'new_design' ? 'تصميم جديد' : task.designType === 'modification' ? 'تعديل تصميم' : task.designType === 'ready_to_print' ? 'جاهز للطباعة' : task.designRequired ? 'تصميم مطلوب · النوع غير محدد' : 'لا يتطلب تصميماً'}</strong></div>
+          <div><span>الأولوية</span><strong className={`task-priority task-priority-${task.assignmentPriority}`}>{({ low: 'منخفضة', normal: 'عادية', high: 'عالية', urgent: 'عاجلة' } as Record<string, string>)[task.assignmentPriority] || task.assignmentPriority}</strong></div>
+          <div><span>موعد الإنجاز</span><strong>{task.assignmentDueDate ? new Intl.DateTimeFormat('ar', { dateStyle: 'medium' }).format(new Date(task.assignmentDueDate)) : 'غير محدد'}</strong></div>
         </div>
+        {task.designBrief && <div className="task-intake-copy"><span>ملخص التصميم والتعليمات</span><p>{task.designBrief}</p></div>}
+        {task.customerRequirements && <div className="task-intake-copy"><span>متطلبات العميل</span><p>{task.customerRequirements}</p></div>}
+        {task.designInternalNotes && <div className="task-intake-copy"><span>ملاحظات داخلية للتصميم</span><p>{task.designInternalNotes}</p></div>}
+        {task.assignmentNotes && <div className="task-intake-copy"><span>ملاحظات الإسناد</span><p>{task.assignmentNotes}</p></div>}
         <div className="designer-task-update">
           <label htmlFor={`task-design-status-${task.itemId}`}>حالة التصميم</label>
           <select id={`task-design-status-${task.itemId}`} className="select" value={task.designStatus}

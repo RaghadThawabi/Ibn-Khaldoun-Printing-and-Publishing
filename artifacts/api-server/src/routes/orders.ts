@@ -23,9 +23,11 @@ import {
   appUsers,
   customers,
   db,
+  designerCapabilities,
   incomingReferences,
   orderActivity,
   orderItems,
+  orderItemRequiredCapabilities,
   orders,
   userBranches,
 } from "@workspace/db";
@@ -169,6 +171,22 @@ router.post(
       res.status(400).json({ error: "Choose a registered customer." });
       return;
     }
+    const requestedCapabilityIds = [
+      ...new Set(input.items.flatMap((item) => item.requiredCapabilityIds ?? [])),
+    ];
+    if (requestedCapabilityIds.length) {
+      const capabilities = await db
+        .select({ id: designerCapabilities.id, isActive: designerCapabilities.isActive })
+        .from(designerCapabilities)
+        .where(inArray(designerCapabilities.id, requestedCapabilityIds));
+      if (
+        capabilities.length !== requestedCapabilityIds.length ||
+        capabilities.some((capability) => !capability.isActive)
+      ) {
+        res.status(400).json({ error: "Choose active designer skills or specializations." });
+        return;
+      }
+    }
     if (
       input.responsibleUserId &&
       !(await validAssignee(input.responsibleUserId, input.branchId))
@@ -197,7 +215,7 @@ router.post(
         .update(orders)
         .set({ orderNumber, updatedAt: new Date() })
         .where(eq(orders.id, created.id));
-      await tx.insert(orderItems).values(
+      const createdItems = await tx.insert(orderItems).values(
         input.items.map((item) => ({
           orderId: created.id,
           productName: item.productName.trim(),
@@ -206,10 +224,23 @@ router.post(
           specifications: item.specifications?.trim() || null,
           dimensions: item.dimensions?.trim() || null,
           material: item.material?.trim() || null,
-          designRequired: item.designRequired ?? false,
-          designStatus: item.designRequired ? "waiting" : "not_required",
+          designRequired: Boolean(item.designType) || (item.designRequired ?? false),
+          designType: item.designType ?? null,
+          designBrief: item.designBrief?.trim() || null,
+          customerRequirements: item.customerRequirements?.trim() || null,
+          designInternalNotes: item.designInternalNotes?.trim() || null,
+          designStatus: item.designType || item.designRequired ? "waiting" : "not_required",
+        })),
+      ).returning({ id: orderItems.id });
+      const requiredCapabilityLinks = input.items.flatMap((item, index) =>
+        (item.requiredCapabilityIds ?? []).map((capabilityId) => ({
+          itemId: createdItems[index].id,
+          capabilityId,
         })),
       );
+      if (requiredCapabilityLinks.length) {
+        await tx.insert(orderItemRequiredCapabilities).values(requiredCapabilityLinks);
+      }
       await tx.insert(orderActivity).values({
         orderId: created.id,
         actorUserId: user.id,

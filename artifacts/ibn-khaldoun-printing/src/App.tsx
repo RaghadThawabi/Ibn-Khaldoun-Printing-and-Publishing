@@ -14,6 +14,8 @@ import {
   useListCustomers, getListCustomersQueryKey, useCreateCustomer, useGetCustomer, getGetCustomerQueryKey, useUpdateCustomer,
   useListOrders, getListOrdersQueryKey, useCreateOrder, useFindPossibleDuplicateOrders, getFindPossibleDuplicateOrdersQueryKey,
   useGetOrder, getGetOrderQueryKey, useUpdateOrder, useLinkIncomingReference, useAddOrderAttachment, useUpdateOrderItem,
+  useGetDesignerRecommendations, getGetDesignerRecommendationsQueryKey,
+  getListDesignerTasksQueryKey,
   useListOrderActivity, getListOrderActivityQueryKey, useRequestUploadUrl, useGetPrivateStorageObject, getGetPrivateStorageObjectQueryKey,
 } from '@workspace/api-client-react';
 import { Link, Route, Switch, Redirect, Router as WouterRouter, useLocation, useParams } from 'wouter';
@@ -257,8 +259,8 @@ function Orders() {
       <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>الحالة</th><th>المسؤول</th><th>موعد التسليم</th></tr></thead><tbody>{q.data.map(o => <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><span className={statusClass(o.status)}>{displayStatus(o.status)}</span></td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td></tr>)}</tbody></table></div>}
   </>;
 }
-type ItemDraft = { productName: string; quantity: string; unit: string; specifications: string; dimensions: string; material: string; designRequired: boolean };
-const blankItem = (): ItemDraft => ({ productName: '', quantity: '1', unit: '', specifications: '', dimensions: '', material: '', designRequired: false });
+type ItemDraft = { productName: string; quantity: string; unit: string; specifications: string; dimensions: string; material: string; designType: 'new_design' | 'modification' | 'ready_to_print' | ''; designBrief: string; customerRequirements: string; designInternalNotes: string; requiredCapabilityIds: number[]; files: File[] };
+const blankItem = (): ItemDraft => ({ productName: '', quantity: '1', unit: '', specifications: '', dimensions: '', material: '', designType: '', designBrief: '', customerRequirements: '', designInternalNotes: '', requiredCapabilityIds: [], files: [] });
 function NewOrder() {
   const qc = useQueryClient(); const [, setLoc] = useLocation();
   const [customerId, setCustomerId] = useState(''); const [isNewCustomer, setIsNewCustomer] = useState(false);
@@ -267,6 +269,7 @@ function NewOrder() {
   const [delivery, setDelivery] = useState(''); const [notes, setNotes] = useState(''); const [items, setItems] = useState<ItemDraft[]>([blankItem()]);
   const [files, setFiles] = useState<File[]>([]); const [formError, setFormError] = useState(''); const [createdOrderId, setCreatedOrderId] = useState<number | null>(null);
   const customers = useListCustomers({ limit: 100 }); const branches = useListBranches({ includeInactive: false });
+  const capabilities = useListDesignerCapabilities({ query: { queryKey: getListDesignerCapabilitiesQueryKey() } });
   const createCustomer = useCreateCustomer(); const createOrder = useCreateOrder(); const requestUpload = useRequestUploadUrl(); const attach = useAddOrderAttachment();
   const duplicates = useFindPossibleDuplicateOrders({ phone }, { query: { enabled: phone.replace(/\D/g, '').length >= 7, queryKey: getFindPossibleDuplicateOrdersQueryKey({ phone }) } });
   const submit = async (e: FormEvent) => {
@@ -274,7 +277,7 @@ function NewOrder() {
     let savedOrderId: number | null = null;
     try {
       if (!items.length || items.some(i => !i.productName.trim() || Number(i.quantity) <= 0)) { setFormError('أضف منتجاً واحداً على الأقل وتأكد من صحة الكمية.'); return; }
-      if (files.some(file => file.size > 25 * 1024 * 1024)) { setFormError('يجب ألا يتجاوز حجم كل ملف 25 ميغابايت.'); return; }
+      if ([...files, ...items.flatMap(item => item.files)].some(file => file.size > 25 * 1024 * 1024)) { setFormError('يجب ألا يتجاوز حجم كل ملف 25 ميغابايت.'); return; }
       let id = Number(customerId);
       if (isNewCustomer) {
         if (!customerName.trim()) { setFormError('اكتب اسم العميل.'); return; }
@@ -285,20 +288,34 @@ function NewOrder() {
         await qc.invalidateQueries({ queryKey: getListCustomersQueryKey() });
       }
       if (!id || !branchId) { setFormError('اختر العميل والفرع قبل المتابعة.'); return; }
-      const order = await createOrder.mutateAsync({ data: { customerId: id, branchId: Number(branchId), source: source as never, sourceDetails: sourceDetails || null, requestedDeliveryDate: delivery || null, notes: notes || null, items: items.map(i => ({ productName: i.productName.trim(), quantity: Number(i.quantity), unit: i.unit || null, specifications: i.specifications || null, dimensions: i.dimensions || null, material: i.material || null, designRequired: i.designRequired })) } });
+      const order = await createOrder.mutateAsync({ data: { customerId: id, branchId: Number(branchId), source: source as never, sourceDetails: sourceDetails || null, requestedDeliveryDate: delivery || null, notes: notes || null, items: items.map(i => ({ productName: i.productName.trim(), quantity: Number(i.quantity), unit: i.unit || null, specifications: i.specifications || null, dimensions: i.dimensions || null, material: i.material || null, designType: i.designType || null, designRequired: !!i.designType, designBrief: i.designType ? i.designBrief || null : null, customerRequirements: i.designType ? i.customerRequirements || null : null, designInternalNotes: i.designType ? i.designInternalNotes || null : null, requiredCapabilityIds: i.designType ? i.requiredCapabilityIds : [] })) } });
       savedOrderId = order.id;
       setCreatedOrderId(order.id);
-      for (const file of files) {
-        const uploaded = await requestUpload.mutateAsync({ data: { orderId: order.id, name: file.name, size: file.size, contentType: file.type || 'application/octet-stream' } });
-        const response = await fetch(uploaded.uploadURL, { method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file });
-        if (!response.ok) throw new Error(`تعذّر رفع الملف ${file.name}`);
-        await attach.mutateAsync({ orderId: order.id, data: { fileName: file.name, objectPath: uploaded.objectPath, contentType: file.type || 'application/octet-stream', fileSize: file.size } });
+      const failedUploads: string[] = [];
+      const uploadFile = async (file: File, itemId?: number) => {
+        try {
+          const contentType = file.type || 'application/octet-stream';
+          const uploaded = await requestUpload.mutateAsync({ data: { orderId: order.id, ...(itemId ? { itemId } : {}), name: file.name, size: file.size, contentType } });
+          const response = await fetch(uploaded.uploadURL, { method: 'PUT', headers: { 'Content-Type': contentType }, body: file });
+          if (!response.ok) throw new Error(`تعذّر رفع ${file.name}`);
+          await attach.mutateAsync({ orderId: order.id, data: { fileName: file.name, objectPath: uploaded.objectPath, contentType, fileSize: file.size, ...(itemId ? { itemId } : {}) } });
+        } catch { failedUploads.push(`${file.name}${itemId ? ` (المنتج ${items.findIndex((_, idx) => order.items?.[idx]?.id === itemId) + 1})` : ' (ملف الطلب)'}`); }
+      };
+      for (const file of files) await uploadFile(file);
+      for (const [index, item] of items.entries()) {
+        const createdItem = order.items?.[index];
+        if (!createdItem && item.files.length) { failedUploads.push(...item.files.map(file => `${file.name} (تعذّر تحديد المنتج)`)); continue; }
+        for (const file of item.files) await uploadFile(file, createdItem?.id);
       }
       await Promise.all([qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }), qc.invalidateQueries({ queryKey: getGetOrderQueryKey(order.id) })]);
+      if (failedUploads.length) {
+        setFormError(`تم حفظ الطلب ${order.id}، لكن تعذّر إرفاق الملفات التالية: ${failedUploads.join('، ')}. افتح الطلب لمتابعة الملفات؛ لا تُعد إنشاء الطلب.`);
+        return;
+      }
       setLoc(`/orders/${order.id}`);
     } catch (err) {
       setFormError(savedOrderId
-        ? `تم حفظ الطلب ${savedOrderId}، لكن لم تكتمل مرفقاته. افتح الطلب وتابع رفع الملفات دون إنشاء طلب جديد. ${errText(err)}`
+        ? `تم حفظ الطلب ${savedOrderId}، لكن تعذّر إكمال رفع أو ربط المرفقات. افتح الطلب وتابع الملفات دون إنشاء طلب جديد. ${errText(err)}`
         : errText(err));
     }
   };
@@ -315,13 +332,24 @@ function NewOrder() {
       </div>
       {!!duplicates.data?.length && <div style={{ background: '#f8f0e2', border: '1px solid #ead9b8', borderRadius: 12, padding: 14, marginBottom: 16 }}><strong>طلبات محتملة مرتبطة بهذا الرقم</strong><p style={{ margin: '5px 0 9px', color: '#74634b' }}>هذه اقتراحات للمراجعة فقط. لن يتم دمج أي سجل تلقائياً.</p>{duplicates.data.map(d => <div key={d.order.id} style={{ marginTop: 6 }}>{d.order.orderNumber} · {d.order.customer.name} · {displayStatus(d.order.status)} <small>({d.matchReason})</small></div>)}</div>}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '8px 0' }}><h2 style={{ fontSize: 20, margin: 0 }}>المنتجات المطلوبة</h2><button type="button" className="btn btn-quiet" onClick={() => setItems([...items, blankItem()])} data-testid="button-add-item"><Plus size={17} />إضافة منتج</button></div>
-      {items.map((it, i) => <div className="item-form" key={i}><div className="item-head"><strong>المنتج {i + 1}</strong>{items.length > 1 && <button type="button" className="btn btn-danger" onClick={() => setItems(items.filter((_, idx) => idx !== i))} aria-label="حذف المنتج"><X size={17} />حذف</button>}</div><div className="form-grid">
+      {items.map((it, i) => <div className="item-form" key={i}><div className="item-head"><strong>المنتج {i + 1}</strong>{items.length > 1 && <button type="button" className="btn btn-danger" onClick={() => setItems(items.filter((_, idx) => idx !== i))} aria-label="حذف المنتج" data-testid={`button-remove-item-${i}`}><X size={17} />حذف</button>}</div><div className="form-grid">
         <div className="field"><label>اسم المنتج</label><input required className="input" value={it.productName} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, productName: e.target.value } : x))} data-testid={`input-item-name-${i}`} /></div>
         <div className="field"><label>الكمية</label><div className="inline"><input type="number" min="1" required className="input" value={it.quantity} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, quantity: e.target.value } : x))} /><input className="input" placeholder="الوحدة (اختياري)" value={it.unit} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, unit: e.target.value } : x))} /></div></div>
         <div className="field"><label>المقاس</label><input className="input" value={it.dimensions} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, dimensions: e.target.value } : x))} /></div>
         <div className="field"><label>الخامة</label><input className="input" value={it.material} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, material: e.target.value } : x))} /></div>
         <div className="field" style={{ gridColumn: '1 / -1' }}><label>المواصفات</label><textarea className="textarea" value={it.specifications} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, specifications: e.target.value } : x))} /></div>
-        <label className="inline" style={{ marginBottom: 12 }}><input type="checkbox" checked={it.designRequired} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, designRequired: e.target.checked } : x))} />يتطلب تصميماً</label>
+        <div className="field"><label htmlFor={`select-design-type-${i}`}>نوع التصميم</label><select id={`select-design-type-${i}`} className="select" value={it.designType} onChange={e => setItems(items.map((x, n) => {
+          if (n !== i) return x;
+          const designType = e.target.value as ItemDraft['designType'];
+          return designType ? { ...x, designType } : { ...x, designType, requiredCapabilityIds: [], files: [] };
+        }))} data-testid={`select-item-design-type-${i}`}><option value="">لا يتطلب تصميماً</option><option value="new_design">تصميم جديد</option><option value="modification">تعديل تصميم</option><option value="ready_to_print">جاهز للطباعة</option></select></div>
+        {it.designType && <div className="field"><label htmlFor={`select-item-capabilities-${i}`}>المهارات المطلوبة (اختياري)</label><select id={`select-item-capabilities-${i}`} multiple className="select capability-select" value={it.requiredCapabilityIds.map(String)} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, requiredCapabilityIds: Array.from(e.target.selectedOptions, option => Number(option.value)) } : x))} data-testid={`select-item-capabilities-${i}`}>{(capabilities.data || []).filter(capability => capability.isActive).map(capability => <option value={capability.id} key={capability.id}>{capability.name} · {capability.category === 'skill' ? 'مهارة' : 'تخصص'}</option>)}</select><small>يمكن اختيار أكثر من مهارة بالضغط المطوّل أو باستخدام Ctrl/⌘.</small></div>}
+        {it.designType && <>
+          <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor={`input-item-design-brief-${i}`}>ملخص التصميم والتعليمات</label><textarea id={`input-item-design-brief-${i}`} className="textarea" value={it.designBrief} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, designBrief: e.target.value } : x))} data-testid={`input-item-design-brief-${i}`} /></div>
+          <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor={`input-item-customer-requirements-${i}`}>متطلبات العميل</label><textarea id={`input-item-customer-requirements-${i}`} className="textarea" value={it.customerRequirements} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, customerRequirements: e.target.value } : x))} data-testid={`input-item-customer-requirements-${i}`} /></div>
+          <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor={`input-item-internal-notes-${i}`}>ملاحظات داخلية للتصميم</label><textarea id={`input-item-internal-notes-${i}`} className="textarea" value={it.designInternalNotes} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, designInternalNotes: e.target.value } : x))} data-testid={`input-item-internal-notes-${i}`} /></div>
+          <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor={`input-item-reference-files-${i}`}>مراجع هذا المنتج</label><input id={`input-item-reference-files-${i}`} type="file" multiple className="input" onChange={e => setItems(items.map((x, n) => n === i ? { ...x, files: Array.from(e.target.files || []) } : x))} data-testid={`input-item-reference-files-${i}`} /><small>تُربط الملفات بهذا المنتج بعد حفظ الطلب.</small>{it.files.length > 0 && <div className="item-file-list">{it.files.map((file, index) => <span key={`${file.name}-${index}`}>{file.name}</span>)}</div>}</div>
+        </>}
       </div></div>)}
       <div className="field"><label>ملاحظات عامة</label><textarea className="textarea" value={notes} onChange={e => setNotes(e.target.value)} /></div>
       <div className="field"><label>الملفات الأصلية</label><input type="file" multiple className="input" onChange={e => setFiles(Array.from(e.target.files || []))} data-testid="input-order-files" /><small style={{ color: '#718080' }}>تُرفع الملفات إلى التخزين الخاص ثم تُربط بالطلب بعد حفظه.</small></div>
@@ -348,7 +376,8 @@ function AttachmentLink({ attachment }: { attachment: { objectPath: string; file
   };
   return <button className="btn btn-outline" onClick={download} disabled={q.isLoading} data-testid={`button-file-${attachment.fileName}`}>{q.isLoading ? <LoaderCircle size={16} /> : <ArrowDownToLine size={16} />}{attachment.fileName}</button>;
 }
-function AttachmentUploader({ orderId, onUploaded }: { orderId: number; onUploaded: () => Promise<void> }) {
+function AttachmentUploader({ orderId, itemId, itemName, onUploaded }: { orderId: number; itemId?: number; itemName?: string; onUploaded: () => Promise<void> }) {
+  const attachmentKey = itemId ? `item-${itemId}` : `order-${orderId}`;
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState('');
   const requestUpload = useRequestUploadUrl();
@@ -363,10 +392,10 @@ function AttachmentUploader({ orderId, onUploaded }: { orderId: number; onUpload
         return;
       }
       const contentType = file.type || 'application/octet-stream';
-      const uploaded = await requestUpload.mutateAsync({ data: { orderId, name: file.name, size: file.size, contentType } });
+      const uploaded = await requestUpload.mutateAsync({ data: { orderId, ...(itemId ? { itemId } : {}), name: file.name, size: file.size, contentType } });
       const response = await fetch(uploaded.uploadURL, { method: 'PUT', headers: { 'Content-Type': contentType }, body: file });
       if (!response.ok) throw new Error('تعذّر رفع الملف إلى التخزين الخاص.');
-      await attach.mutateAsync({ orderId, data: { fileName: file.name, objectPath: uploaded.objectPath, contentType, fileSize: file.size } });
+      await attach.mutateAsync({ orderId, data: { fileName: file.name, objectPath: uploaded.objectPath, contentType, fileSize: file.size, ...(itemId ? { itemId } : {}) } });
       setFile(null);
       await onUploaded();
     } catch (err) {
@@ -375,10 +404,38 @@ function AttachmentUploader({ orderId, onUploaded }: { orderId: number; onUpload
   };
   const busy = requestUpload.isPending || attach.isPending;
   return <form onSubmit={save} style={{ marginTop: 16 }}>
-    <div className="field"><label htmlFor={`attachment-${orderId}`}>إضافة ملف أصلي</label><input id={`attachment-${orderId}`} type="file" className="input" onChange={e => setFile(e.target.files?.[0] || null)} data-testid={`input-attach-order-${orderId}`} /><small style={{ color: '#718080' }}>ملفات خاصة بهذا الطلب، بحد أقصى 25 ميغابايت للملف.</small></div>
-    {error && <p role="alert" style={{ color: '#a64434' }} data-testid={`error-attachment-${orderId}`}>{error}</p>}
-    <button className="btn btn-quiet" type="submit" disabled={!file || busy} data-testid={`button-attach-order-${orderId}`}>{busy ? <LoaderCircle size={17} className="animate-spin" /> : <Upload size={17} />}رفع الملف وإرفاقه</button>
+    <div className="field"><label htmlFor={`attachment-${attachmentKey}`}>{itemId ? `إضافة مرجع إلى ${itemName || 'هذا المنتج'}` : 'إضافة ملف أصلي'}</label><input id={`attachment-${attachmentKey}`} type="file" className="input" onChange={e => setFile(e.target.files?.[0] || null)} data-testid={`input-attach-${attachmentKey}`} /><small style={{ color: '#718080' }}>ملف خاص بهذا {itemId ? 'المنتج' : 'الطلب'}، بحد أقصى 25 ميغابايت.</small></div>
+    {error && <p role="alert" style={{ color: '#a64434' }} data-testid={`error-attachment-${attachmentKey}`}>{error}</p>}
+    <button className="btn btn-quiet" type="submit" disabled={!file || busy} data-testid={`button-attach-${attachmentKey}`}>{busy ? <LoaderCircle size={17} className="animate-spin" /> : <Upload size={17} />}رفع الملف وإرفاقه</button>
   </form>;
+}
+function DesignerRecommendations({ itemId, onChoose }: { itemId: number; onChoose: (userId: string) => void }) {
+  const recommendations = useGetDesignerRecommendations(itemId, { query: { enabled: true, queryKey: getGetDesignerRecommendationsQueryKey(itemId) } });
+  if (recommendations.isLoading) return <div className="recommendation-note">جارٍ تحميل اقتراحات الإسناد...</div>;
+  if (recommendations.isError) return <div className="recommendation-note" role="status">تعذّر تحميل الاقتراحات. ما زال الاختيار اليدوي متاحاً.</div>;
+  const data = recommendations.data;
+  return <div className="recommendation-box" data-testid={`designer-recommendations-${itemId}`}>
+    <strong>اقتراحات اختيارية، وليست تعييناً تلقائياً</strong>
+    {data?.strategyNote && <p>{data.strategyNote}</p>}
+    <p className="recommendation-caveat">مستوى العبء ومؤشراته إرشادية وليست قياساً موثوقاً للسعة. بيانات التوقف وملاحظات العملاء غير متاحة هنا، ومطابقة سياق المنتج تقدير تقريبي وليست دليلاً على خبرة سابقة.</p>
+    {!data?.recommendations.length ? <small>لا توجد اقتراحات حالياً؛ يمكنك الاختيار من قائمة المصممين المؤهلين للفرع.</small> : data.recommendations.slice(0, 3).map(({ designer, workload, matchedCapabilities, productContextMatch, reasons }) => {
+      const name = [designer.firstName, designer.lastName].filter(Boolean).join(' ') || designer.email;
+      return <div className="recommendation-card" key={designer.id}>
+        <div className="inline" style={{ justifyContent: 'space-between' }}><strong>{name}</strong><span className="badge">{workload.level === 'low' ? 'عبء منخفض' : workload.level === 'moderate' ? 'عبء متوسط' : 'عبء مرتفع'}</span></div>
+        <div className="recommendation-profile">
+          {designer.departments.length > 0 && <span>الأقسام: {designer.departments.map(value => value.name).join('، ')}</span>}
+          {designer.skills.length > 0 && <span>المهارات: {designer.skills.map(value => value.name).join('، ')}</span>}
+          {designer.specializations.length > 0 && <span>التخصصات: {designer.specializations.map(value => value.name).join('، ')}</span>}
+          {matchedCapabilities.length > 0 && <span>متطلبات مطابقة: {matchedCapabilities.map(value => value.name).join('، ')}</span>}
+          <span>المهام النشطة {workload.activeTaskCount} · عاجلة {workload.urgentTaskCount} · متأخرة {workload.overdueTaskCount} · قريبة الاستحقاق {workload.dueSoonTaskCount}</span>
+          <span>نقاط أولوية المهام {workload.priorityPoints} (مؤشر نسبي)</span>
+          <span>{productContextMatch ? 'مطابقة سياق المنتج مرجّحة' : 'لا توجد مطابقة واضحة لسياق المنتج'}</span>
+        </div>
+        {reasons.length > 0 && <small>{reasons.join(' · ')}</small>}
+        <button type="button" className="btn btn-quiet" onClick={() => onChoose(designer.id)} data-testid={`button-select-recommendation-${itemId}-${designer.id}`}>اختيار للمراجعة اليدوية</button>
+      </div>;
+    })}
+  </div>;
 }
 function OrderDetail() {
   const { orderId = '' } = useParams<{ orderId: string }>();
@@ -403,6 +460,7 @@ function OrderDetail() {
   const [assignmentSuccess, setAssignmentSuccess] = useState<number | null>(null);
   const [assignmentDrafts, setAssignmentDrafts] = useState<Record<number, string>>({});
   const [assignmentErrors, setAssignmentErrors] = useState<Record<number, string>>({});
+  const [assignmentMeta, setAssignmentMeta] = useState<Record<number, { priority: string; dueDate: string; notes: string; reason: string }>>({});
   const [assignmentSavingId, setAssignmentSavingId] = useState<number | null>(null);
   const assignmentSavingRef = useRef<number | null>(null);
   const [responsibleUserDraft, setResponsibleUserDraft] = useState<string | undefined>(undefined);
@@ -443,14 +501,20 @@ function OrderDetail() {
       setError(errText(err));
     }
   };
-  const updateDesignerAssignment = async (itemId: number, designerUserId: string) => {
+  const updateDesignerAssignment = async (itemId: number, designerUserId: string, meta: { priority: string; dueDate: string; notes: string; reason: string }) => {
     if (assignmentSavingRef.current !== null) return;
+    const existing = o.items.find(item => item.id === itemId);
+    const isReassignment = !!existing?.designerUserId && existing.designerUserId !== (designerUserId || null);
+    if (isReassignment && !meta.reason.trim()) {
+      setAssignmentErrors(current => ({ ...current, [itemId]: 'اكتب سبب إعادة الإسناد قبل التأكيد.' }));
+      return;
+    }
     assignmentSavingRef.current = itemId;
     setAssignmentSavingId(itemId);
     setAssignmentSuccess(null);
     setAssignmentErrors(current => ({ ...current, [itemId]: '' }));
     try {
-      const saved = await updateItem.mutateAsync({ itemId, data: { designerUserId: designerUserId || null } });
+      const saved = await updateItem.mutateAsync({ itemId, data: { designerUserId: designerUserId || null, assignmentPriority: meta.priority as never, assignmentDueDate: meta.dueDate || null, assignmentNotes: meta.notes || null, ...(isReassignment ? { reassignmentReason: meta.reason.trim() } : {}) } });
       qc.setQueryData<typeof q.data>(getGetOrderQueryKey(id), current => current
         ? { ...current, items: current.items.map(item => item.id === itemId ? saved : item) }
         : current);
@@ -459,9 +523,14 @@ function OrderDetail() {
         delete next[itemId];
         return next;
       });
+      setAssignmentMeta(current => { const next = { ...current }; delete next[itemId]; return next; });
       setAssignmentSuccess(itemId);
       try {
-        await invalidate();
+        await Promise.all([
+          invalidate(),
+          qc.invalidateQueries({ queryKey: getListDesignerTasksQueryKey() }),
+          qc.invalidateQueries({ queryKey: getGetDesignerRecommendationsQueryKey(itemId) }),
+        ]);
       } catch {
         setAssignmentErrors(current => ({ ...current, [itemId]: 'تم حفظ الإسناد، لكن تعذّر تحديث سجل النشاط. أعد تحميل الصفحة.' }));
       }
@@ -583,6 +652,9 @@ function OrderDetail() {
             const currentDesignerIsSelectable = branchDesigners.some(user => user.id === item.designerUserId);
             const selectedDesignerUserId = assignmentDrafts[item.id] ?? (item.designerUserId || '');
             const hasDesignerDraft = selectedDesignerUserId !== (item.designerUserId || '');
+            const meta = assignmentMeta[item.id] || { priority: item.assignmentPriority || 'normal', dueDate: item.assignmentDueDate?.slice(0, 10) || '', notes: item.assignmentNotes || '', reason: '' };
+            const hasMetadataDraft = meta.priority !== item.assignmentPriority || meta.dueDate !== (item.assignmentDueDate?.slice(0, 10) || '') || meta.notes !== (item.assignmentNotes || '');
+            const itemAttachments = o.attachments.filter(attachment => attachment.itemId === item.id);
             return <div className="item-form" key={item.id}>
               <div className="inline" style={{ justifyContent: 'space-between' }}>
                 <strong>{item.productName}</strong><span className={statusClass(item.status)}>{displayStageStatus(productStatusLabels, item.status)}</span>
@@ -591,6 +663,21 @@ function OrderDetail() {
               {item.dimensions && <div className="meta-row"><span>المقاس</span><strong>{item.dimensions}</strong></div>}
               {item.material && <div className="meta-row"><span>الخامة</span><strong>{item.material}</strong></div>}
               {item.specifications && <p>{item.specifications}</p>}
+              <div className="design-intake-display">
+                <div className="meta-row"><span>نوع التصميم</span><strong>{item.designType === 'new_design' ? 'تصميم جديد' : item.designType === 'modification' ? 'تعديل تصميم' : item.designType === 'ready_to_print' ? 'جاهز للطباعة' : item.designRequired ? 'تصميم مطلوب · النوع غير محدد' : 'لا يتطلب تصميماً'}</strong></div>
+                {item.designType && <>
+                {item.designBrief && <div className="design-copy"><span>ملخص التصميم والتعليمات</span><p>{item.designBrief}</p></div>}
+                {item.customerRequirements && <div className="design-copy"><span>متطلبات العميل</span><p>{item.customerRequirements}</p></div>}
+                {item.designInternalNotes && (canEditOrder || role === 'designer') && <div className="design-copy"><span>ملاحظات داخلية للتصميم</span><p>{item.designInternalNotes}</p></div>}
+                {!!item.requiredCapabilities?.length && <div className="design-copy"><span>المهارات المطلوبة</span><div className="inline">{item.requiredCapabilities.map(capability => <span className="badge" key={capability.id}>{capability.name}</span>)}</div></div>}
+                <div className="design-copy"><span>مراجع مرتبطة بهذا المنتج</span>{itemAttachments.length ? <div className="inline">{itemAttachments.map(attachment => <AttachmentLink key={attachment.id} attachment={attachment} />)}</div> : <small>لا توجد مراجع خاصة بهذا المنتج.</small>}</div>
+                <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} onUploaded={invalidate} />
+                </>}
+                {!item.designType && itemAttachments.length > 0 && <div className="design-copy"><span>ملفات مرتبطة بهذا المنتج</span><div className="inline">{itemAttachments.map(attachment => <AttachmentLink key={attachment.id} attachment={attachment} />)}</div></div>}
+              </div>
+              <div className="meta-row"><span>أولوية الإسناد</span><strong>{({ low: 'منخفضة', normal: 'عادية', high: 'عالية', urgent: 'عاجلة' } as Record<string, string>)[item.assignmentPriority] || item.assignmentPriority}</strong></div>
+              <div className="meta-row"><span>موعد إنجاز التصميم</span><strong>{niceDate(item.assignmentDueDate)}</strong></div>
+              {item.assignmentNotes && <div className="design-copy"><span>ملاحظات الإسناد</span><p>{item.assignmentNotes}</p></div>}
               <div className="designer-assignment-row">
                 <div className="designer-assignment-current">
                   <span>مصمم المنتج</span>
@@ -617,8 +704,8 @@ function OrderDetail() {
                     {item.designerUserId && !currentDesignerIsSelectable && <option value={item.designerUserId} disabled>{currentDesigner} · غير متاح</option>}
                     {branchDesigners.map(user => <option value={user.id} key={user.id}>{[user.firstName, user.lastName].filter(Boolean).join(' ') || user.email}</option>)}
                   </select>
-                  {hasDesignerDraft && <div className="inline">
-                    <button type="button" className="btn btn-primary" disabled={assignmentSavingId !== null} onClick={() => void updateDesignerAssignment(item.id, selectedDesignerUserId)} data-testid={`button-confirm-item-designer-${item.id}`}>
+                  {(hasDesignerDraft || hasMetadataDraft) && <div className="inline">
+                    <button type="button" className="btn btn-primary" disabled={assignmentSavingId !== null} onClick={() => void updateDesignerAssignment(item.id, selectedDesignerUserId, meta)} data-testid={`button-confirm-item-designer-${item.id}`}>
                       {assignmentSavingId === item.id && <LoaderCircle size={16} className="animate-spin" />}{assignmentSavingId === item.id ? 'جارٍ الحفظ...' : 'تأكيد الإسناد'}
                     </button>
                     <button type="button" className="btn btn-outline" disabled={assignmentSavingId !== null} onClick={() => {
@@ -628,12 +715,23 @@ function OrderDetail() {
                         return next;
                       });
                       setAssignmentErrors(current => ({ ...current, [item.id]: '' }));
+                      setAssignmentMeta(current => { const next = { ...current }; delete next[item.id]; return next; });
                     }} data-testid={`button-cancel-item-designer-${item.id}`}>إلغاء</button>
                   </div>}
                   {team.isLoading && <small role="status" data-testid={`text-item-designers-loading-${item.id}`}>جارٍ تحميل المصممين...</small>}
                   {assignmentSavingId === item.id && <small role="status" data-testid={`text-item-assignment-loading-${item.id}`}>جارٍ حفظ الإسناد...</small>}
                   {team.isError && <small role="alert" style={{ color: '#a64434' }}>تعذّر تحميل قائمة المصممين.</small>}
                   {!team.isLoading && !team.isError && branchDesigners.length === 0 && <small>لا يوجد مصممون نشطون في هذا الفرع.</small>}
+                  <div className="assignment-fields">
+                    <div className="field"><label htmlFor={`select-assignment-priority-${item.id}`}>الأولوية</label><select id={`select-assignment-priority-${item.id}`} className="select" value={meta.priority} onChange={event => setAssignmentMeta(current => ({ ...current, [item.id]: { ...meta, priority: event.target.value } }))} data-testid={`select-assignment-priority-${item.id}`}><option value="low">منخفضة</option><option value="normal">عادية</option><option value="high">عالية</option><option value="urgent">عاجلة</option></select></div>
+                    <div className="field"><label htmlFor={`input-assignment-due-${item.id}`}>موعد الإنجاز المتوقع</label><input id={`input-assignment-due-${item.id}`} type="date" className="input" value={meta.dueDate} onChange={event => setAssignmentMeta(current => ({ ...current, [item.id]: { ...meta, dueDate: event.target.value } }))} data-testid={`input-assignment-due-${item.id}`} /></div>
+                    <div className="field assignment-field-wide"><label htmlFor={`input-assignment-notes-${item.id}`}>ملاحظات الإسناد</label><textarea id={`input-assignment-notes-${item.id}`} className="textarea" value={meta.notes} onChange={event => setAssignmentMeta(current => ({ ...current, [item.id]: { ...meta, notes: event.target.value } }))} data-testid={`input-assignment-notes-${item.id}`} /></div>
+                    {item.designerUserId && hasDesignerDraft && <div className="field assignment-field-wide"><label htmlFor={`input-reassignment-reason-${item.id}`}>سبب إعادة الإسناد <span>مطلوب</span></label><textarea id={`input-reassignment-reason-${item.id}`} className="textarea" value={meta.reason} onChange={event => setAssignmentMeta(current => ({ ...current, [item.id]: { ...meta, reason: event.target.value } }))} data-testid={`input-reassignment-reason-${item.id}`} /></div>}
+                  </div>
+                  {item.designRequired && <DesignerRecommendations itemId={item.id} onChoose={userId => {
+                    setAssignmentDrafts(current => ({ ...current, [item.id]: userId }));
+                    setAssignmentErrors(current => ({ ...current, [item.id]: '' }));
+                  }} />}
                   {assignmentSuccess === item.id && <small role="status" style={{ color: '#286d64' }} data-testid={`text-item-assignment-success-${item.id}`}>تم تحديث الإسناد.</small>}
                   {assignmentErrors[item.id] && <small role="alert" style={{ color: '#a64434' }} data-testid={`error-item-assignment-${item.id}`}>{assignmentErrors[item.id]}</small>}
                 </div>}
@@ -663,7 +761,8 @@ function OrderDetail() {
         </section>
         <section className="panel">
           <h2 style={{ fontSize: 20, marginTop: 0 }}>الملفات المرفقة</h2>
-          {o.attachments.length ? <div className="inline">{o.attachments.map(a => <AttachmentLink key={a.id} attachment={a} />)}</div> : <p style={{ color: '#718080' }}>لا توجد ملفات مرفقة بهذا الطلب.</p>}
+          {o.attachments.some(attachment => !attachment.itemId) ? <><h3 className="attachment-subtitle">ملفات الطلب</h3><div className="inline">{o.attachments.filter(attachment => !attachment.itemId).map(a => <AttachmentLink key={a.id} attachment={a} />)}</div></> : <p style={{ color: '#718080' }}>لا توجد ملفات عامة للطلب.</p>}
+          {o.attachments.some(attachment => attachment.itemId) && <div className="attachment-item-index"><h3 className="attachment-subtitle">ملفات المنتجات</h3>{o.items.filter(item => o.attachments.some(attachment => attachment.itemId === item.id)).map(item => <div className="attachment-item-row" key={item.id}><strong>{item.productName}</strong><div className="inline">{o.attachments.filter(attachment => attachment.itemId === item.id).map(a => <AttachmentLink key={a.id} attachment={a} />)}</div></div>)}</div>}
           <AttachmentUploader orderId={id} onUploaded={invalidate} />
         </section>
         <section className="panel">

@@ -7,6 +7,7 @@ import {
   incomingReferences,
   orderActivity,
   orderAttachments,
+  orderItemRequiredCapabilities,
   orderItems,
   orders,
   designerCapabilities,
@@ -181,10 +182,14 @@ export function derivedOrderStatus(
   return "new";
 }
 
-export function serializeOrderItem(item: typeof orderItems.$inferSelect) {
+export function serializeOrderItem(
+  item: typeof orderItems.$inferSelect,
+  requiredCapabilities: Array<{ id: number; name: string; category: string }> = [],
+) {
   return {
     ...item,
     quantity: Number(item.quantity),
+    requiredCapabilities,
     createdAt: toIso(item.createdAt),
     updatedAt: toIso(item.updatedAt),
   };
@@ -200,11 +205,25 @@ export async function fetchOrderDetail(orderId: number) {
     .limit(1);
   if (!record) return null;
 
-  const [items, attachments, references, activity] = await Promise.all([
+  const [items, attachments, references, activity, itemCapabilities] = await Promise.all([
     db.select().from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(orderItems.id),
     db.select().from(orderAttachments).where(eq(orderAttachments.orderId, orderId)).orderBy(orderAttachments.createdAt),
     db.select().from(incomingReferences).where(eq(incomingReferences.orderId, orderId)).orderBy(incomingReferences.receivedAt),
     db.select().from(orderActivity).where(eq(orderActivity.orderId, orderId)).orderBy(orderActivity.occurredAt),
+    db
+      .select({
+        itemId: orderItemRequiredCapabilities.itemId,
+        id: designerCapabilities.id,
+        name: designerCapabilities.name,
+        category: designerCapabilities.category,
+      })
+      .from(orderItemRequiredCapabilities)
+      .innerJoin(
+        designerCapabilities,
+        eq(orderItemRequiredCapabilities.capabilityId, designerCapabilities.id),
+      )
+      .innerJoin(orderItems, eq(orderItemRequiredCapabilities.itemId, orderItems.id))
+      .where(eq(orderItems.orderId, orderId)),
   ]);
   const users = await getAppUsersByIds([
     record.order.responsibleUserId,
@@ -218,6 +237,9 @@ export async function fetchOrderDetail(orderId: number) {
       : undefined;
     return {
       ...serializeOrderItem(item),
+      requiredCapabilities: itemCapabilities
+        .filter((capability) => capability.itemId === item.id)
+        .map(({ id, name, category }) => ({ id, name, category })),
       designer: designer
         ? {
             id: designer.id,

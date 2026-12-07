@@ -40,6 +40,7 @@ import type {
   DesignerCapability,
   DesignerCapabilityInput,
   DesignerCapabilityUpdate,
+  DesignerRecommendations,
   DesignerTask,
   ErrorEnvelope,
   FindPossibleDuplicateOrdersParams,
@@ -3160,6 +3161,107 @@ export const useUpdateOrderItem = <TError = ErrorType<ErrorEnvelope>,
       > => {
       return useMutation(getUpdateOrderItemMutationOptions(options), queryClient);
     }
+
+export const getGetDesignerRecommendationsUrl = (itemId: number,) => {
+
+
+
+
+  return `/api/order-items/${itemId}/designer-recommendations`
+}
+
+/**
+ * @summary Recommend eligible designers for one item without assigning it
+ */
+export const getDesignerRecommendations = async (itemId: number, options?: Parameters<typeof customFetch>[1]): Promise<DesignerRecommendations> => {
+
+  return customFetch<DesignerRecommendations>(getGetDesignerRecommendationsUrl(itemId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDesignerRecommendationsQueryKey = (itemId: number,) => {
+    return [
+    `/api/order-items/${itemId}/designer-recommendations`
+    ] as const;
+    }
+
+
+export const getGetDesignerRecommendationsQueryOptions = <TData = Awaited<ReturnType<typeof getDesignerRecommendations>>, TError = ErrorType<ErrorEnvelope>>(itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDesignerRecommendations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDesignerRecommendationsQueryKey(itemId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDesignerRecommendations>>> = ({ signal }) => getDesignerRecommendations(itemId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: itemId !== null && itemId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDesignerRecommendations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetDesignerRecommendationsQueryResult = NonNullable<Awaited<ReturnType<typeof getDesignerRecommendations>>>
+export type GetDesignerRecommendationsQueryError = ErrorType<ErrorEnvelope>
+
+
+export function useGetDesignerRecommendations<TData = Awaited<ReturnType<typeof getDesignerRecommendations>>, TError = ErrorType<ErrorEnvelope>>(
+ itemId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDesignerRecommendations>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDesignerRecommendations>>,
+          TError,
+          Awaited<ReturnType<typeof getDesignerRecommendations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetDesignerRecommendations<TData = Awaited<ReturnType<typeof getDesignerRecommendations>>, TError = ErrorType<ErrorEnvelope>>(
+ itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDesignerRecommendations>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDesignerRecommendations>>,
+          TError,
+          Awaited<ReturnType<typeof getDesignerRecommendations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetDesignerRecommendations<TData = Awaited<ReturnType<typeof getDesignerRecommendations>>, TError = ErrorType<ErrorEnvelope>>(
+ itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDesignerRecommendations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Recommend eligible designers for one item without assigning it
+ */
+
+export function useGetDesignerRecommendations<TData = Awaited<ReturnType<typeof getDesignerRecommendations>>, TError = ErrorType<ErrorEnvelope>>(
+ itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDesignerRecommendations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetDesignerRecommendationsQueryOptions(itemId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getRequestUploadUrlUrl = () => {
 

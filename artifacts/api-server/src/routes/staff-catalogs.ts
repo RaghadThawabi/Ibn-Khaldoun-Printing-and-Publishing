@@ -135,7 +135,7 @@ router.patch(
 router.get(
   "/designer-capabilities",
   requireAppUser,
-  requireRoles(...catalogReaders),
+  requireRoles("admin", "manager", "order_reception"),
   async (_req, res): Promise<void> => {
     const records = await db
       .select()

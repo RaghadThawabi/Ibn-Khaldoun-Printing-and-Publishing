@@ -211,10 +211,17 @@ export const orderItems = pgTable(
     dimensions: varchar("dimensions", { length: 300 }),
     material: varchar("material", { length: 300 }),
     designRequired: boolean("design_required").notNull().default(false),
+    designType: varchar("design_type", { length: 40 }),
+    designBrief: varchar("design_brief", { length: 4000 }),
+    customerRequirements: varchar("customer_requirements", { length: 4000 }),
+    designInternalNotes: varchar("design_internal_notes", { length: 2000 }),
     designStatus: varchar("design_status", { length: 40 }).notNull().default("not_required"),
     designerUserId: text("designer_user_id").references(() => appUsers.id, {
       onDelete: "set null",
     }),
+    assignmentPriority: varchar("assignment_priority", { length: 20 }).notNull().default("normal"),
+    assignmentDueDate: date("assignment_due_date", { mode: "string" }),
+    assignmentNotes: varchar("assignment_notes", { length: 2000 }),
     productionStatus: varchar("production_status", { length: 40 }).notNull().default("not_started"),
     status: varchar("status", { length: 40 }).notNull().default("new"),
     notes: varchar("notes", { length: 2000 }),
@@ -222,6 +229,24 @@ export const orderItems = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => [index("order_items_order_id_idx").on(table.orderId)],
+);
+
+// Profile capability membership is designer-to-capability only; this narrow join is required
+// to express item requirements against the same catalog without creating a duplicate skill list.
+export const orderItemRequiredCapabilities = pgTable(
+  "order_item_required_capabilities",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => orderItems.id, { onDelete: "cascade" }),
+    capabilityId: integer("capability_id")
+      .notNull()
+      .references(() => designerCapabilities.id, { onDelete: "restrict" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.itemId, table.capabilityId] }),
+    index("order_item_required_capabilities_capability_idx").on(table.capabilityId),
+  ],
 );
 
 export const incomingReferences = pgTable(

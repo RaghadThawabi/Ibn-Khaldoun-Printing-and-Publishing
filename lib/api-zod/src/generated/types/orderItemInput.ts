@@ -5,6 +5,7 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
+import type { DesignType } from './designType';
 
 export interface OrderItemInput {
   /**
@@ -34,5 +35,23 @@ export interface OrderItemInput {
      * @nullable
      */
   material?: string | null;
+  designType?: DesignType | null;
+  /**
+     * @maxLength 4000
+     * @nullable
+     */
+  designBrief?: string | null;
+  /**
+     * @maxLength 4000
+     * @nullable
+     */
+  customerRequirements?: string | null;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  designInternalNotes?: string | null;
+  /** @items.minimum 1 */
+  requiredCapabilityIds?: number[];
   designRequired?: boolean;
 }

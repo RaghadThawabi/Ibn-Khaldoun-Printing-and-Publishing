@@ -151,6 +151,54 @@ export interface DesignerSummary {
   lastName: string | null;
 }
 
+export interface DesignerRequirementSummary {
+  id: number;
+  name: string;
+  category: DesignerCapabilityCategory;
+}
+
+export type DesignerWorkloadLevel = typeof DesignerWorkloadLevel[keyof typeof DesignerWorkloadLevel];
+
+
+export const DesignerWorkloadLevel = {
+  low: 'low',
+  moderate: 'moderate',
+  high: 'high',
+} as const;
+
+export interface DesignerWorkload {
+  level: DesignerWorkloadLevel;
+  /** @minimum 0 */
+  activeTaskCount: number;
+  /** @minimum 0 */
+  urgentTaskCount: number;
+  /** @minimum 0 */
+  overdueTaskCount: number;
+  /** @minimum 0 */
+  dueSoonTaskCount: number;
+  /** @minimum 0 */
+  priorityPoints: number;
+  capacityKnown: false;
+  /** @nullable */
+  pausedTaskCount: number | null;
+  explanation: string;
+}
+
+export interface DesignerRecommendation {
+  designer: AppUser;
+  workload: DesignerWorkload;
+  matchedCapabilities: DesignerRequirementSummary[];
+  productContextMatch: boolean;
+  reasons: string[];
+}
+
+export interface DesignerRecommendations {
+  itemId: number;
+  strategyNote: string;
+  /** @maxItems 3 */
+  recommendations: DesignerRecommendation[];
+}
+
 export type MyProfileResponseState = typeof MyProfileResponseState[keyof typeof MyProfileResponseState];
 
 
@@ -274,6 +322,25 @@ export const DesignStatus = {
   approved: 'approved',
 } as const;
 
+export type DesignType = typeof DesignType[keyof typeof DesignType];
+
+
+export const DesignType = {
+  new_design: 'new_design',
+  modification: 'modification',
+  ready_to_print: 'ready_to_print',
+} as const;
+
+export type AssignmentPriority = typeof AssignmentPriority[keyof typeof AssignmentPriority];
+
+
+export const AssignmentPriority = {
+  low: 'low',
+  normal: 'normal',
+  high: 'high',
+  urgent: 'urgent',
+} as const;
+
 export type ProductionStatus = typeof ProductionStatus[keyof typeof ProductionStatus];
 
 
@@ -326,6 +393,24 @@ export interface OrderItemInput {
      * @nullable
      */
   material?: string | null;
+  designType?: DesignType | null;
+  /**
+     * @maxLength 4000
+     * @nullable
+     */
+  designBrief?: string | null;
+  /**
+     * @maxLength 4000
+     * @nullable
+     */
+  customerRequirements?: string | null;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  designInternalNotes?: string | null;
+  /** @items.minimum 1 */
+  requiredCapabilityIds?: number[];
   designRequired?: boolean;
 }
 
@@ -336,6 +421,19 @@ export type OrderItem = OrderItemInput & ({
   /** @nullable */
   designerUserId?: string | null;
   designer?: DesignerSummary | null;
+  designType: DesignType | null;
+  /** @nullable */
+  designBrief: string | null;
+  /** @nullable */
+  customerRequirements: string | null;
+  /** @nullable */
+  designInternalNotes: string | null;
+  requiredCapabilities: DesignerRequirementSummary[];
+  assignmentPriority: AssignmentPriority;
+  /** @nullable */
+  assignmentDueDate: string | null;
+  /** @nullable */
+  assignmentNotes: string | null;
   productionStatus: ProductionStatus;
   /** @nullable */
   notes?: string | null;
@@ -355,6 +453,19 @@ export interface DesignerTask {
   /** @nullable */
   unit?: string | null;
   designStatus: DesignStatus;
+  designRequired: boolean;
+  designType: DesignType | null;
+  /** @nullable */
+  designBrief: string | null;
+  /** @nullable */
+  customerRequirements: string | null;
+  /** @nullable */
+  designInternalNotes: string | null;
+  assignmentPriority: AssignmentPriority;
+  /** @nullable */
+  assignmentDueDate: string | null;
+  /** @nullable */
+  assignmentNotes: string | null;
 }
 
 export interface OrderItemUpdate {
@@ -385,10 +496,41 @@ export interface OrderItemUpdate {
      * @nullable
      */
   material?: string | null;
+  designType?: DesignType | null;
+  /**
+     * @maxLength 4000
+     * @nullable
+     */
+  designBrief?: string | null;
+  /**
+     * @maxLength 4000
+     * @nullable
+     */
+  customerRequirements?: string | null;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  designInternalNotes?: string | null;
+  /** @items.minimum 1 */
+  requiredCapabilityIds?: number[];
   designRequired?: boolean;
   designStatus?: DesignStatus;
   /** @nullable */
   designerUserId?: string | null;
+  assignmentPriority?: AssignmentPriority;
+  /** @nullable */
+  assignmentDueDate?: string | null;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  assignmentNotes?: string | null;
+  /**
+     * @minLength 1
+     * @maxLength 1000
+     */
+  reassignmentReason?: string;
   productionStatus?: ProductionStatus;
   status?: OrderItemStatus;
   /**

@@ -1,15 +1,55 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
+  GetDesignerRecommendationsResponse,
   UpdateOrderItemBody,
   UpdateOrderItemParams,
   UpdateOrderItemResponse,
 } from "@workspace/api-zod";
-import { appUsers, db, orderActivity, orderItems, orders, userBranches } from "@workspace/db";
-import { requireAppUser } from "../lib/auth";
-import { orderForUser, serializeOrderItem } from "../lib/orderData";
+import {
+  appUsers,
+  db,
+  designerCapabilities,
+  orderActivity,
+  orderItems,
+  orderItemRequiredCapabilities,
+  orders,
+  userBranches,
+} from "@workspace/db";
+import { requireAppUser, requireRoles } from "../lib/auth";
+import { getAppUsersByIds, orderForUser, serializeOrderItem } from "../lib/orderData";
+import { recommendDesignersForItem } from "../lib/designerRecommendations";
 
 const router: IRouter = Router();
+const dateOnly = (value: Date | null | undefined): string | null | undefined =>
+  value == null ? value : value.toISOString().slice(0, 10);
+
+router.get(
+  "/order-items/:itemId/designer-recommendations",
+  requireAppUser,
+  requireRoles("admin", "manager"),
+  async (req, res): Promise<void> => {
+    const params = UpdateOrderItemParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const result = await recommendDesignersForItem(params.data.itemId);
+    if (!result || !(await orderForUser(result.order.id, req.appUser!))) {
+      res.status(404).json({ error: "Order item not found." });
+      return;
+    }
+    const strategyNote =
+      "التوصيات اختيارية ولا تسند المهمة تلقائياً. الترتيب يكافئ تغطية المتطلبات المهارية، ثم تشابه سياق المنتج، ويخفض الترتيب مع المهام النشطة والعاجلة والمتأخرة والقريبة من موعدها؛ ويزيد أثر العبء إذا كان المنتج عاجلاً أو موعده قريباً، مع كسر التعادل بالاسم. مستويات العبء تقريبية: منخفض حتى مهمتين، متوسط من 3 إلى 5، مرتفع من 6 فأكثر. لا تتوفر بيانات موثوقة عن السعة أو التوقفات أو انتظار العميل. تشابه كلمات المنتج مع مهام سابقة مجرد استدلال نصي وليس دليلاً على الخبرة.";
+    res.json(
+      GetDesignerRecommendationsResponse.parse({
+        itemId: result.item.id,
+        strategyNote,
+        recommendations: result.recommendations,
+      }),
+    );
+  },
+);
 
 router.patch(
   "/order-items/:itemId",
@@ -39,8 +79,33 @@ router.patch(
 
     const updates = parsed.data;
     const canManageDesignerAssignment = ["admin", "manager"].includes(actor.role);
-    if (updates.designerUserId !== undefined && !canManageDesignerAssignment) {
+    const assignmentKeys = [
+      "designerUserId",
+      "assignmentPriority",
+      "assignmentDueDate",
+      "assignmentNotes",
+      "reassignmentReason",
+    ];
+    if (
+      Object.keys(updates).some((key) => assignmentKeys.includes(key)) &&
+      !canManageDesignerAssignment
+    ) {
       res.status(403).json({ error: "Only administrators and managers can assign designers." });
+      return;
+    }
+    if (updates.reassignmentReason !== undefined && updates.designerUserId === undefined) {
+      res.status(400).json({ error: "A reassignment reason can only accompany a designer change." });
+      return;
+    }
+    if (
+      actor.role !== "admin" &&
+      actor.role !== "manager" &&
+      actor.role !== "order_reception" &&
+      Object.keys(updates).some((key) =>
+        ["designType", "designBrief", "customerRequirements", "designInternalNotes", "requiredCapabilityIds"].includes(key),
+      )
+    ) {
+      res.status(403).json({ error: "Only order managers and reception staff can update design requirements." });
       return;
     }
 
@@ -74,14 +139,8 @@ router.patch(
     }
 
     let assignedDesigner:
-      | { firstName: string | null; lastName: string | null; email: string }
+      | { id: string; firstName: string | null; lastName: string | null; email: string }
       | null = null;
-    let previousDesigner:
-      | { firstName: string | null; lastName: string | null; email: string }
-      | null = null;
-    const designerAssignmentChanged =
-      updates.designerUserId !== undefined &&
-      updates.designerUserId !== item.designerUserId;
     if (updates.designerUserId !== undefined && updates.designerUserId !== null) {
       const [designer] = await db
         .select({
@@ -110,55 +169,141 @@ router.patch(
       }
       assignedDesigner = designer;
     }
-    if (designerAssignmentChanged && item.designerUserId) {
-      const [profile] = await db
-        .select({
-          firstName: appUsers.firstName,
-          lastName: appUsers.lastName,
-          email: appUsers.email,
-        })
-        .from(appUsers)
-        .where(eq(appUsers.id, item.designerUserId))
-        .limit(1);
-      previousDesigner = profile ?? null;
+    const requestedCapabilityIds = updates.requiredCapabilityIds;
+    if (requestedCapabilityIds !== undefined) {
+      const ids = [...new Set(requestedCapabilityIds)];
+      const requestedDesignRequired =
+        updates.designType === undefined
+          ? updates.designRequired ?? item.designRequired
+          : updates.designType !== null;
+      if (ids.length && !requestedDesignRequired) {
+        res.status(400).json({ error: "Designer skills can only be required for a design item." });
+        return;
+      }
+      const capabilities = ids.length
+        ? await db
+            .select({ id: designerCapabilities.id, isActive: designerCapabilities.isActive })
+            .from(designerCapabilities)
+            .where(inArray(designerCapabilities.id, ids))
+        : [];
+      if (
+        capabilities.length !== ids.length ||
+        capabilities.some((capability) => !capability.isActive)
+      ) {
+        res.status(400).json({ error: "Choose active designer skills or specializations." });
+        return;
+      }
     }
     const displayDesigner = (
-      profile: typeof assignedDesigner,
+      profile: { id?: string; firstName: string | null; lastName: string | null; email: string } | null,
     ): string =>
       profile
         ? [profile.firstName, profile.lastName].filter(Boolean).join(" ") ||
           profile.email
         : "مصمم غير معروف";
 
+    const {
+      requiredCapabilityIds: _requiredCapabilityIds,
+      reassignmentReason: _reassignmentReason,
+      ...itemUpdates
+    } = updates;
     const update: Partial<typeof orderItems.$inferInsert> = {
-      ...updates,
+      ...itemUpdates,
       quantity:
         updates.quantity === undefined ? undefined : String(updates.quantity),
+      assignmentDueDate:
+        updates.assignmentDueDate === undefined
+          ? undefined
+          : dateOnly(updates.assignmentDueDate) ?? null,
       updatedAt: new Date(),
     };
-    if (updates.designRequired === false && updates.designStatus === undefined) {
+    if (updates.designType !== undefined) {
+      update.designRequired = updates.designType !== null;
+    }
+    if (updates.designRequired === false) {
+      update.designType = null;
+    }
+    if (
+      (updates.designRequired === false || updates.designType === null) &&
+      updates.designStatus === undefined
+    ) {
       update.designStatus = "not_required";
     } else if (
-      updates.designRequired === true &&
+      (updates.designRequired === true || updates.designType !== null) &&
       updates.designStatus === undefined &&
       item.designStatus === "not_required"
     ) {
       update.designStatus = "waiting";
     }
-    await db.transaction(async (tx) => {
-      await tx.update(orderItems).set(update).where(eq(orderItems.id, item.id));
+    const transactionResult = await db.transaction(async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(orderItems)
+        .where(eq(orderItems.id, item.id))
+        .for("update");
+      if (!current) return { missingReason: false, updated: false };
+      const designerAssignmentChanged =
+        updates.designerUserId !== undefined &&
+        updates.designerUserId !== current.designerUserId;
+      if (
+        designerAssignmentChanged &&
+        current.designerUserId &&
+        !updates.reassignmentReason?.trim()
+      ) {
+        return { missingReason: true, updated: false };
+      }
+      const metadataChanged =
+        (updates.assignmentPriority !== undefined &&
+          updates.assignmentPriority !== current.assignmentPriority) ||
+        (updates.assignmentDueDate !== undefined &&
+          dateOnly(updates.assignmentDueDate) !== current.assignmentDueDate) ||
+        (updates.assignmentNotes !== undefined &&
+          updates.assignmentNotes !== current.assignmentNotes);
+      const previousDesigner = designerAssignmentChanged && current.designerUserId
+        ? (await tx
+            .select({
+              firstName: appUsers.firstName,
+              lastName: appUsers.lastName,
+              email: appUsers.email,
+            })
+            .from(appUsers)
+            .where(eq(appUsers.id, current.designerUserId))
+            .limit(1))[0] ?? null
+        : null;
+      await tx.update(orderItems).set(update).where(eq(orderItems.id, current.id));
+      if (requestedCapabilityIds !== undefined) {
+        await tx
+          .delete(orderItemRequiredCapabilities)
+          .where(eq(orderItemRequiredCapabilities.itemId, current.id));
+        const capabilityLinks = [...new Set(requestedCapabilityIds)].map((capabilityId) => ({
+          itemId: current.id,
+          capabilityId,
+        }));
+        if (capabilityLinks.length) {
+          await tx.insert(orderItemRequiredCapabilities).values(capabilityLinks);
+        }
+      }
       await tx.update(orders).set({ updatedAt: new Date() }).where(eq(orders.id, order.id));
-      if (designerAssignmentChanged) {
-        const assignmentAction = updates.designerUserId === null
-          ? "designer_unassigned"
-          : item.designerUserId
-            ? "designer_reassigned"
-            : "designer_assigned";
-        const assignmentSummary = updates.designerUserId === null
-          ? `تم إلغاء إسناد تصميم المنتج «${item.productName}» من ${displayDesigner(previousDesigner)}.`
-          : item.designerUserId
-            ? `تم تغيير مصمم المنتج «${item.productName}» من ${displayDesigner(previousDesigner)} إلى ${displayDesigner(assignedDesigner)}.`
-            : `تم إسناد تصميم المنتج «${item.productName}» إلى ${displayDesigner(assignedDesigner)}.`;
+      if (designerAssignmentChanged || metadataChanged) {
+        const assignmentAction = !designerAssignmentChanged
+          ? "designer_assignment_updated"
+          : updates.designerUserId === null
+            ? "designer_unassigned"
+            : current.designerUserId
+              ? "designer_reassigned"
+              : "designer_assigned";
+        const assignmentDetails = [
+          `الأولوية ${updates.assignmentPriority ?? current.assignmentPriority}`,
+          `موعد الإنجاز ${updates.assignmentDueDate === undefined ? current.assignmentDueDate ?? "غير محدد" : dateOnly(updates.assignmentDueDate) ?? "غير محدد"}`,
+          `ملاحظات الإسناد ${updates.assignmentNotes === undefined ? current.assignmentNotes ?? "لا توجد" : updates.assignmentNotes ?? "لا توجد"}`,
+        ].join("؛ ");
+        const assignmentSummary = !designerAssignmentChanged
+          ? `تم تحديث إسناد تصميم المنتج «${current.productName}». ${assignmentDetails}`
+          : updates.designerUserId === null
+            ? `تم إلغاء إسناد تصميم المنتج «${current.productName}» من ${displayDesigner(previousDesigner)}. السبب: ${updates.reassignmentReason?.trim()}`
+            : current.designerUserId
+              ? `تم تغيير مصمم المنتج «${current.productName}» من ${displayDesigner(previousDesigner)} إلى ${displayDesigner(assignedDesigner)}. السبب: ${updates.reassignmentReason?.trim()}. ${assignmentDetails}`
+              : `تم إسناد تصميم المنتج «${current.productName}» إلى ${displayDesigner(assignedDesigner)}. ${assignmentDetails}`;
         await tx.insert(orderActivity).values({
           orderId: order.id,
           actorUserId: actor.id,
@@ -166,24 +311,61 @@ router.patch(
           summary: assignmentSummary,
         });
       }
-      if (
-        !designerAssignmentChanged ||
-        Object.keys(updates).some((key) => key !== "designerUserId")
-      ) {
+      const itemFieldsChanged = Object.keys(updates).some((key) =>
+        !["designerUserId", "assignmentPriority", "assignmentDueDate", "assignmentNotes", "reassignmentReason"].includes(key),
+      );
+      if (itemFieldsChanged) {
         await tx.insert(orderActivity).values({
           orderId: order.id,
           actorUserId: actor.id,
           action: "item_updated",
-          summary: `تم تحديث تقدم المنتج: ${item.productName}`,
+          summary: `تم تحديث تفاصيل المنتج أو تقدم العمل: ${current.productName}`,
         });
       }
+      return { missingReason: false, updated: true };
     });
+    if (transactionResult.missingReason) {
+      res.status(400).json({ error: "Enter a reason when reassigning or unassigning a designer." });
+      return;
+    }
+    if (!transactionResult.updated) {
+      res.status(404).json({ error: "Order item not found." });
+      return;
+    }
     const [updated] = await db
       .select()
       .from(orderItems)
       .where(eq(orderItems.id, item.id))
       .limit(1);
-    res.json(UpdateOrderItemResponse.parse(serializeOrderItem(updated)));
+    const capabilities = await db
+      .select({
+        id: designerCapabilities.id,
+        name: designerCapabilities.name,
+        category: designerCapabilities.category,
+      })
+      .from(orderItemRequiredCapabilities)
+      .innerJoin(
+        designerCapabilities,
+        eq(orderItemRequiredCapabilities.capabilityId, designerCapabilities.id),
+      )
+      .where(eq(orderItemRequiredCapabilities.itemId, item.id));
+    const userMap = await getAppUsersByIds([updated.designerUserId]);
+    const savedDesigner = updated.designerUserId
+      ? userMap.get(updated.designerUserId)
+      : null;
+    res.json(
+      UpdateOrderItemResponse.parse({
+        ...serializeOrderItem(updated, capabilities),
+        designer: savedDesigner
+          ? {
+              id: savedDesigner.id,
+              email: savedDesigner.email,
+              firstName: savedDesigner.firstName,
+              lastName: savedDesigner.lastName,
+            }
+          : null,
+      }),
+    );
   },
 );
 

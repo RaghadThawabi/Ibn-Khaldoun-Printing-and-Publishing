@@ -5,8 +5,11 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
+import type { AssignmentPriority } from './assignmentPriority';
+import type { DesignerRequirementSummary } from './designerRequirementSummary';
 import type { DesignerSummary } from './designerSummary';
 import type { DesignStatus } from './designStatus';
+import type { DesignType } from './designType';
 import type { OrderItemInput } from './orderItemInput';
 import type { OrderItemStatus } from './orderItemStatus';
 import type { ProductionStatus } from './productionStatus';
@@ -18,6 +21,19 @@ export type OrderItem = OrderItemInput & ({
   /** @nullable */
   designerUserId?: string | null;
   designer?: DesignerSummary | null;
+  designType: DesignType | null;
+  /** @nullable */
+  designBrief: string | null;
+  /** @nullable */
+  customerRequirements: string | null;
+  /** @nullable */
+  designInternalNotes: string | null;
+  requiredCapabilities: DesignerRequirementSummary[];
+  assignmentPriority: AssignmentPriority;
+  /** @nullable */
+  assignmentDueDate: Date | null;
+  /** @nullable */
+  assignmentNotes: string | null;
   productionStatus: ProductionStatus;
   /** @nullable */
   notes?: string | null;

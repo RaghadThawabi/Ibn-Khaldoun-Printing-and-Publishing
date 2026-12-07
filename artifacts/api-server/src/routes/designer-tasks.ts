@@ -53,6 +53,14 @@ router.get(
         quantity: orderItems.quantity,
         unit: orderItems.unit,
         designStatus: orderItems.designStatus,
+        designRequired: orderItems.designRequired,
+        designType: orderItems.designType,
+        designBrief: orderItems.designBrief,
+        customerRequirements: orderItems.customerRequirements,
+        designInternalNotes: orderItems.designInternalNotes,
+        assignmentPriority: orderItems.assignmentPriority,
+        assignmentDueDate: orderItems.assignmentDueDate,
+        assignmentNotes: orderItems.assignmentNotes,
       })
       .from(orderItems)
       .innerJoin(orders, eq(orderItems.orderId, orders.id))
