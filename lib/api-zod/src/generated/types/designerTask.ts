@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AssignmentPriority } from './assignmentPriority';
+import type { DesignerTaskStatus } from './designerTaskStatus';
 import type { DesignStatus } from './designStatus';
 import type { DesignType } from './designType';
 
@@ -34,4 +35,9 @@ export interface DesignerTask {
   assignmentDueDate: Date | null;
   /** @nullable */
   assignmentNotes: string | null;
+  /** @nullable */
+  taskId: number | null;
+  taskStatus: DesignerTaskStatus | null;
+  /** @nullable */
+  pausedFromStatus: string | null;
 }

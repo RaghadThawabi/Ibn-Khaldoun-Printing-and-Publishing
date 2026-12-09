@@ -1,0 +1,254 @@
+import { useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  getGetOrderQueryKey,
+  getListDesignRevisionsQueryKey,
+  getListDesignerRequestsQueryKey,
+  getListOrderActivityQueryKey,
+  useAddOrderAttachment,
+  useCreateDesignRevision,
+  useCreateDesignerRequest,
+  useListDesignRevisions,
+  useListDesignerRequests,
+  useRecordDesignRevisionDecision,
+  useRequestUploadUrl,
+  useRespondToDesignerRequestInformation,
+  useReviewDesignerRequest,
+} from '@workspace/api-client-react';
+
+type WorkflowPanelProps = {
+  orderId: number;
+  itemId: number;
+  productName: string;
+  designType: string | null;
+  designerUserId: string | null;
+  currentUserId: string;
+  role: string;
+  existingFiles?: Array<{ id: number; fileName: string }>;
+};
+
+const feedbackText = (error: unknown) =>
+  error instanceof Error ? error.message : 'تعذّر حفظ التغيير. حاول مرة أخرى.';
+
+export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
+  const { orderId, itemId, productName, designType, designerUserId, currentUserId, role, existingFiles = [] } = props;
+  const qc = useQueryClient();
+  const revisions = useListDesignRevisions(itemId, {
+    query: { queryKey: getListDesignRevisionsQueryKey(itemId), enabled: Boolean(designType) },
+  });
+  const requests = useListDesignerRequests(itemId, {
+    query: { queryKey: getListDesignerRequestsQueryKey(itemId), enabled: Boolean(designType) },
+  });
+  const createRevision = useCreateDesignRevision();
+  const saveDecision = useRecordDesignRevisionDecision();
+  const createRequest = useCreateDesignerRequest();
+  const reviewRequest = useReviewDesignerRequest();
+  const respondToRequest = useRespondToDesignerRequestInformation();
+  const requestUpload = useRequestUploadUrl();
+  const attach = useAddOrderAttachment();
+  const [revisionFile, setRevisionFile] = useState<File | null>(null);
+  const [revisionKind, setRevisionKind] = useState<'customer_original' | 'technical_correction' | 'appearance_change'>('appearance_change');
+  const [revisionNotes, setRevisionNotes] = useState('');
+  const [selectedOriginalId, setSelectedOriginalId] = useState('');
+  const [requestType, setRequestType] = useState<'additional_work' | 'modification'>('additional_work');
+  const [requestDetails, setRequestDetails] = useState('');
+  const [requestFile, setRequestFile] = useState<File | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const isAssignedDesigner = role === 'designer' && designerUserId === currentUserId;
+  const canRecordCustomer = ['admin', 'manager', 'order_reception'].includes(role);
+  const canRecordManagement = ['admin', 'manager'].includes(role);
+  const availableOriginalFiles = existingFiles.filter(file =>
+    !revisions.data?.some(revision => revision.attachmentId === file.id),
+  );
+
+  const refresh = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: getListDesignRevisionsQueryKey(itemId) }),
+      qc.invalidateQueries({ queryKey: getListDesignerRequestsQueryKey(itemId) }),
+      qc.invalidateQueries({ queryKey: getGetOrderQueryKey(orderId) }),
+      qc.invalidateQueries({ queryKey: getListOrderActivityQueryKey(orderId) }),
+    ]);
+  };
+
+  const savePrivateFile = async (file: File) => {
+    if (file.size > 25 * 1024 * 1024) throw new Error('يجب ألا يتجاوز حجم الملف 25 ميغابايت.');
+    const contentType = file.type || 'application/octet-stream';
+    const upload = await requestUpload.mutateAsync({
+      data: { orderId, itemId, name: file.name, size: file.size, contentType },
+    });
+    const uploaded = await fetch(upload.uploadURL, {
+      method: 'PUT',
+      headers: { 'Content-Type': contentType },
+      body: file,
+    });
+    if (!uploaded.ok) throw new Error('تعذّر رفع الملف إلى التخزين الخاص.');
+    return attach.mutateAsync({
+      orderId,
+      data: {
+        fileName: file.name,
+        objectPath: upload.objectPath,
+        contentType,
+        fileSize: file.size,
+        itemId,
+      },
+    });
+  };
+
+  const addRevision = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!revisionFile) return;
+    setError('');
+    setNotice('');
+    try {
+      const attachmentId = revisionKind === 'customer_original' && selectedOriginalId
+        ? Number(selectedOriginalId)
+        : (await savePrivateFile(revisionFile!)).id;
+      await createRevision.mutateAsync({
+        itemId,
+        data: { attachmentId, revisionKind, notes: revisionNotes || null },
+      });
+      setRevisionFile(null);
+      setSelectedOriginalId('');
+      setRevisionNotes('');
+      setNotice('تم حفظ النسخة الجديدة. تحتاج النسخة الجديدة إلى مراجعاتها الخاصة.');
+      await refresh();
+    } catch (err) {
+      setError(feedbackText(err));
+    }
+  };
+
+  const submitRequest = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!requestDetails.trim()) return;
+    setError('');
+    setNotice('');
+    try {
+      const files = requestFile ? [await savePrivateFile(requestFile)] : [];
+      await createRequest.mutateAsync({
+        itemId,
+        data: { requestType, details: requestDetails.trim(), attachmentIds: files.map((file) => file.id) },
+      });
+      setRequestDetails('');
+      setRequestFile(null);
+      setNotice('تم إرسال طلب العمل الإضافي إلى الإدارة.');
+      await refresh();
+    } catch (err) {
+      setError(feedbackText(err));
+    }
+  };
+
+  const decide = async (revisionId: number, reviewerType: 'customer' | 'management' | 'technical', outcome: string) => {
+    setError('');
+    setNotice('');
+    try {
+      const notes = outcome === 'approved' ? null : window.prompt('أضف ملاحظة للمراجعة إن لزم') || null;
+      await saveDecision.mutateAsync({
+        revisionId,
+        data: { reviewerType, outcome: outcome as never, notes },
+      });
+      setNotice('تم تسجيل القرار على هذه النسخة.');
+      await refresh();
+    } catch (err) {
+      setError(feedbackText(err));
+    }
+  };
+
+  const decideRequest = async (requestId: number, outcome: 'approved' | 'rejected' | 'information_requested') => {
+    const notes = outcome === 'approved'
+      ? ''
+      : window.prompt(outcome === 'information_requested' ? 'ما المعلومات المطلوبة؟' : 'سبب الرفض إن وجد') || '';
+    setError('');
+    try {
+      await reviewRequest.mutateAsync({ requestId, data: { outcome, notes: notes || null } });
+      setNotice('تم تحديث قرار طلب المصمم.');
+      await refresh();
+    } catch (err) {
+      setError(feedbackText(err));
+    }
+  };
+
+  if (!designType) return null;
+
+  return <section className="designer-workflow-panel" aria-label={`سير التصميم للمنتج ${productName}`}>
+    <h3>النسخ والمراجعات</h3>
+    {revisions.isLoading ? <p>جارٍ تحميل سجل النسخ...</p> : revisions.isError
+      ? <p role="alert">تعذّر تحميل سجل النسخ.</p>
+      : !revisions.data?.length
+        ? <p>لا توجد نسخ محفوظة بعد. تبقى الملفات الأصلية المرفقة محفوظة كما هي.</p>
+        : <div className="designer-revision-list">{revisions.data.map((revision) => <article className="designer-revision" key={revision.id}>
+          <div className="inline" style={{ justifyContent: 'space-between' }}>
+            <strong>النسخة {revision.revisionNumber} · {revision.revisionKind === 'customer_original' ? 'ملف العميل' : revision.revisionKind === 'technical_correction' ? 'تصحيح فني' : 'تغيير مظهر أو محتوى'}</strong>
+            <a className="btn btn-outline" href={`/api/storage${revision.objectPath}`} target="_blank" rel="noreferrer">{revision.fileName}</a>
+          </div>
+          <small>{new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(revision.createdAt))} · رفعها {revision.uploadedBy}</small>
+          {revision.notes && <p>{revision.notes}</p>}
+          {!!revision.decisions.length && <ul className="revision-decisions">{revision.decisions.map((decision) => <li key={decision.id}>{decision.reviewerType === 'customer' ? 'العميل' : decision.reviewerType === 'management' ? 'الإدارة' : 'الفحص الفني'}: {decision.outcome}{decision.notes ? ` — ${decision.notes}` : ''}</li>)}</ul>}
+          {revision.id === revisions.data?.at(-1)?.id && <div className="inline revision-actions">
+            {canRecordCustomer && <><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'customer', 'approved')}>تسجيل موافقة العميل</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'customer', 'changes_requested')}>طلب تعديلات العميل</button></>}
+            {canRecordManagement && <><button className="btn btn-primary" type="button" onClick={() => void decide(revision.id, 'management', 'approved')}>اعتماد الإدارة</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'management', 'returned')}>إعادة للمصمم</button></>}
+            {isAssignedDesigner && designType === 'ready_to_print' && <><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'technical', 'approved')}>اجتاز الفحص الفني</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'technical', 'needs_correction')}>يحتاج تصحيحاً فنياً</button></>}
+          </div>}
+        </article>)}</div>}
+
+    {isAssignedDesigner && <form className="workflow-form" onSubmit={addRevision}>
+      <h4>إضافة نسخة جديدة</h4>
+      <div className="field"><label>نوع التغيير</label><select className="select" value={revisionKind} onChange={(event) => setRevisionKind(event.target.value as typeof revisionKind)}>
+        {designType === 'ready_to_print' && <option value="technical_correction">تصحيح فني</option>}
+        <option value="appearance_change">تغيير مظهر أو محتوى</option>
+        <option value="customer_original">ملف أصلي من العميل</option>
+      </select></div>
+      {revisionKind === 'customer_original' && availableOriginalFiles.length > 0
+        ? <div className="field"><label>الملف الأصلي المرفق</label><select className="select" value={selectedOriginalId} onChange={(event) => setSelectedOriginalId(event.target.value)}><option value="">اختر ملفاً من ملفات المنتج</option>{availableOriginalFiles.map((file) => <option value={file.id} key={file.id}>{file.fileName}</option>)}</select><small>يُربط الملف الموجود كما هو؛ لا تُستبدل النسخة الأصلية.</small></div>
+        : <div className="field"><label>ملف النسخة</label><input className="input" type="file" onChange={(event) => setRevisionFile(event.target.files?.[0] || null)} /></div>}
+      <div className="field"><label>ملاحظات النسخة</label><textarea className="textarea" value={revisionNotes} onChange={(event) => setRevisionNotes(event.target.value)} maxLength={2000} /></div>
+      <button className="btn btn-primary" type="submit" disabled={(!revisionFile && !(revisionKind === 'customer_original' && availableOriginalFiles.some(file => String(file.id) === selectedOriginalId))) || createRevision.isPending || attach.isPending || requestUpload.isPending}>
+        {createRevision.isPending || attach.isPending || requestUpload.isPending ? 'جارٍ حفظ النسخة...' : 'رفع وحفظ النسخة'}
+      </button>
+    </form>}
+
+    <h3>طلبات المصمم</h3>
+    {requests.isLoading ? <p>جارٍ تحميل الطلبات...</p> : requests.isError
+      ? <p role="alert">تعذّر تحميل طلبات المصمم.</p>
+      : requests.data?.length
+        ? requests.data.map((request) => <article className="designer-revision" key={request.id}>
+          <strong>طلب #{request.id} · {request.requestType === 'modification' ? 'تعديل' : 'عمل إضافي'} · {request.status}</strong>
+          <p>{request.details}</p>
+          {request.managementNotes && <p>ملاحظة الإدارة: {request.managementNotes}</p>}
+          {request.events.map((event) => <small key={event.id} className="task-event-row">
+            {event.previousStatus || '—'} ← {event.nextStatus} · {event.actorUserId} · {new Intl.DateTimeFormat('ar', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(event.occurredAt))}{event.notes ? ` · ${event.notes}` : ''}
+          </small>)}
+          {isAssignedDesigner && request.status === 'information_requested' && <form className="inline" onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const input = form.elements.namedItem('reply') as HTMLInputElement;
+            if (!input.value.trim()) return;
+            try {
+              await respondToRequest.mutateAsync({ requestId: request.id, data: { details: input.value.trim() } });
+              setNotice('تم إرسال المعلومات إلى الإدارة.');
+              await refresh();
+            } catch (err) { setError(feedbackText(err)); }
+          }}>
+            <input className="input" name="reply" aria-label="المعلومات المطلوبة" placeholder="أدخل المعلومات المطلوبة" required maxLength={2000} />
+            <button className="btn btn-primary" type="submit" disabled={respondToRequest.isPending}>إرسال المعلومات</button>
+          </form>}
+          {!!request.files.length && <div className="inline">{request.files.map((file) => <a className="btn btn-outline" key={file.attachmentId} href={`/api/storage${file.objectPath}`} target="_blank" rel="noreferrer">{file.fileName}</a>)}</div>}
+          {canRecordManagement && request.status === 'pending' && <div className="inline">
+            <button className="btn btn-primary" type="button" onClick={() => void decideRequest(request.id, 'approved')}>الموافقة وربط بالمهمة</button>
+            <button className="btn btn-outline" type="button" onClick={() => void decideRequest(request.id, 'information_requested')}>طلب معلومات</button>
+            <button className="btn btn-outline" type="button" onClick={() => void decideRequest(request.id, 'rejected')}>رفض</button>
+          </div>}
+        </article>)
+        : <p>لا توجد طلبات عمل إضافي لهذا المنتج.</p>}
+
+    {isAssignedDesigner && <form className="workflow-form" onSubmit={submitRequest}>
+      <h4>طلب عمل إضافي أو تعديل</h4>
+      <div className="field"><label>نوع الطلب</label><select className="select" value={requestType} onChange={(event) => setRequestType(event.target.value as typeof requestType)}><option value="additional_work">عمل إضافي</option><option value="modification">تعديل</option></select></div>
+      <div className="field"><label>التفاصيل</label><textarea className="textarea" value={requestDetails} onChange={(event) => setRequestDetails(event.target.value)} required maxLength={3000} /></div>
+      <div className="field"><label>ملف مرجعي اختياري</label><input className="input" type="file" onChange={(event) => setRequestFile(event.target.files?.[0] || null)} /></div>
+      <button className="btn btn-outline" type="submit" disabled={!requestDetails.trim() || createRequest.isPending || attach.isPending || requestUpload.isPending}>إرسال الطلب</button>
+    </form>}
+    {notice && <p role="status" className="designer-task-feedback success">{notice}</p>}
+    {error && <p role="alert" className="designer-task-feedback error">{error}</p>}
+  </section>;
+}

@@ -441,6 +441,19 @@ export type OrderItem = OrderItemInput & ({
   updatedAt: string;
 });
 
+export type DesignerTaskStatus = typeof DesignerTaskStatus[keyof typeof DesignerTaskStatus];
+
+
+export const DesignerTaskStatus = {
+  newly_assigned: 'newly_assigned',
+  in_design: 'in_design',
+  waiting_for_customer_approval: 'waiting_for_customer_approval',
+  requires_revisions: 'requires_revisions',
+  paused: 'paused',
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+
 export interface DesignerTask {
   itemId: number;
   orderId: number;
@@ -466,6 +479,271 @@ export interface DesignerTask {
   assignmentDueDate: string | null;
   /** @nullable */
   assignmentNotes: string | null;
+  /** @nullable */
+  taskId: number | null;
+  taskStatus: DesignerTaskStatus | null;
+  /** @nullable */
+  pausedFromStatus: string | null;
+}
+
+export interface DesignerTaskLifecycle {
+  id: number;
+  itemId: number;
+  designerUserId: string;
+  status: DesignerTaskStatus;
+  /** @nullable */
+  pausedFromStatus: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DesignerTaskEvent {
+  id: number;
+  taskId: number;
+  itemId: number;
+  designerUserId: string;
+  actorUserId: string;
+  action: string;
+  /** @nullable */
+  previousStatus: string | null;
+  /** @nullable */
+  nextStatus: string | null;
+  /** @nullable */
+  reason: string | null;
+  occurredAt: string;
+}
+
+export interface DesignerTaskTransition {
+  status: DesignerTaskStatus;
+  /**
+     * @minLength 1
+     * @maxLength 1000
+     */
+  reason?: string;
+}
+
+export type DesignRevisionRevisionKind = typeof DesignRevisionRevisionKind[keyof typeof DesignRevisionRevisionKind];
+
+
+export const DesignRevisionRevisionKind = {
+  customer_original: 'customer_original',
+  technical_correction: 'technical_correction',
+  appearance_change: 'appearance_change',
+} as const;
+
+export type DesignRevisionDecisionReviewerType = typeof DesignRevisionDecisionReviewerType[keyof typeof DesignRevisionDecisionReviewerType];
+
+
+export const DesignRevisionDecisionReviewerType = {
+  customer: 'customer',
+  management: 'management',
+  technical: 'technical',
+} as const;
+
+export type DesignRevisionDecisionOutcome = typeof DesignRevisionDecisionOutcome[keyof typeof DesignRevisionDecisionOutcome];
+
+
+export const DesignRevisionDecisionOutcome = {
+  approved: 'approved',
+  changes_requested: 'changes_requested',
+  returned: 'returned',
+  needs_correction: 'needs_correction',
+  request_information: 'request_information',
+} as const;
+
+export interface DesignRevisionDecision {
+  id: number;
+  revisionId: number;
+  reviewerType: DesignRevisionDecisionReviewerType;
+  outcome: DesignRevisionDecisionOutcome;
+  actorUserId: string;
+  /** @nullable */
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface DesignRevision {
+  id: number;
+  itemId: number;
+  taskId: number;
+  revisionNumber: number;
+  attachmentId: number;
+  revisionKind: DesignRevisionRevisionKind;
+  /** @nullable */
+  notes: string | null;
+  uploadedBy: string;
+  createdAt: string;
+  fileName: string;
+  objectPath: string;
+  decisions: DesignRevisionDecision[];
+}
+
+export type DesignRevisionInputRevisionKind = typeof DesignRevisionInputRevisionKind[keyof typeof DesignRevisionInputRevisionKind];
+
+
+export const DesignRevisionInputRevisionKind = {
+  customer_original: 'customer_original',
+  technical_correction: 'technical_correction',
+  appearance_change: 'appearance_change',
+} as const;
+
+export interface DesignRevisionInput {
+  /** @minimum 1 */
+  attachmentId: number;
+  revisionKind: DesignRevisionInputRevisionKind;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  notes?: string | null;
+}
+
+export type DesignRevisionDecisionInputReviewerType = typeof DesignRevisionDecisionInputReviewerType[keyof typeof DesignRevisionDecisionInputReviewerType];
+
+
+export const DesignRevisionDecisionInputReviewerType = {
+  customer: 'customer',
+  management: 'management',
+  technical: 'technical',
+} as const;
+
+export type DesignRevisionDecisionInputOutcome = typeof DesignRevisionDecisionInputOutcome[keyof typeof DesignRevisionDecisionInputOutcome];
+
+
+export const DesignRevisionDecisionInputOutcome = {
+  approved: 'approved',
+  changes_requested: 'changes_requested',
+  returned: 'returned',
+  needs_correction: 'needs_correction',
+  request_information: 'request_information',
+} as const;
+
+export interface DesignRevisionDecisionInput {
+  reviewerType: DesignRevisionDecisionInputReviewerType;
+  outcome: DesignRevisionDecisionInputOutcome;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  notes?: string | null;
+}
+
+export type DesignerRequestRequestType = typeof DesignerRequestRequestType[keyof typeof DesignerRequestRequestType];
+
+
+export const DesignerRequestRequestType = {
+  additional_work: 'additional_work',
+  modification: 'modification',
+} as const;
+
+export type DesignerRequestStatus = typeof DesignerRequestStatus[keyof typeof DesignerRequestStatus];
+
+
+export const DesignerRequestStatus = {
+  pending: 'pending',
+  approved: 'approved',
+  rejected: 'rejected',
+  information_requested: 'information_requested',
+} as const;
+
+export type DesignerRequestFilesItem = {
+  attachmentId: number;
+  fileName: string;
+  objectPath: string;
+};
+
+export interface DesignerRequestEvent {
+  id: number;
+  requestId: number;
+  actorUserId: string;
+  /** @nullable */
+  previousStatus: string | null;
+  nextStatus: string;
+  /** @nullable */
+  notes: string | null;
+  occurredAt: string;
+}
+
+export interface DesignerRequest {
+  id: number;
+  itemId: number;
+  taskId: number;
+  requestType: DesignerRequestRequestType;
+  details: string;
+  status: DesignerRequestStatus;
+  /** @nullable */
+  managementNotes: string | null;
+  requestedBy: string;
+  /** @nullable */
+  reviewedBy: string | null;
+  /** @nullable */
+  integratedTaskId: number | null;
+  createdAt: string;
+  files: DesignerRequestFilesItem[];
+  events: DesignerRequestEvent[];
+}
+
+export type DesignerRequestInputRequestType = typeof DesignerRequestInputRequestType[keyof typeof DesignerRequestInputRequestType];
+
+
+export const DesignerRequestInputRequestType = {
+  additional_work: 'additional_work',
+  modification: 'modification',
+} as const;
+
+export interface DesignerRequestInput {
+  requestType: DesignerRequestInputRequestType;
+  /**
+     * @minLength 1
+     * @maxLength 3000
+     */
+  details: string;
+  /** @items.minimum 1 */
+  attachmentIds?: number[];
+}
+
+export type DesignerRequestReviewInputOutcome = typeof DesignerRequestReviewInputOutcome[keyof typeof DesignerRequestReviewInputOutcome];
+
+
+export const DesignerRequestReviewInputOutcome = {
+  approved: 'approved',
+  rejected: 'rejected',
+  information_requested: 'information_requested',
+} as const;
+
+export interface DesignerRequestReviewInput {
+  outcome: DesignerRequestReviewInputOutcome;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  notes?: string | null;
+}
+
+export interface DesignerRequestInformationInput {
+  /**
+     * @minLength 1
+     * @maxLength 2000
+     */
+  details: string;
+}
+
+export interface AppNotification {
+  id: number;
+  recipientUserId: string;
+  /** @nullable */
+  actorUserId: string | null;
+  /** @nullable */
+  itemId: number | null;
+  /** @nullable */
+  taskId: number | null;
+  /** @nullable */
+  orderId: number | null;
+  kind: string;
+  message: string;
+  /** @nullable */
+  readAt: string | null;
+  createdAt: string;
 }
 
 export interface OrderItemUpdate {
@@ -531,6 +809,11 @@ export interface OrderItemUpdate {
      * @maxLength 1000
      */
   reassignmentReason?: string;
+  /**
+     * @minLength 1
+     * @maxLength 1000
+     */
+  cancellationReason?: string;
   productionStatus?: ProductionStatus;
   status?: OrderItemStatus;
   /**

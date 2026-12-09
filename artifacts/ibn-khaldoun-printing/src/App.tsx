@@ -16,11 +16,12 @@ import {
   useGetOrder, getGetOrderQueryKey, useUpdateOrder, useLinkIncomingReference, useAddOrderAttachment, useUpdateOrderItem,
   useGetDesignerRecommendations, getGetDesignerRecommendationsQueryKey,
   getListDesignerTasksQueryKey,
+  getListNotificationsQueryKey, useListNotifications, useMarkNotificationRead,
   useListOrderActivity, getListOrderActivityQueryKey, useRequestUploadUrl, useGetPrivateStorageObject, getGetPrivateStorageObjectQueryKey,
 } from '@workspace/api-client-react';
 import { Link, Route, Switch, Redirect, Router as WouterRouter, useLocation, useParams } from 'wouter';
 import {
-  Activity, ArrowDownToLine, ArrowLeft, ArrowUpRight, Building2, Check, CircleAlert, ClipboardCheck,
+  Activity, ArrowDownToLine, ArrowLeft, ArrowUpRight, Bell, Building2, Check, CircleAlert, ClipboardCheck,
   ClipboardList, FileText, LayoutDashboard, LayoutGrid, LoaderCircle, LogOut, PackageCheck, Plus, Search,
   Settings2, ShieldCheck, Store, Upload, UsersRound, X,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { StaffMultiSelect, type StaffMultiSelectOption } from '@/components/team/staff-multi-select';
+import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 import { designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus } from '@/lib/status-labels';
 import '@/index.css';
 
@@ -218,11 +220,68 @@ function Shell({ children }: { children: ReactNode }) {
     <div className="workspace">
       <header className="topbar">
         <div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div>
-        <div className="inline"><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div>
+        <div className="inline"><NotificationsInbox role={role} /><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div>
       </header>
       <main className="page-content">{restrictedPage ? <div className="panel"><Empty title={path === '/designer-tasks' ? 'هذه الصفحة مخصصة للمصممين' : path === '/orders/board' ? 'هذه اللوحة مخصصة للإدارة' : 'هذه الصفحة مخصصة للإدارة'} detail={path === '/designer-tasks' ? 'يمكن للمصمم عرض مهامه المسندة فقط.' : path === '/orders/board' ? 'يمكن لمدير النظام والمديرين متابعة الطلبات من هنا.' : 'لا يملك حسابك صلاحية إدارة الفروع أو الفريق.'} /></div> : children}</main>
     </div>
     <nav className="mobile-nav">{(canSeeDesignerTasks ? [['/designer-tasks', 'مهامي التصميمية', ClipboardCheck] as const, ...visibleNavigation.slice(0, 3)] : visibleNavigation.slice(0, 5)).map(([href, label, Icon]) => <Link href={href} key={href} className={path === href ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
+  </div>;
+}
+function NotificationsInbox({ role }: { role: string }) {
+  const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
+  const notifications = useListNotifications({
+    query: {
+      queryKey: getListNotificationsQueryKey(),
+      refetchOnMount: true,
+      refetchOnWindowFocus: true,
+      refetchInterval: 15_000,
+      refetchIntervalInBackground: false,
+      staleTime: 15_000,
+    },
+  });
+  const markRead = useMarkNotificationRead();
+  const [open, setOpen] = useState(false);
+  const unread = notifications.data?.filter(notification => !notification.readAt).length || 0;
+  const read = async (id: number) => {
+    try {
+      await markRead.mutateAsync({ notificationId: id });
+      await queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+    } catch {
+      await notifications.refetch();
+    }
+  };
+  const openNotification = async (notification: NonNullable<typeof notifications.data>[number]) => {
+    if (!notification.readAt) await read(notification.id);
+    setOpen(false);
+    if (
+      role === 'designer' &&
+      notification.taskId &&
+      notification.itemId &&
+      notification.kind !== 'task_reassigned' &&
+      notification.kind !== 'task_unassigned'
+    ) {
+      setLocation(`/designer-tasks?itemId=${notification.itemId}`);
+    } else if (notification.orderId) {
+      setLocation(`/orders/${notification.orderId}`);
+    } else if (role === 'designer' && notification.taskId) {
+      setLocation('/designer-tasks');
+    }
+  };
+  return <div className="notification-inbox">
+    <button className="btn btn-outline notification-trigger" type="button" aria-label={`فتح الإشعارات، ${unread} غير مقروءة`} aria-expanded={open} aria-controls="notification-center" onClick={() => setOpen(value => !value)} data-testid="button-notification-center">
+      <Bell size={18} aria-hidden="true" /> <span>الإشعارات</span>
+      <span className={`notification-count ${unread > 0 ? 'has-unread' : 'is-zero'}`} aria-live="polite" data-testid="text-unread-notification-count">{unread}</span>
+    </button>
+    {open && <div id="notification-center" className="notification-popover" role="dialog" aria-label="مركز الإشعارات" dir="rtl">
+      <div className="notification-popover-heading"><strong>مركز الإشعارات</strong><span>{unread} غير مقروءة</span></div>
+      {notifications.isLoading ? <p>جارٍ التحميل...</p> : notifications.isError ? <p role="alert">تعذّر تحميل الإشعارات.</p> : !notifications.data?.length ? <p>لا توجد إشعارات.</p> :
+        notifications.data.map(notification => <button className={`notification-row ${notification.readAt ? 'is-read' : 'is-unread'}`} type="button" key={notification.id} onClick={() => void openNotification(notification)} data-testid={`button-notification-${notification.id}`}>
+          <span className="notification-message">{notification.message}</span>
+          <small>{new Intl.DateTimeFormat('ar', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(notification.createdAt))}</small>
+          <span className="notification-state">{notification.readAt ? 'مقروءة' : 'جديدة · اضغط لفتحها'}</span>
+        </button>)}
+    </div>}
   </div>;
 }
 function Protected({ children }: { children: ReactNode }) {
@@ -495,7 +554,14 @@ function OrderDetail() {
   const updateItemValue = async (itemId: number, field: 'designStatus' | 'productionStatus' | 'status', value: string) => {
     setError('');
     try {
-      await updateItem.mutateAsync({ itemId, data: { [field]: value } as never });
+      const cancellationReason = field === 'status' && value === 'cancelled'
+        ? window.prompt('اكتب سبب إلغاء المنتج')
+        : null;
+      if (field === 'status' && value === 'cancelled' && !cancellationReason?.trim()) {
+        setError('يجب إدخال سبب لإلغاء المنتج.');
+        return;
+      }
+      await updateItem.mutateAsync({ itemId, data: { [field]: value, ...(cancellationReason ? { cancellationReason: cancellationReason.trim() } : {}) } as never });
       await invalidate();
     } catch (err) {
       setError(errText(err));
@@ -632,8 +698,13 @@ function OrderDetail() {
             </select>
             <button className="btn btn-quiet" onClick={async () => {
               const el = document.getElementById(`override-status-${id}`) as HTMLSelectElement;
+              const statusReason = el.value === 'cancelled' ? window.prompt('اكتب سبب إلغاء الطلب') : null;
+              if (el.value === 'cancelled' && !statusReason?.trim()) {
+                setError('يجب إدخال سبب لإلغاء الطلب.');
+                return;
+              }
               try {
-                await updateOrder.mutateAsync({ orderId: id, data: { statusOverride: el.value as never } });
+                await updateOrder.mutateAsync({ orderId: id, data: { statusOverride: el.value as never, ...(statusReason ? { statusReason: statusReason.trim() } : {}) } });
                 await invalidate();
               } catch (err) { setError(errText(err)); }
             }} disabled={updateOrder.isPending} data-testid="button-apply-order-exception">تطبيق حالة استثنائية</button>
@@ -736,6 +807,16 @@ function OrderDetail() {
                   {assignmentErrors[item.id] && <small role="alert" style={{ color: '#a64434' }} data-testid={`error-item-assignment-${item.id}`}>{assignmentErrors[item.id]}</small>}
                 </div>}
               </div>
+              {item.designType && <DesignerWorkflowPanel
+                orderId={id}
+                itemId={item.id}
+                productName={item.productName}
+                designType={item.designType ?? null}
+                designerUserId={item.designerUserId ?? null}
+                currentUserId={profile.data?.user?.id || ''}
+                role={role}
+                existingFiles={itemAttachments.map(attachment => ({ id: attachment.id, fileName: attachment.fileName }))}
+              />}
               <div className="form-grid">
                 {canEditDesign ? <div className="field">
                   <label htmlFor={`select-design-status-${item.id}`}>حالة التصميم</label>

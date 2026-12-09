@@ -655,6 +655,233 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /designer-tasks/{taskId}/transitions:
+    post:
+      operationId: transitionDesignerTask
+      tags: [orders]
+      summary: Change a task lifecycle state, pause, resume, or cancel it
+      description: |
+        Allowed transitions: newly_assigned → in_design, paused, cancelled;
+        in_design → waiting_for_customer_approval, requires_revisions, paused, completed, cancelled;
+        waiting_for_customer_approval → in_design, requires_revisions, paused, completed, cancelled;
+        requires_revisions → in_design, paused, cancelled;
+        paused → its saved prior working state or cancelled. Completed and cancelled are terminal.
+        Pausing and cancellation require a reason. Resume restores the selected task's saved working state.
+      parameters:
+        - $ref: "#/components/parameters/DesignerTaskId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DesignerTaskTransition"
+      responses:
+        "200":
+          description: Task state changed and history retained.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignerTaskLifecycle"
+        "400":
+          description: Transition or required reason is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /designer-tasks/{taskId}/events:
+    get:
+      operationId: listDesignerTaskEvents
+      tags: [orders]
+      summary: Read retained task lifecycle and pause or resume history
+      parameters:
+        - $ref: "#/components/parameters/DesignerTaskId"
+      responses:
+        "200":
+          description: Task events in chronological order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DesignerTaskEvent"
+  /order-items/{itemId}/revisions:
+    get:
+      operationId: listDesignRevisions
+      tags: [orders]
+      summary: List immutable design revisions and their review decisions
+      parameters:
+        - $ref: "#/components/parameters/OrderItemId"
+      responses:
+        "200":
+          description: Revisions in sequence order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DesignRevision"
+    post:
+      operationId: createDesignRevision
+      tags: [orders]
+      summary: Add a new immutable revision from an attached private file
+      parameters:
+        - $ref: "#/components/parameters/OrderItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DesignRevisionInput"
+      responses:
+        "201":
+          description: New revision recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignRevision"
+  /order-items/{itemId}/tasks:
+    post:
+      operationId: ensureDesignerTask
+      tags: [orders]
+      summary: Create a task for an assigned item when it has no active task record
+      parameters:
+        - $ref: "#/components/parameters/OrderItemId"
+      responses:
+        "201":
+          description: A new task was created for this assigned item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignerTaskLifecycle"
+        "200":
+          description: The existing active task was returned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignerTaskLifecycle"
+  /design-revisions/{revisionId}/decisions:
+    post:
+      operationId: recordDesignRevisionDecision
+      tags: [orders]
+      summary: Record customer, management, or technical review for one revision
+      parameters:
+        - $ref: "#/components/parameters/DesignRevisionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DesignRevisionDecisionInput"
+      responses:
+        "201":
+          description: Review decision retained against this revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignRevisionDecision"
+  /order-items/{itemId}/designer-requests:
+    get:
+      operationId: listDesignerRequests
+      tags: [orders]
+      summary: List requests for an item to authorized employees
+      parameters:
+        - $ref: "#/components/parameters/OrderItemId"
+      responses:
+        "200":
+          description: Requests and review state.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DesignerRequest"
+    post:
+      operationId: createDesignerRequest
+      tags: [orders]
+      summary: Submit additional work or a modification request
+      parameters:
+        - $ref: "#/components/parameters/OrderItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DesignerRequestInput"
+      responses:
+        "201":
+          description: Request saved for management review.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignerRequest"
+  /designer-requests/{requestId}/review:
+    post:
+      operationId: reviewDesignerRequest
+      tags: [orders]
+      summary: Approve, reject, or request information on designer work
+      parameters:
+        - $ref: "#/components/parameters/DesignerRequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DesignerRequestReviewInput"
+      responses:
+        "200":
+          description: Request decision retained and approved work integrated once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignerRequest"
+  /designer-requests/{requestId}/information:
+    patch:
+      operationId: respondToDesignerRequestInformation
+      tags: [orders]
+      summary: Reply to management's request for more information
+      parameters:
+        - $ref: "#/components/parameters/DesignerRequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DesignerRequestInformationInput"
+      responses:
+        "200":
+          description: Response saved and request returned to management review.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignerRequest"
+  /notifications:
+    get:
+      operationId: listNotifications
+      tags: [application]
+      summary: List the signed-in user's in-app notifications
+      responses:
+        "200":
+          description: Notifications for the current recipient only.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AppNotification"
+  /notifications/{notificationId}/read:
+    patch:
+      operationId: markNotificationRead
+      tags: [application]
+      summary: Mark a recipient-owned notification as read
+      parameters:
+        - $ref: "#/components/parameters/NotificationId"
+      responses:
+        "200":
+          description: Notification read state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppNotification"
   /orders/{orderId}:
     get:
       operationId: getOrder
@@ -911,6 +1138,34 @@ components:
         minimum: 1
     DesignerCapabilityId:
       name: capabilityId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    DesignerTaskId:
+      name: taskId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    DesignRevisionId:
+      name: revisionId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    DesignerRequestId:
+      name: requestId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    NotificationId:
+      name: notificationId
       in: path
       required: true
       schema:
@@ -1404,7 +1659,7 @@ components:
               format: date-time
     DesignerTask:
       type: object
-      required: [itemId, orderId, orderNumber, customerName, branchId, branchName, productName, quantity, designStatus, designRequired, designType, designBrief, customerRequirements, designInternalNotes, assignmentPriority, assignmentDueDate, assignmentNotes]
+      required: [itemId, orderId, orderNumber, customerName, branchId, branchName, productName, quantity, designStatus, designRequired, designType, designBrief, customerRequirements, designInternalNotes, assignmentPriority, assignmentDueDate, assignmentNotes, taskId, taskStatus, pausedFromStatus]
       properties:
         itemId:
           type: integer
@@ -1445,6 +1700,276 @@ components:
           format: date
         assignmentNotes:
           type: [string, "null"]
+        taskId:
+          type: [integer, "null"]
+        taskStatus:
+          anyOf:
+            - $ref: "#/components/schemas/DesignerTaskStatus"
+            - type: "null"
+        pausedFromStatus:
+          type: [string, "null"]
+    DesignerTaskStatus:
+      type: string
+      enum: [newly_assigned, in_design, waiting_for_customer_approval, requires_revisions, paused, completed, cancelled]
+    DesignerTaskLifecycle:
+      type: object
+      required: [id, itemId, designerUserId, status, pausedFromStatus, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+        itemId:
+          type: integer
+        designerUserId:
+          type: string
+        status:
+          $ref: "#/components/schemas/DesignerTaskStatus"
+        pausedFromStatus:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DesignerTaskEvent:
+      type: object
+      required: [id, taskId, itemId, designerUserId, actorUserId, action, previousStatus, nextStatus, reason, occurredAt]
+      properties:
+        id:
+          type: integer
+        taskId:
+          type: integer
+        itemId:
+          type: integer
+        designerUserId:
+          type: string
+        actorUserId:
+          type: string
+        action:
+          type: string
+        previousStatus:
+          type: [string, "null"]
+        nextStatus:
+          type: [string, "null"]
+        reason:
+          type: [string, "null"]
+        occurredAt:
+          type: string
+          format: date-time
+    DesignerTaskTransition:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: "#/components/schemas/DesignerTaskStatus"
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    DesignRevision:
+      type: object
+      required: [id, itemId, taskId, revisionNumber, attachmentId, revisionKind, notes, uploadedBy, createdAt, fileName, objectPath, decisions]
+      properties:
+        id:
+          type: integer
+        itemId:
+          type: integer
+        taskId:
+          type: integer
+        revisionNumber:
+          type: integer
+        attachmentId:
+          type: integer
+        revisionKind:
+          type: string
+          enum: [customer_original, technical_correction, appearance_change]
+        notes:
+          type: [string, "null"]
+        uploadedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        fileName:
+          type: string
+        objectPath:
+          type: string
+        decisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/DesignRevisionDecision"
+    DesignRevisionInput:
+      type: object
+      required: [attachmentId, revisionKind]
+      properties:
+        attachmentId:
+          type: integer
+          minimum: 1
+        revisionKind:
+          type: string
+          enum: [customer_original, technical_correction, appearance_change]
+        notes:
+          type: [string, "null"]
+          maxLength: 2000
+    DesignRevisionDecision:
+      type: object
+      required: [id, revisionId, reviewerType, outcome, actorUserId, notes, createdAt]
+      properties:
+        id:
+          type: integer
+        revisionId:
+          type: integer
+        reviewerType:
+          type: string
+          enum: [customer, management, technical]
+        outcome:
+          type: string
+          enum: [approved, changes_requested, returned, needs_correction, request_information]
+        actorUserId:
+          type: string
+        notes:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+    DesignRevisionDecisionInput:
+      type: object
+      required: [reviewerType, outcome]
+      properties:
+        reviewerType:
+          type: string
+          enum: [customer, management, technical]
+        outcome:
+          type: string
+          enum: [approved, changes_requested, returned, needs_correction, request_information]
+        notes:
+          type: [string, "null"]
+          maxLength: 2000
+    DesignerRequest:
+      type: object
+      required: [id, itemId, taskId, requestType, details, status, managementNotes, requestedBy, reviewedBy, integratedTaskId, createdAt, files, events]
+      properties:
+        id:
+          type: integer
+        itemId:
+          type: integer
+        taskId:
+          type: integer
+        requestType:
+          type: string
+          enum: [additional_work, modification]
+        details:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected, information_requested]
+        managementNotes:
+          type: [string, "null"]
+        requestedBy:
+          type: string
+        reviewedBy:
+          type: [string, "null"]
+        integratedTaskId:
+          type: [integer, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        files:
+          type: array
+          items:
+            type: object
+            required: [attachmentId, fileName, objectPath]
+            properties:
+              attachmentId:
+                type: integer
+              fileName:
+                type: string
+              objectPath:
+                type: string
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/DesignerRequestEvent"
+    DesignerRequestEvent:
+      type: object
+      required: [id, requestId, actorUserId, previousStatus, nextStatus, notes, occurredAt]
+      properties:
+        id:
+          type: integer
+        requestId:
+          type: integer
+        actorUserId:
+          type: string
+        previousStatus:
+          type: [string, "null"]
+        nextStatus:
+          type: string
+        notes:
+          type: [string, "null"]
+        occurredAt:
+          type: string
+          format: date-time
+    DesignerRequestInput:
+      type: object
+      required: [requestType, details]
+      properties:
+        requestType:
+          type: string
+          enum: [additional_work, modification]
+        details:
+          type: string
+          minLength: 1
+          maxLength: 3000
+        attachmentIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+    DesignerRequestReviewInput:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [approved, rejected, information_requested]
+        notes:
+          type: [string, "null"]
+          maxLength: 2000
+    DesignerRequestInformationInput:
+      type: object
+      required: [details]
+      properties:
+        details:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    AppNotification:
+      type: object
+      required: [id, recipientUserId, actorUserId, itemId, taskId, orderId, kind, message, readAt, createdAt]
+      properties:
+        id:
+          type: integer
+        recipientUserId:
+          type: string
+        actorUserId:
+          type: [string, "null"]
+        itemId:
+          type: [integer, "null"]
+        taskId:
+          type: [integer, "null"]
+        orderId:
+          type: [integer, "null"]
+        kind:
+          type: string
+        message:
+          type: string
+        readAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
     OrderItemUpdate:
       type: object
       properties:
@@ -1501,6 +2026,10 @@ components:
           type: [string, "null"]
           maxLength: 2000
         reassignmentReason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        cancellationReason:
           type: string
           minLength: 1
           maxLength: 1000

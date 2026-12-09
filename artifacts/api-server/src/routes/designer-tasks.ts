@@ -4,7 +4,7 @@ import {
   ListDesignerTasksQueryParams,
   ListDesignerTasksResponse,
 } from "@workspace/api-zod";
-import { branches, customers, db, orderItems, orders } from "@workspace/db";
+import { branches, customers, db, designerTasks, orderItems, orders } from "@workspace/db";
 import { requireAppUser, requireRoles } from "../lib/auth";
 
 const router: IRouter = Router();
@@ -69,11 +69,27 @@ router.get(
       .where(and(...conditions))
       .orderBy(desc(orderItems.updatedAt), desc(orderItems.id));
 
-    res.json(
-      ListDesignerTasksResponse.parse(
-        rows.map((row) => ({ ...row, quantity: Number(row.quantity) })),
-      ),
-    );
+    const taskRows = rows.length
+      ? await db
+          .select()
+          .from(designerTasks)
+          .where(inArray(designerTasks.itemId, rows.map((row) => row.itemId)))
+          .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id))
+      : [];
+    const latestByItem = new Map<number, (typeof taskRows)[number]>();
+    for (const task of taskRows) {
+      if (!latestByItem.has(task.itemId)) latestByItem.set(task.itemId, task);
+    }
+    res.json(ListDesignerTasksResponse.parse(rows.map((row) => {
+      const task = latestByItem.get(row.itemId);
+      return {
+        ...row,
+        quantity: Number(row.quantity),
+        taskId: task?.id ?? null,
+        taskStatus: task?.status ?? null,
+        pausedFromStatus: task?.pausedFromStatus ?? null,
+      };
+    })));
   },
 );
 

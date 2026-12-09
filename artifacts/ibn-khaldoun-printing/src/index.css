@@ -312,3 +312,50 @@ tr[data-clickable="true"]{cursor:pointer}tr[data-clickable="true"]:hover{backgro
 @media(max-width:700px){.board-heading{display:grid;align-items:start;gap:16px;margin-bottom:19px}.board-heading h1{font-size:27px}.board-heading-actions{justify-content:space-between}.board-summary-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}.board-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.board-summary-lead{grid-column:1/-1;min-height:77px}.board-summary-stat{min-height:70px;padding:12px;border-top:1px solid #ecebe3}.board-summary-stat:nth-child(odd){border-inline-start:0}.board-summary-stat>span{font-size:10px}.board-summary-stat strong{font-size:20px}.board-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.board-filters{padding:14px 12px}.board-filter-heading{align-items:flex-start}.board-filter.search-filter:first-child{grid-column:1/-1}.board-columns{grid-auto-columns:minmax(260px,84vw);margin-inline:-18px;padding-inline:18px}.board-section-caption{margin-bottom:10px}.board-section-caption h2{font-size:15px}.board-section-caption p{font-size:10px}.board-exception-toggle{padding:12px}.exception-title small{max-width:200px;line-height:1.4}.exception-row{grid-template-columns:1fr}.exception-row-status{margin:0 2px}.exception-row .board-card{max-width:none}.exception-expand{font-size:10px}}
 @media(max-width:900px){.sidebar{width:218px}.metric-grid{grid-template-columns:repeat(2,1fr)}.order-layout{grid-template-columns:1fr}}
 @media(max-width:700px){.sidebar{display:none}.mobile-nav{display:flex;position:fixed;bottom:0;inset-inline:0;background:#203b45;z-index:20;justify-content:space-around;padding:8px 4px env(safe-area-inset-bottom);box-shadow:0 -5px 16px #203b4520}.mobile-nav a{color:#d4ddd9;text-decoration:none;display:grid;justify-items:center;gap:2px;font-size:10px;padding:5px}.mobile-nav a.active{color:#a9d1c1}.topbar{height:62px}.page-content{padding-top:25px;padding-bottom:94px}.metric-grid{gap:9px}.metric{padding:15px;min-height:110px}.metric-value{font-size:29px}.page-heading{align-items:center}.page-heading h1{font-size:25px}.form-grid{grid-template-columns:1fr}.welcome{grid-template-columns:1fr}.welcome-aside{min-height:36vh;padding:28px}.welcome-copy h1{font-size:37px;margin:22px 0 10px}.welcome-copy p{font-size:15px}.welcome-main{padding:32px 22px}.toolbar .input{max-width:none;width:100%}}
+.designer-task-lifecycle,
+.designer-workflow-panel { display: grid; gap: 12px; margin-top: 16px; padding: 16px; border: 1px solid #dce5df; border-radius: 12px; background: #f8faf7; }
+.designer-task-lifecycle > strong,
+.designer-workflow-panel h3,
+.workflow-form h4 { margin: 0; }
+.workflow-transition-controls,
+.revision-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.workflow-transition-controls > * { flex: 1 1 150px; }
+.designer-revision-list { display: grid; gap: 10px; }
+.designer-revision { display: grid; gap: 8px; padding: 13px; border: 1px solid #e0e8e2; border-radius: 10px; background: white; }
+.designer-revision > small { color: #718080; }
+.designer-revision p { margin: 0; white-space: pre-wrap; }
+.revision-decisions { margin: 0; padding-inline-start: 22px; color: #52625f; font-size: 13px; }
+.workflow-form { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid #e0e8e2; }
+.task-event-history { display: grid; gap: 8px; padding-top: 8px; }
+.task-event-history summary { cursor: pointer; font-weight: 700; }
+.task-event-row { display: grid; gap: 4px; padding: 8px; border-radius: 8px; background: white; }
+.task-event-row small { color: #718080; }
+.notification-inbox { position: relative; }
+.notification-trigger { position: relative; min-height: 42px; padding-inline: 12px; }
+.notification-count { display: inline-grid; place-items: center; min-width: 21px; height: 21px; border-radius: 999px; padding: 0 5px; font-size: 11px; line-height: 1; font-variant-numeric: tabular-nums; }
+.notification-count.has-unread { background: #a64434; color: white; }
+.notification-count.is-zero { background: #e7ece7; color: #526662; }
+.notification-popover { position: absolute; z-index: 50; inset-inline-end: 0; top: calc(100% + 8px); width: min(360px, 90vw); max-height: 65vh; overflow: auto; display: grid; gap: 8px; padding: 14px; border: 1px solid #dce5df; border-radius: 12px; background: white; box-shadow: 0 12px 34px #203b4526; }
+.notification-popover-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 5px; }
+.notification-popover-heading span { color: #718080; font-size: 12px; }
+.notification-row { display: grid; gap: 5px; padding: 11px; border: 1px solid #e5ebe6; border-radius: 9px; background: #f6faf6; color: #203b45; text-align: start; cursor: pointer; }
+.notification-row.is-unread { border-inline-start: 4px solid #286d64; background: #edf5ef; }
+.notification-row.is-read { background: white; color: #72817c; }
+.notification-message { font-weight: 700; line-height: 1.55; }
+.notification-row.is-read .notification-message { font-weight: 500; }
+.notification-state { justify-self: start; color: #286d64; font-size: 12px; font-weight: 700; }
+.notification-row.is-read .notification-state { color: #718080; font-weight: 500; }
+.notification-row small { color: #718080; }
+.paused-task-count { padding: 4px 8px; border-radius: 99px; background: #fff2d9; color: #84550a; font-size: 12px; }
+.paused-task-badge { padding: 5px 9px; border: 1px solid #ead39e; border-radius: 999px; background: #fff2d9; color: #84550a; font-size: 12px; font-weight: 700; }
+.pause-task-control { padding-top: 10px; border-top: 1px solid #e6ebe5; }
+.pause-task-form { display: grid; gap: 8px; max-width: 520px; padding: 12px; border: 1px solid #ead39e; border-radius: 11px; background: #fffaf0; }
+.pause-task-form label { color: #664d20; font-size: 13px; font-weight: 700; }
+.designer-task-card:focus { outline: 3px solid #83b6a6; outline-offset: 3px; }
+@media (max-width: 720px) { .notification-popover { position: fixed; inset-inline: 12px; top: 72px; width: auto; } }
+@media (max-width: 700px) {
+  .topbar { padding-inline: 12px; }
+  .topbar > .inline:first-child { display: none; }
+  .topbar > .inline:last-child { width: 100%; justify-content: space-between; }
+  .notification-trigger { min-height: 40px; padding-inline: 9px; gap: 6px; font-size: 13px; }
+}

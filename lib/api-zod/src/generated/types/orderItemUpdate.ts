@@ -74,6 +74,11 @@ export interface OrderItemUpdate {
      * @maxLength 1000
      */
   reassignmentReason?: string;
+  /**
+     * @minLength 1
+     * @maxLength 1000
+     */
+  cancellationReason?: string;
   productionStatus?: ProductionStatus;
   status?: OrderItemStatus;
   /**

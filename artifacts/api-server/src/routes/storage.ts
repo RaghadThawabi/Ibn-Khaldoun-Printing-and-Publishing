@@ -47,7 +47,7 @@ router.post(
     }
     if (itemId !== undefined && itemId !== null) {
       const [item] = await db
-        .select({ id: orderItems.id })
+        .select({ id: orderItems.id, designerUserId: orderItems.designerUserId })
         .from(orderItems)
         .where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, orderId)))
         .limit(1);
@@ -55,6 +55,13 @@ router.post(
         res.status(400).json({ error: "Choose a product from this order." });
         return;
       }
+      if (req.appUser!.role === "designer" && item.designerUserId !== req.appUser!.id) {
+        res.status(404).json({ error: "Order item not found." });
+        return;
+      }
+    } else if (req.appUser!.role === "designer") {
+      res.status(400).json({ error: "Designers must attach files to an assigned item." });
+      return;
     }
     try {
       const uploadURL = await storage.getObjectEntityUploadURL();
@@ -99,7 +106,7 @@ router.post(
     }
     if (input.itemId !== undefined && input.itemId !== null) {
       const [item] = await db
-        .select({ id: orderItems.id })
+        .select({ id: orderItems.id, designerUserId: orderItems.designerUserId })
         .from(orderItems)
         .where(
           and(
@@ -112,6 +119,13 @@ router.post(
         res.status(400).json({ error: "Choose a product from this order." });
         return;
       }
+      if (req.appUser!.role === "designer" && item.designerUserId !== req.appUser!.id) {
+        res.status(404).json({ error: "Order item not found." });
+        return;
+      }
+    } else if (req.appUser!.role === "designer") {
+      res.status(400).json({ error: "Designers must attach files to an assigned item." });
+      return;
     }
     try {
       const object = await storage.getObjectEntityFile(input.objectPath);
@@ -184,7 +198,19 @@ router.get(
       .from(orderAttachments)
       .where(eq(orderAttachments.objectPath, objectPath))
       .limit(1);
-    if (!attachment || !(await orderForUser(attachment.orderId, req.appUser!))) {
+    if (
+      !attachment ||
+      !(await orderForUser(attachment.orderId, req.appUser!)) ||
+      (req.appUser!.role === "designer" &&
+        (!attachment.itemId ||
+          !(await db.select({ id: orderItems.id })
+            .from(orderItems)
+            .where(and(
+              eq(orderItems.id, attachment.itemId),
+              eq(orderItems.designerUserId, req.appUser!.id),
+            ))
+            .limit(1)).length))
+    ) {
       res.status(404).json({ error: "File not found." });
       return;
     }

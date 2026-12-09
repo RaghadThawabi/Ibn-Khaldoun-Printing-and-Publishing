@@ -331,6 +331,13 @@ router.patch(
     }
 
     const changes = parsed.data;
+    if (
+      changes.statusOverride === "cancelled" &&
+      !changes.statusReason?.trim()
+    ) {
+      res.status(400).json({ error: "Enter a reason when cancelling an order." });
+      return;
+    }
     const update: Partial<typeof orders.$inferInsert> = { updatedAt: new Date() };
     if (changes.branchId !== undefined) update.branchId = changes.branchId;
     if (changes.responsibleUserId !== undefined) update.responsibleUserId = changes.responsibleUserId;
@@ -350,7 +357,7 @@ router.patch(
         ? "تم تحديث المسؤول عن الطلب"
         : "تم إلغاء تعيين المسؤول عن الطلب"
       : changes.statusOverride !== undefined
-        ? "تم تحديث الحالة الاستثنائية للطلب"
+        ? `تم تحديث الحالة الاستثنائية للطلب${changes.statusReason?.trim() ? `؛ السبب: ${changes.statusReason.trim()}` : ""}`
         : changes.branchId !== undefined
           ? "تم نقل الطلب إلى فرع آخر"
           : changes.requestedDeliveryDate !== undefined

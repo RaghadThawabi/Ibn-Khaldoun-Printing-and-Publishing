@@ -921,9 +921,417 @@ export const ListDesignerTasksResponseItem = zod.object({
   "designInternalNotes": zod.string().nullable(),
   "assignmentPriority": zod.enum(['low', 'normal', 'high', 'urgent']),
   "assignmentDueDate": zod.coerce.date().nullable(),
-  "assignmentNotes": zod.string().nullable()
+  "assignmentNotes": zod.string().nullable(),
+  "taskId": zod.int().nullable(),
+  "taskStatus": zod.union([zod.enum(['newly_assigned', 'in_design', 'waiting_for_customer_approval', 'requires_revisions', 'paused', 'completed', 'cancelled']),zod.null()]),
+  "pausedFromStatus": zod.string().nullable()
 })
 export const ListDesignerTasksResponse = zod.array(ListDesignerTasksResponseItem)
+
+
+/**
+ * Allowed transitions: newly_assigned → in_design, paused, cancelled;
+ * in_design → waiting_for_customer_approval, requires_revisions, paused, completed, cancelled;
+ * waiting_for_customer_approval → in_design, requires_revisions, paused, completed, cancelled;
+ * requires_revisions → in_design, paused, cancelled;
+ * paused → its saved prior working state or cancelled. Completed and cancelled are terminal.
+ * Pausing and cancellation require a reason. Resume restores the selected task's saved working state.
+ * @summary Change a task lifecycle state, pause, resume, or cancel it
+ */
+
+
+
+export const TransitionDesignerTaskParams = zod.object({
+  "taskId": zod.coerce.number().int().min(1)
+})
+
+export const transitionDesignerTaskBodyReasonMax = 1000;
+
+
+
+export const TransitionDesignerTaskBody = zod.object({
+  "status": zod.enum(['newly_assigned', 'in_design', 'waiting_for_customer_approval', 'requires_revisions', 'paused', 'completed', 'cancelled']),
+  "reason": zod.string().min(1).max(transitionDesignerTaskBodyReasonMax).optional()
+})
+
+export const TransitionDesignerTaskResponse = zod.object({
+  "id": zod.int(),
+  "itemId": zod.int(),
+  "designerUserId": zod.string(),
+  "status": zod.enum(['newly_assigned', 'in_design', 'waiting_for_customer_approval', 'requires_revisions', 'paused', 'completed', 'cancelled']),
+  "pausedFromStatus": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Read retained task lifecycle and pause or resume history
+ */
+
+
+
+export const ListDesignerTaskEventsParams = zod.object({
+  "taskId": zod.coerce.number().int().min(1)
+})
+
+export const ListDesignerTaskEventsResponseItem = zod.object({
+  "id": zod.int(),
+  "taskId": zod.int(),
+  "itemId": zod.int(),
+  "designerUserId": zod.string(),
+  "actorUserId": zod.string(),
+  "action": zod.string(),
+  "previousStatus": zod.string().nullable(),
+  "nextStatus": zod.string().nullable(),
+  "reason": zod.string().nullable(),
+  "occurredAt": zod.coerce.date()
+})
+export const ListDesignerTaskEventsResponse = zod.array(ListDesignerTaskEventsResponseItem)
+
+
+/**
+ * @summary List immutable design revisions and their review decisions
+ */
+export const ListDesignRevisionsParams = zod.object({
+  "itemId": zod.coerce.number().int()
+})
+
+export const ListDesignRevisionsResponseItem = zod.object({
+  "id": zod.int(),
+  "itemId": zod.int(),
+  "taskId": zod.int(),
+  "revisionNumber": zod.int(),
+  "attachmentId": zod.int(),
+  "revisionKind": zod.enum(['customer_original', 'technical_correction', 'appearance_change']),
+  "notes": zod.string().nullable(),
+  "uploadedBy": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "fileName": zod.string(),
+  "objectPath": zod.string(),
+  "decisions": zod.array(zod.object({
+  "id": zod.int(),
+  "revisionId": zod.int(),
+  "reviewerType": zod.enum(['customer', 'management', 'technical']),
+  "outcome": zod.enum(['approved', 'changes_requested', 'returned', 'needs_correction', 'request_information']),
+  "actorUserId": zod.string(),
+  "notes": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+}))
+})
+export const ListDesignRevisionsResponse = zod.array(ListDesignRevisionsResponseItem)
+
+
+/**
+ * @summary Add a new immutable revision from an attached private file
+ */
+export const CreateDesignRevisionParams = zod.object({
+  "itemId": zod.coerce.number().int()
+})
+
+
+export const createDesignRevisionBodyNotesMax = 2000;
+
+
+
+export const CreateDesignRevisionBody = zod.object({
+  "attachmentId": zod.int().min(1),
+  "revisionKind": zod.enum(['customer_original', 'technical_correction', 'appearance_change']),
+  "notes": zod.string().max(createDesignRevisionBodyNotesMax).nullish()
+})
+
+export const CreateDesignRevisionResponse = zod.object({
+  "id": zod.int(),
+  "itemId": zod.int(),
+  "taskId": zod.int(),
+  "revisionNumber": zod.int(),
+  "attachmentId": zod.int(),
+  "revisionKind": zod.enum(['customer_original', 'technical_correction', 'appearance_change']),
+  "notes": zod.string().nullable(),
+  "uploadedBy": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "fileName": zod.string(),
+  "objectPath": zod.string(),
+  "decisions": zod.array(zod.object({
+  "id": zod.int(),
+  "revisionId": zod.int(),
+  "reviewerType": zod.enum(['customer', 'management', 'technical']),
+  "outcome": zod.enum(['approved', 'changes_requested', 'returned', 'needs_correction', 'request_information']),
+  "actorUserId": zod.string(),
+  "notes": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary Create a task for an assigned item when it has no active task record
+ */
+export const EnsureDesignerTaskParams = zod.object({
+  "itemId": zod.coerce.number().int()
+})
+
+export const EnsureDesignerTaskResponse = zod.object({
+  "id": zod.int(),
+  "itemId": zod.int(),
+  "designerUserId": zod.string(),
+  "status": zod.enum(['newly_assigned', 'in_design', 'waiting_for_customer_approval', 'requires_revisions', 'paused', 'completed', 'cancelled']),
+  "pausedFromStatus": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Record customer, management, or technical review for one revision
+ */
+
+
+
+export const RecordDesignRevisionDecisionParams = zod.object({
+  "revisionId": zod.coerce.number().int().min(1)
+})
+
+export const recordDesignRevisionDecisionBodyNotesMax = 2000;
+
+
+
+export const RecordDesignRevisionDecisionBody = zod.object({
+  "reviewerType": zod.enum(['customer', 'management', 'technical']),
+  "outcome": zod.enum(['approved', 'changes_requested', 'returned', 'needs_correction', 'request_information']),
+  "notes": zod.string().max(recordDesignRevisionDecisionBodyNotesMax).nullish()
+})
+
+export const RecordDesignRevisionDecisionResponse = zod.object({
+  "id": zod.int(),
+  "revisionId": zod.int(),
+  "reviewerType": zod.enum(['customer', 'management', 'technical']),
+  "outcome": zod.enum(['approved', 'changes_requested', 'returned', 'needs_correction', 'request_information']),
+  "actorUserId": zod.string(),
+  "notes": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary List requests for an item to authorized employees
+ */
+export const ListDesignerRequestsParams = zod.object({
+  "itemId": zod.coerce.number().int()
+})
+
+export const ListDesignerRequestsResponseItem = zod.object({
+  "id": zod.int(),
+  "itemId": zod.int(),
+  "taskId": zod.int(),
+  "requestType": zod.enum(['additional_work', 'modification']),
+  "details": zod.string(),
+  "status": zod.enum(['pending', 'approved', 'rejected', 'information_requested']),
+  "managementNotes": zod.string().nullable(),
+  "requestedBy": zod.string(),
+  "reviewedBy": zod.string().nullable(),
+  "integratedTaskId": zod.int().nullable(),
+  "createdAt": zod.coerce.date(),
+  "files": zod.array(zod.object({
+  "attachmentId": zod.int(),
+  "fileName": zod.string(),
+  "objectPath": zod.string()
+})),
+  "events": zod.array(zod.object({
+  "id": zod.int(),
+  "requestId": zod.int(),
+  "actorUserId": zod.string(),
+  "previousStatus": zod.string().nullable(),
+  "nextStatus": zod.string(),
+  "notes": zod.string().nullable(),
+  "occurredAt": zod.coerce.date()
+}))
+})
+export const ListDesignerRequestsResponse = zod.array(ListDesignerRequestsResponseItem)
+
+
+/**
+ * @summary Submit additional work or a modification request
+ */
+export const CreateDesignerRequestParams = zod.object({
+  "itemId": zod.coerce.number().int()
+})
+
+export const createDesignerRequestBodyDetailsMax = 3000;
+
+
+
+
+export const CreateDesignerRequestBody = zod.object({
+  "requestType": zod.enum(['additional_work', 'modification']),
+  "details": zod.string().min(1).max(createDesignerRequestBodyDetailsMax),
+  "attachmentIds": zod.array(zod.int().min(1)).optional()
+})
+
+export const CreateDesignerRequestResponse = zod.object({
+  "id": zod.int(),
+  "itemId": zod.int(),
+  "taskId": zod.int(),
+  "requestType": zod.enum(['additional_work', 'modification']),
+  "details": zod.string(),
+  "status": zod.enum(['pending', 'approved', 'rejected', 'information_requested']),
+  "managementNotes": zod.string().nullable(),
+  "requestedBy": zod.string(),
+  "reviewedBy": zod.string().nullable(),
+  "integratedTaskId": zod.int().nullable(),
+  "createdAt": zod.coerce.date(),
+  "files": zod.array(zod.object({
+  "attachmentId": zod.int(),
+  "fileName": zod.string(),
+  "objectPath": zod.string()
+})),
+  "events": zod.array(zod.object({
+  "id": zod.int(),
+  "requestId": zod.int(),
+  "actorUserId": zod.string(),
+  "previousStatus": zod.string().nullable(),
+  "nextStatus": zod.string(),
+  "notes": zod.string().nullable(),
+  "occurredAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary Approve, reject, or request information on designer work
+ */
+
+
+
+export const ReviewDesignerRequestParams = zod.object({
+  "requestId": zod.coerce.number().int().min(1)
+})
+
+export const reviewDesignerRequestBodyNotesMax = 2000;
+
+
+
+export const ReviewDesignerRequestBody = zod.object({
+  "outcome": zod.enum(['approved', 'rejected', 'information_requested']),
+  "notes": zod.string().max(reviewDesignerRequestBodyNotesMax).nullish()
+})
+
+export const ReviewDesignerRequestResponse = zod.object({
+  "id": zod.int(),
+  "itemId": zod.int(),
+  "taskId": zod.int(),
+  "requestType": zod.enum(['additional_work', 'modification']),
+  "details": zod.string(),
+  "status": zod.enum(['pending', 'approved', 'rejected', 'information_requested']),
+  "managementNotes": zod.string().nullable(),
+  "requestedBy": zod.string(),
+  "reviewedBy": zod.string().nullable(),
+  "integratedTaskId": zod.int().nullable(),
+  "createdAt": zod.coerce.date(),
+  "files": zod.array(zod.object({
+  "attachmentId": zod.int(),
+  "fileName": zod.string(),
+  "objectPath": zod.string()
+})),
+  "events": zod.array(zod.object({
+  "id": zod.int(),
+  "requestId": zod.int(),
+  "actorUserId": zod.string(),
+  "previousStatus": zod.string().nullable(),
+  "nextStatus": zod.string(),
+  "notes": zod.string().nullable(),
+  "occurredAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary Reply to management's request for more information
+ */
+
+
+
+export const RespondToDesignerRequestInformationParams = zod.object({
+  "requestId": zod.coerce.number().int().min(1)
+})
+
+export const respondToDesignerRequestInformationBodyDetailsMax = 2000;
+
+
+
+export const RespondToDesignerRequestInformationBody = zod.object({
+  "details": zod.string().min(1).max(respondToDesignerRequestInformationBodyDetailsMax)
+})
+
+export const RespondToDesignerRequestInformationResponse = zod.object({
+  "id": zod.int(),
+  "itemId": zod.int(),
+  "taskId": zod.int(),
+  "requestType": zod.enum(['additional_work', 'modification']),
+  "details": zod.string(),
+  "status": zod.enum(['pending', 'approved', 'rejected', 'information_requested']),
+  "managementNotes": zod.string().nullable(),
+  "requestedBy": zod.string(),
+  "reviewedBy": zod.string().nullable(),
+  "integratedTaskId": zod.int().nullable(),
+  "createdAt": zod.coerce.date(),
+  "files": zod.array(zod.object({
+  "attachmentId": zod.int(),
+  "fileName": zod.string(),
+  "objectPath": zod.string()
+})),
+  "events": zod.array(zod.object({
+  "id": zod.int(),
+  "requestId": zod.int(),
+  "actorUserId": zod.string(),
+  "previousStatus": zod.string().nullable(),
+  "nextStatus": zod.string(),
+  "notes": zod.string().nullable(),
+  "occurredAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary List the signed-in user's in-app notifications
+ */
+export const ListNotificationsResponseItem = zod.object({
+  "id": zod.int(),
+  "recipientUserId": zod.string(),
+  "actorUserId": zod.string().nullable(),
+  "itemId": zod.int().nullable(),
+  "taskId": zod.int().nullable(),
+  "orderId": zod.int().nullable(),
+  "kind": zod.string(),
+  "message": zod.string(),
+  "readAt": zod.coerce.date().nullable(),
+  "createdAt": zod.coerce.date()
+})
+export const ListNotificationsResponse = zod.array(ListNotificationsResponseItem)
+
+
+/**
+ * @summary Mark a recipient-owned notification as read
+ */
+
+
+
+export const MarkNotificationReadParams = zod.object({
+  "notificationId": zod.coerce.number().int().min(1)
+})
+
+export const MarkNotificationReadResponse = zod.object({
+  "id": zod.int(),
+  "recipientUserId": zod.string(),
+  "actorUserId": zod.string().nullable(),
+  "itemId": zod.int().nullable(),
+  "taskId": zod.int().nullable(),
+  "orderId": zod.int().nullable(),
+  "kind": zod.string(),
+  "message": zod.string(),
+  "readAt": zod.coerce.date().nullable(),
+  "createdAt": zod.coerce.date()
+})
 
 
 /**
@@ -1349,6 +1757,8 @@ export const updateOrderItemBodyAssignmentNotesMax = 2000;
 
 export const updateOrderItemBodyReassignmentReasonMax = 1000;
 
+export const updateOrderItemBodyCancellationReasonMax = 1000;
+
 export const updateOrderItemBodyNotesMax = 2000;
 
 
@@ -1372,6 +1782,7 @@ export const UpdateOrderItemBody = zod.object({
   "assignmentDueDate": zod.coerce.date().nullish(),
   "assignmentNotes": zod.string().max(updateOrderItemBodyAssignmentNotesMax).nullish(),
   "reassignmentReason": zod.string().min(1).max(updateOrderItemBodyReassignmentReasonMax).optional(),
+  "cancellationReason": zod.string().min(1).max(updateOrderItemBodyCancellationReasonMax).optional(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']).optional(),
   "status": zod.enum(['new', 'in_progress', 'ready', 'delivered', 'on_hold', 'cancelled']).optional(),
   "notes": zod.string().max(updateOrderItemBodyNotesMax).nullish()

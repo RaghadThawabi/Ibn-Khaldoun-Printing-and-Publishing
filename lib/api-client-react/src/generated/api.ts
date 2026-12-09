@@ -26,6 +26,7 @@ import type {
 
 import type {
   ActivityEvent,
+  AppNotification,
   AppUser,
   AppUserUpdate,
   Attachment,
@@ -37,11 +38,22 @@ import type {
   CustomerInput,
   CustomerUpdate,
   DashboardSummary,
+  DesignRevision,
+  DesignRevisionDecision,
+  DesignRevisionDecisionInput,
+  DesignRevisionInput,
   DesignerCapability,
   DesignerCapabilityInput,
   DesignerCapabilityUpdate,
   DesignerRecommendations,
+  DesignerRequest,
+  DesignerRequestInformationInput,
+  DesignerRequestInput,
+  DesignerRequestReviewInput,
   DesignerTask,
+  DesignerTaskEvent,
+  DesignerTaskLifecycle,
+  DesignerTaskTransition,
   ErrorEnvelope,
   FindPossibleDuplicateOrdersParams,
   GetProjectBoardParams,
@@ -2602,6 +2614,1098 @@ export function useListDesignerTasks<TData = Awaited<ReturnType<typeof listDesig
 
 
 
+
+export const getTransitionDesignerTaskUrl = (taskId: number,) => {
+
+
+
+
+  return `/api/designer-tasks/${taskId}/transitions`
+}
+
+/**
+ * Allowed transitions: newly_assigned → in_design, paused, cancelled;
+ * in_design → waiting_for_customer_approval, requires_revisions, paused, completed, cancelled;
+ * waiting_for_customer_approval → in_design, requires_revisions, paused, completed, cancelled;
+ * requires_revisions → in_design, paused, cancelled;
+ * paused → its saved prior working state or cancelled. Completed and cancelled are terminal.
+ * Pausing and cancellation require a reason. Resume restores the selected task's saved working state.
+ * @summary Change a task lifecycle state, pause, resume, or cancel it
+ */
+export const transitionDesignerTask = async (taskId: number,
+    designerTaskTransition: DesignerTaskTransition, options?: Parameters<typeof customFetch>[1]): Promise<DesignerTaskLifecycle> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DesignerTaskLifecycle>(getTransitionDesignerTaskUrl(taskId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(designerTaskTransition)
+  }
+);}
+
+
+
+
+
+export const getTransitionDesignerTaskMutationKey = () => ['transitionDesignerTask'] as const;
+
+export const getTransitionDesignerTaskMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof transitionDesignerTask>>, TError,TransitionDesignerTaskMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof transitionDesignerTask>>, TError,TransitionDesignerTaskMutationVariables, TContext> => {
+
+const mutationKey = getTransitionDesignerTaskMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof transitionDesignerTask>>, TransitionDesignerTaskMutationVariables> = (props) => {
+          const {taskId,data} = props ?? {};
+
+          return  transitionDesignerTask(taskId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TransitionDesignerTaskMutationResult = NonNullable<Awaited<ReturnType<typeof transitionDesignerTask>>>
+    export type TransitionDesignerTaskMutationBody = BodyType<DesignerTaskTransition>
+    export type TransitionDesignerTaskMutationError = ErrorType<ErrorEnvelope>
+    export type TransitionDesignerTaskMutationVariables = {taskId: number;data: BodyType<DesignerTaskTransition>}
+
+    /**
+ * @summary Change a task lifecycle state, pause, resume, or cancel it
+ */
+export const useTransitionDesignerTask = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof transitionDesignerTask>>, TError,TransitionDesignerTaskMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof transitionDesignerTask>>,
+        TError,
+        TransitionDesignerTaskMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTransitionDesignerTaskMutationOptions(options), queryClient);
+    }
+
+export const getListDesignerTaskEventsUrl = (taskId: number,) => {
+
+
+
+
+  return `/api/designer-tasks/${taskId}/events`
+}
+
+/**
+ * @summary Read retained task lifecycle and pause or resume history
+ */
+export const listDesignerTaskEvents = async (taskId: number, options?: Parameters<typeof customFetch>[1]): Promise<DesignerTaskEvent[]> => {
+
+  return customFetch<DesignerTaskEvent[]>(getListDesignerTaskEventsUrl(taskId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDesignerTaskEventsQueryKey = (taskId: number,) => {
+    return [
+    `/api/designer-tasks/${taskId}/events`
+    ] as const;
+    }
+
+
+export const getListDesignerTaskEventsQueryOptions = <TData = Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError = ErrorType<unknown>>(taskId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDesignerTaskEventsQueryKey(taskId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDesignerTaskEvents>>> = ({ signal }) => listDesignerTaskEvents(taskId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: taskId !== null && taskId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListDesignerTaskEventsQueryResult = NonNullable<Awaited<ReturnType<typeof listDesignerTaskEvents>>>
+export type ListDesignerTaskEventsQueryError = ErrorType<unknown>
+
+
+export function useListDesignerTaskEvents<TData = Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError = ErrorType<unknown>>(
+ taskId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDesignerTaskEvents>>,
+          TError,
+          Awaited<ReturnType<typeof listDesignerTaskEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDesignerTaskEvents<TData = Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError = ErrorType<unknown>>(
+ taskId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDesignerTaskEvents>>,
+          TError,
+          Awaited<ReturnType<typeof listDesignerTaskEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDesignerTaskEvents<TData = Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError = ErrorType<unknown>>(
+ taskId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read retained task lifecycle and pause or resume history
+ */
+
+export function useListDesignerTaskEvents<TData = Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError = ErrorType<unknown>>(
+ taskId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerTaskEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListDesignerTaskEventsQueryOptions(taskId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListDesignRevisionsUrl = (itemId: number,) => {
+
+
+
+
+  return `/api/order-items/${itemId}/revisions`
+}
+
+/**
+ * @summary List immutable design revisions and their review decisions
+ */
+export const listDesignRevisions = async (itemId: number, options?: Parameters<typeof customFetch>[1]): Promise<DesignRevision[]> => {
+
+  return customFetch<DesignRevision[]>(getListDesignRevisionsUrl(itemId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDesignRevisionsQueryKey = (itemId: number,) => {
+    return [
+    `/api/order-items/${itemId}/revisions`
+    ] as const;
+    }
+
+
+export const getListDesignRevisionsQueryOptions = <TData = Awaited<ReturnType<typeof listDesignRevisions>>, TError = ErrorType<unknown>>(itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignRevisions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDesignRevisionsQueryKey(itemId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDesignRevisions>>> = ({ signal }) => listDesignRevisions(itemId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: itemId !== null && itemId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDesignRevisions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListDesignRevisionsQueryResult = NonNullable<Awaited<ReturnType<typeof listDesignRevisions>>>
+export type ListDesignRevisionsQueryError = ErrorType<unknown>
+
+
+export function useListDesignRevisions<TData = Awaited<ReturnType<typeof listDesignRevisions>>, TError = ErrorType<unknown>>(
+ itemId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignRevisions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDesignRevisions>>,
+          TError,
+          Awaited<ReturnType<typeof listDesignRevisions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDesignRevisions<TData = Awaited<ReturnType<typeof listDesignRevisions>>, TError = ErrorType<unknown>>(
+ itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignRevisions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDesignRevisions>>,
+          TError,
+          Awaited<ReturnType<typeof listDesignRevisions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDesignRevisions<TData = Awaited<ReturnType<typeof listDesignRevisions>>, TError = ErrorType<unknown>>(
+ itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignRevisions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List immutable design revisions and their review decisions
+ */
+
+export function useListDesignRevisions<TData = Awaited<ReturnType<typeof listDesignRevisions>>, TError = ErrorType<unknown>>(
+ itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignRevisions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListDesignRevisionsQueryOptions(itemId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateDesignRevisionUrl = (itemId: number,) => {
+
+
+
+
+  return `/api/order-items/${itemId}/revisions`
+}
+
+/**
+ * @summary Add a new immutable revision from an attached private file
+ */
+export const createDesignRevision = async (itemId: number,
+    designRevisionInput: DesignRevisionInput, options?: Parameters<typeof customFetch>[1]): Promise<DesignRevision> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DesignRevision>(getCreateDesignRevisionUrl(itemId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(designRevisionInput)
+  }
+);}
+
+
+
+
+
+export const getCreateDesignRevisionMutationKey = () => ['createDesignRevision'] as const;
+
+export const getCreateDesignRevisionMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDesignRevision>>, TError,CreateDesignRevisionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createDesignRevision>>, TError,CreateDesignRevisionMutationVariables, TContext> => {
+
+const mutationKey = getCreateDesignRevisionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createDesignRevision>>, CreateDesignRevisionMutationVariables> = (props) => {
+          const {itemId,data} = props ?? {};
+
+          return  createDesignRevision(itemId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateDesignRevisionMutationResult = NonNullable<Awaited<ReturnType<typeof createDesignRevision>>>
+    export type CreateDesignRevisionMutationBody = BodyType<DesignRevisionInput>
+    export type CreateDesignRevisionMutationError = ErrorType<unknown>
+    export type CreateDesignRevisionMutationVariables = {itemId: number;data: BodyType<DesignRevisionInput>}
+
+    /**
+ * @summary Add a new immutable revision from an attached private file
+ */
+export const useCreateDesignRevision = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDesignRevision>>, TError,CreateDesignRevisionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createDesignRevision>>,
+        TError,
+        CreateDesignRevisionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateDesignRevisionMutationOptions(options), queryClient);
+    }
+
+export const getEnsureDesignerTaskUrl = (itemId: number,) => {
+
+
+
+
+  return `/api/order-items/${itemId}/tasks`
+}
+
+/**
+ * @summary Create a task for an assigned item when it has no active task record
+ */
+export const ensureDesignerTask = async (itemId: number, options?: Parameters<typeof customFetch>[1]): Promise<DesignerTaskLifecycle> => {
+
+  return customFetch<DesignerTaskLifecycle>(getEnsureDesignerTaskUrl(itemId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getEnsureDesignerTaskMutationKey = () => ['ensureDesignerTask'] as const;
+
+export const getEnsureDesignerTaskMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ensureDesignerTask>>, TError,EnsureDesignerTaskMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof ensureDesignerTask>>, TError,EnsureDesignerTaskMutationVariables, TContext> => {
+
+const mutationKey = getEnsureDesignerTaskMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof ensureDesignerTask>>, EnsureDesignerTaskMutationVariables> = (props) => {
+          const {itemId} = props ?? {};
+
+          return  ensureDesignerTask(itemId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EnsureDesignerTaskMutationResult = NonNullable<Awaited<ReturnType<typeof ensureDesignerTask>>>
+
+    export type EnsureDesignerTaskMutationError = ErrorType<unknown>
+    export type EnsureDesignerTaskMutationVariables = {itemId: number}
+
+    /**
+ * @summary Create a task for an assigned item when it has no active task record
+ */
+export const useEnsureDesignerTask = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ensureDesignerTask>>, TError,EnsureDesignerTaskMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof ensureDesignerTask>>,
+        TError,
+        EnsureDesignerTaskMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEnsureDesignerTaskMutationOptions(options), queryClient);
+    }
+
+export const getRecordDesignRevisionDecisionUrl = (revisionId: number,) => {
+
+
+
+
+  return `/api/design-revisions/${revisionId}/decisions`
+}
+
+/**
+ * @summary Record customer, management, or technical review for one revision
+ */
+export const recordDesignRevisionDecision = async (revisionId: number,
+    designRevisionDecisionInput: DesignRevisionDecisionInput, options?: Parameters<typeof customFetch>[1]): Promise<DesignRevisionDecision> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DesignRevisionDecision>(getRecordDesignRevisionDecisionUrl(revisionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(designRevisionDecisionInput)
+  }
+);}
+
+
+
+
+
+export const getRecordDesignRevisionDecisionMutationKey = () => ['recordDesignRevisionDecision'] as const;
+
+export const getRecordDesignRevisionDecisionMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordDesignRevisionDecision>>, TError,RecordDesignRevisionDecisionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordDesignRevisionDecision>>, TError,RecordDesignRevisionDecisionMutationVariables, TContext> => {
+
+const mutationKey = getRecordDesignRevisionDecisionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordDesignRevisionDecision>>, RecordDesignRevisionDecisionMutationVariables> = (props) => {
+          const {revisionId,data} = props ?? {};
+
+          return  recordDesignRevisionDecision(revisionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordDesignRevisionDecisionMutationResult = NonNullable<Awaited<ReturnType<typeof recordDesignRevisionDecision>>>
+    export type RecordDesignRevisionDecisionMutationBody = BodyType<DesignRevisionDecisionInput>
+    export type RecordDesignRevisionDecisionMutationError = ErrorType<unknown>
+    export type RecordDesignRevisionDecisionMutationVariables = {revisionId: number;data: BodyType<DesignRevisionDecisionInput>}
+
+    /**
+ * @summary Record customer, management, or technical review for one revision
+ */
+export const useRecordDesignRevisionDecision = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordDesignRevisionDecision>>, TError,RecordDesignRevisionDecisionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof recordDesignRevisionDecision>>,
+        TError,
+        RecordDesignRevisionDecisionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRecordDesignRevisionDecisionMutationOptions(options), queryClient);
+    }
+
+export const getListDesignerRequestsUrl = (itemId: number,) => {
+
+
+
+
+  return `/api/order-items/${itemId}/designer-requests`
+}
+
+/**
+ * @summary List requests for an item to authorized employees
+ */
+export const listDesignerRequests = async (itemId: number, options?: Parameters<typeof customFetch>[1]): Promise<DesignerRequest[]> => {
+
+  return customFetch<DesignerRequest[]>(getListDesignerRequestsUrl(itemId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDesignerRequestsQueryKey = (itemId: number,) => {
+    return [
+    `/api/order-items/${itemId}/designer-requests`
+    ] as const;
+    }
+
+
+export const getListDesignerRequestsQueryOptions = <TData = Awaited<ReturnType<typeof listDesignerRequests>>, TError = ErrorType<unknown>>(itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerRequests>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDesignerRequestsQueryKey(itemId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDesignerRequests>>> = ({ signal }) => listDesignerRequests(itemId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: itemId !== null && itemId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDesignerRequests>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListDesignerRequestsQueryResult = NonNullable<Awaited<ReturnType<typeof listDesignerRequests>>>
+export type ListDesignerRequestsQueryError = ErrorType<unknown>
+
+
+export function useListDesignerRequests<TData = Awaited<ReturnType<typeof listDesignerRequests>>, TError = ErrorType<unknown>>(
+ itemId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerRequests>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDesignerRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listDesignerRequests>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDesignerRequests<TData = Awaited<ReturnType<typeof listDesignerRequests>>, TError = ErrorType<unknown>>(
+ itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerRequests>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDesignerRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listDesignerRequests>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDesignerRequests<TData = Awaited<ReturnType<typeof listDesignerRequests>>, TError = ErrorType<unknown>>(
+ itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerRequests>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List requests for an item to authorized employees
+ */
+
+export function useListDesignerRequests<TData = Awaited<ReturnType<typeof listDesignerRequests>>, TError = ErrorType<unknown>>(
+ itemId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDesignerRequests>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListDesignerRequestsQueryOptions(itemId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateDesignerRequestUrl = (itemId: number,) => {
+
+
+
+
+  return `/api/order-items/${itemId}/designer-requests`
+}
+
+/**
+ * @summary Submit additional work or a modification request
+ */
+export const createDesignerRequest = async (itemId: number,
+    designerRequestInput: DesignerRequestInput, options?: Parameters<typeof customFetch>[1]): Promise<DesignerRequest> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DesignerRequest>(getCreateDesignerRequestUrl(itemId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(designerRequestInput)
+  }
+);}
+
+
+
+
+
+export const getCreateDesignerRequestMutationKey = () => ['createDesignerRequest'] as const;
+
+export const getCreateDesignerRequestMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDesignerRequest>>, TError,CreateDesignerRequestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createDesignerRequest>>, TError,CreateDesignerRequestMutationVariables, TContext> => {
+
+const mutationKey = getCreateDesignerRequestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createDesignerRequest>>, CreateDesignerRequestMutationVariables> = (props) => {
+          const {itemId,data} = props ?? {};
+
+          return  createDesignerRequest(itemId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateDesignerRequestMutationResult = NonNullable<Awaited<ReturnType<typeof createDesignerRequest>>>
+    export type CreateDesignerRequestMutationBody = BodyType<DesignerRequestInput>
+    export type CreateDesignerRequestMutationError = ErrorType<unknown>
+    export type CreateDesignerRequestMutationVariables = {itemId: number;data: BodyType<DesignerRequestInput>}
+
+    /**
+ * @summary Submit additional work or a modification request
+ */
+export const useCreateDesignerRequest = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDesignerRequest>>, TError,CreateDesignerRequestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createDesignerRequest>>,
+        TError,
+        CreateDesignerRequestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateDesignerRequestMutationOptions(options), queryClient);
+    }
+
+export const getReviewDesignerRequestUrl = (requestId: number,) => {
+
+
+
+
+  return `/api/designer-requests/${requestId}/review`
+}
+
+/**
+ * @summary Approve, reject, or request information on designer work
+ */
+export const reviewDesignerRequest = async (requestId: number,
+    designerRequestReviewInput: DesignerRequestReviewInput, options?: Parameters<typeof customFetch>[1]): Promise<DesignerRequest> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DesignerRequest>(getReviewDesignerRequestUrl(requestId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(designerRequestReviewInput)
+  }
+);}
+
+
+
+
+
+export const getReviewDesignerRequestMutationKey = () => ['reviewDesignerRequest'] as const;
+
+export const getReviewDesignerRequestMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewDesignerRequest>>, TError,ReviewDesignerRequestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reviewDesignerRequest>>, TError,ReviewDesignerRequestMutationVariables, TContext> => {
+
+const mutationKey = getReviewDesignerRequestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reviewDesignerRequest>>, ReviewDesignerRequestMutationVariables> = (props) => {
+          const {requestId,data} = props ?? {};
+
+          return  reviewDesignerRequest(requestId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReviewDesignerRequestMutationResult = NonNullable<Awaited<ReturnType<typeof reviewDesignerRequest>>>
+    export type ReviewDesignerRequestMutationBody = BodyType<DesignerRequestReviewInput>
+    export type ReviewDesignerRequestMutationError = ErrorType<unknown>
+    export type ReviewDesignerRequestMutationVariables = {requestId: number;data: BodyType<DesignerRequestReviewInput>}
+
+    /**
+ * @summary Approve, reject, or request information on designer work
+ */
+export const useReviewDesignerRequest = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewDesignerRequest>>, TError,ReviewDesignerRequestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reviewDesignerRequest>>,
+        TError,
+        ReviewDesignerRequestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReviewDesignerRequestMutationOptions(options), queryClient);
+    }
+
+export const getRespondToDesignerRequestInformationUrl = (requestId: number,) => {
+
+
+
+
+  return `/api/designer-requests/${requestId}/information`
+}
+
+/**
+ * @summary Reply to management's request for more information
+ */
+export const respondToDesignerRequestInformation = async (requestId: number,
+    designerRequestInformationInput: DesignerRequestInformationInput, options?: Parameters<typeof customFetch>[1]): Promise<DesignerRequest> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DesignerRequest>(getRespondToDesignerRequestInformationUrl(requestId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(designerRequestInformationInput)
+  }
+);}
+
+
+
+
+
+export const getRespondToDesignerRequestInformationMutationKey = () => ['respondToDesignerRequestInformation'] as const;
+
+export const getRespondToDesignerRequestInformationMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof respondToDesignerRequestInformation>>, TError,RespondToDesignerRequestInformationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof respondToDesignerRequestInformation>>, TError,RespondToDesignerRequestInformationMutationVariables, TContext> => {
+
+const mutationKey = getRespondToDesignerRequestInformationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof respondToDesignerRequestInformation>>, RespondToDesignerRequestInformationMutationVariables> = (props) => {
+          const {requestId,data} = props ?? {};
+
+          return  respondToDesignerRequestInformation(requestId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RespondToDesignerRequestInformationMutationResult = NonNullable<Awaited<ReturnType<typeof respondToDesignerRequestInformation>>>
+    export type RespondToDesignerRequestInformationMutationBody = BodyType<DesignerRequestInformationInput>
+    export type RespondToDesignerRequestInformationMutationError = ErrorType<unknown>
+    export type RespondToDesignerRequestInformationMutationVariables = {requestId: number;data: BodyType<DesignerRequestInformationInput>}
+
+    /**
+ * @summary Reply to management's request for more information
+ */
+export const useRespondToDesignerRequestInformation = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof respondToDesignerRequestInformation>>, TError,RespondToDesignerRequestInformationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof respondToDesignerRequestInformation>>,
+        TError,
+        RespondToDesignerRequestInformationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRespondToDesignerRequestInformationMutationOptions(options), queryClient);
+    }
+
+export const getListNotificationsUrl = () => {
+
+
+
+
+  return `/api/notifications`
+}
+
+/**
+ * @summary List the signed-in user's in-app notifications
+ */
+export const listNotifications = async ( options?: Parameters<typeof customFetch>[1]): Promise<AppNotification[]> => {
+
+  return customFetch<AppNotification[]>(getListNotificationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListNotificationsQueryKey = () => {
+    return [
+    `/api/notifications`
+    ] as const;
+    }
+
+
+export const getListNotificationsQueryOptions = <TData = Awaited<ReturnType<typeof listNotifications>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListNotificationsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listNotifications>>> = ({ signal }) => listNotifications({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListNotificationsQueryResult = NonNullable<Awaited<ReturnType<typeof listNotifications>>>
+export type ListNotificationsQueryError = ErrorType<unknown>
+
+
+export function useListNotifications<TData = Awaited<ReturnType<typeof listNotifications>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listNotifications>>,
+          TError,
+          Awaited<ReturnType<typeof listNotifications>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNotifications<TData = Awaited<ReturnType<typeof listNotifications>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listNotifications>>,
+          TError,
+          Awaited<ReturnType<typeof listNotifications>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNotifications<TData = Awaited<ReturnType<typeof listNotifications>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List the signed-in user's in-app notifications
+ */
+
+export function useListNotifications<TData = Awaited<ReturnType<typeof listNotifications>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListNotificationsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getMarkNotificationReadUrl = (notificationId: number,) => {
+
+
+
+
+  return `/api/notifications/${notificationId}/read`
+}
+
+/**
+ * @summary Mark a recipient-owned notification as read
+ */
+export const markNotificationRead = async (notificationId: number, options?: Parameters<typeof customFetch>[1]): Promise<AppNotification> => {
+
+  return customFetch<AppNotification>(getMarkNotificationReadUrl(notificationId),
+  {
+    ...options,
+    method: 'PATCH'
+
+
+  }
+);}
+
+
+
+
+
+export const getMarkNotificationReadMutationKey = () => ['markNotificationRead'] as const;
+
+export const getMarkNotificationReadMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markNotificationRead>>, TError,MarkNotificationReadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof markNotificationRead>>, TError,MarkNotificationReadMutationVariables, TContext> => {
+
+const mutationKey = getMarkNotificationReadMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof markNotificationRead>>, MarkNotificationReadMutationVariables> = (props) => {
+          const {notificationId} = props ?? {};
+
+          return  markNotificationRead(notificationId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MarkNotificationReadMutationResult = NonNullable<Awaited<ReturnType<typeof markNotificationRead>>>
+
+    export type MarkNotificationReadMutationError = ErrorType<unknown>
+    export type MarkNotificationReadMutationVariables = {notificationId: number}
+
+    /**
+ * @summary Mark a recipient-owned notification as read
+ */
+export const useMarkNotificationRead = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markNotificationRead>>, TError,MarkNotificationReadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof markNotificationRead>>,
+        TError,
+        MarkNotificationReadMutationVariables,
+        TContext
+      > => {
+      return useMutation(getMarkNotificationReadMutationOptions(options), queryClient);
+    }
 
 export const getGetOrderUrl = (orderId: number,) => {
 

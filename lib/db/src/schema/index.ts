@@ -303,3 +303,181 @@ export const orderActivity = pgTable(
   },
   (table) => [index("order_activity_order_time_idx").on(table.orderId, table.occurredAt)],
 );
+
+// Designer workflow records are additive and deliberately separate from item,
+// design, and production statuses.
+export const designerTasks = pgTable(
+  "designer_tasks",
+  {
+    id: serial("id").primaryKey(),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => orderItems.id, { onDelete: "restrict" }),
+    designerUserId: text("designer_user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    status: varchar("status", { length: 40 }).notNull().default("newly_assigned"),
+    pausedFromStatus: varchar("paused_from_status", { length: 40 }),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("designer_tasks_item_idx").on(table.itemId, table.createdAt),
+    index("designer_tasks_user_status_idx").on(table.designerUserId, table.status),
+  ],
+);
+
+export const designerTaskEvents = pgTable(
+  "designer_task_events",
+  {
+    id: serial("id").primaryKey(),
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => designerTasks.id, { onDelete: "restrict" }),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => orderItems.id, { onDelete: "restrict" }),
+    designerUserId: text("designer_user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    actorUserId: text("actor_user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    action: varchar("action", { length: 50 }).notNull(),
+    previousStatus: varchar("previous_status", { length: 40 }),
+    nextStatus: varchar("next_status", { length: 40 }),
+    reason: varchar("reason", { length: 1000 }),
+    occurredAt: createdAt(),
+  },
+  (table) => [index("designer_task_events_task_time_idx").on(table.taskId, table.occurredAt)],
+);
+
+export const designRevisions = pgTable(
+  "design_revisions",
+  {
+    id: serial("id").primaryKey(),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => orderItems.id, { onDelete: "restrict" }),
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => designerTasks.id, { onDelete: "restrict" }),
+    revisionNumber: integer("revision_number").notNull(),
+    attachmentId: integer("attachment_id")
+      .notNull()
+      .references(() => orderAttachments.id, { onDelete: "restrict" }),
+    revisionKind: varchar("revision_kind", { length: 30 }).notNull(),
+    notes: varchar("notes", { length: 2000 }),
+    uploadedBy: text("uploaded_by")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("design_revisions_item_number_uq").on(table.itemId, table.revisionNumber),
+    uniqueIndex("design_revisions_attachment_uq").on(table.attachmentId),
+    index("design_revisions_task_idx").on(table.taskId, table.createdAt),
+  ],
+);
+
+export const designRevisionDecisions = pgTable(
+  "design_revision_decisions",
+  {
+    id: serial("id").primaryKey(),
+    revisionId: integer("revision_id")
+      .notNull()
+      .references(() => designRevisions.id, { onDelete: "restrict" }),
+    reviewerType: varchar("reviewer_type", { length: 30 }).notNull(),
+    outcome: varchar("outcome", { length: 40 }).notNull(),
+    actorUserId: text("actor_user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    notes: varchar("notes", { length: 2000 }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("design_revision_decisions_revision_idx").on(table.revisionId, table.reviewerType, table.createdAt),
+  ],
+);
+
+export const designerRequests = pgTable(
+  "designer_requests",
+  {
+    id: serial("id").primaryKey(),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => orderItems.id, { onDelete: "restrict" }),
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => designerTasks.id, { onDelete: "restrict" }),
+    requestType: varchar("request_type", { length: 30 }).notNull(),
+    details: varchar("details", { length: 3000 }).notNull(),
+    status: varchar("status", { length: 30 }).notNull().default("pending"),
+    managementNotes: varchar("management_notes", { length: 2000 }),
+    requestedBy: text("requested_by")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    reviewedBy: text("reviewed_by").references(() => appUsers.id, { onDelete: "restrict" }),
+    integratedTaskId: integer("integrated_task_id").references(() => designerTasks.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index("designer_requests_item_status_idx").on(table.itemId, table.status)],
+);
+
+export const designerRequestFiles = pgTable(
+  "designer_request_files",
+  {
+    requestId: integer("request_id")
+      .notNull()
+      .references(() => designerRequests.id, { onDelete: "restrict" }),
+    attachmentId: integer("attachment_id")
+      .notNull()
+      .references(() => orderAttachments.id, { onDelete: "restrict" }),
+  },
+  (table) => [primaryKey({ columns: [table.requestId, table.attachmentId] })],
+);
+
+export const designerRequestEvents = pgTable(
+  "designer_request_events",
+  {
+    id: serial("id").primaryKey(),
+    requestId: integer("request_id")
+      .notNull()
+      .references(() => designerRequests.id, { onDelete: "restrict" }),
+    actorUserId: text("actor_user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    previousStatus: varchar("previous_status", { length: 30 }),
+    nextStatus: varchar("next_status", { length: 30 }).notNull(),
+    notes: varchar("notes", { length: 2000 }),
+    occurredAt: createdAt(),
+  },
+  (table) => [index("designer_request_events_request_time_idx").on(table.requestId, table.occurredAt)],
+);
+
+export const appNotifications = pgTable(
+  "app_notifications",
+  {
+    id: serial("id").primaryKey(),
+    recipientUserId: text("recipient_user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    actorUserId: text("actor_user_id").references(() => appUsers.id, { onDelete: "set null" }),
+    itemId: integer("item_id").references(() => orderItems.id, { onDelete: "restrict" }),
+    taskId: integer("task_id").references(() => designerTasks.id, { onDelete: "restrict" }),
+    kind: varchar("kind", { length: 50 }).notNull(),
+    message: varchar("message", { length: 1000 }).notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("app_notifications_recipient_time_idx").on(table.recipientUserId, table.createdAt),
+    index("app_notifications_unread_idx").on(table.recipientUserId, table.readAt),
+  ],
+);

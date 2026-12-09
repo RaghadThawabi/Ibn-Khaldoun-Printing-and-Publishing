@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
   GetDesignerRecommendationsResponse,
@@ -8,8 +8,13 @@ import {
 } from "@workspace/api-zod";
 import {
   appUsers,
+  appNotifications,
   db,
+  designRevisionDecisions,
+  designRevisions,
   designerCapabilities,
+  designerTaskEvents,
+  designerTasks,
   orderActivity,
   orderItems,
   orderItemRequiredCapabilities,
@@ -19,6 +24,7 @@ import {
 import { requireAppUser, requireRoles } from "../lib/auth";
 import { getAppUsersByIds, orderForUser, serializeOrderItem } from "../lib/orderData";
 import { recommendDesignersForItem } from "../lib/designerRecommendations";
+import { hasLatestRevisionApprovals } from "../lib/designerWorkflowRules";
 
 const router: IRouter = Router();
 const dateOnly = (value: Date | null | undefined): string | null | undefined =>
@@ -95,6 +101,18 @@ router.patch(
     }
     if (updates.reassignmentReason !== undefined && updates.designerUserId === undefined) {
       res.status(400).json({ error: "A reassignment reason can only accompany a designer change." });
+      return;
+    }
+    if (updates.cancellationReason !== undefined && updates.status !== "cancelled") {
+      res.status(400).json({ error: "A cancellation reason can only accompany item cancellation." });
+      return;
+    }
+    if (
+      updates.status === "cancelled" &&
+      item.status !== "cancelled" &&
+      !updates.cancellationReason?.trim()
+    ) {
+      res.status(400).json({ error: "Enter a reason when cancelling an item." });
       return;
     }
     if (
@@ -205,6 +223,7 @@ router.patch(
     const {
       requiredCapabilityIds: _requiredCapabilityIds,
       reassignmentReason: _reassignmentReason,
+      cancellationReason: _cancellationReason,
       ...itemUpdates
     } = updates;
     const update: Partial<typeof orderItems.$inferInsert> = {
@@ -242,6 +261,41 @@ router.patch(
         .where(eq(orderItems.id, item.id))
         .for("update");
       if (!current) return { missingReason: false, updated: false };
+      if (
+        updates.status === "cancelled" &&
+        current.status !== "cancelled" &&
+        !updates.cancellationReason?.trim()
+      ) {
+        return { missingReason: false, updated: false, cancellationBlocked: true };
+      }
+      if (
+        current.designRequired &&
+        (updates.status === "ready" || updates.productionStatus === "ready")
+      ) {
+        const [latestRevision] = await tx.select()
+          .from(designRevisions)
+          .where(eq(designRevisions.itemId, current.id))
+          .orderBy(desc(designRevisions.revisionNumber))
+          .limit(1);
+        if (!latestRevision) {
+          return { missingReason: false, updated: false, handoffBlocked: true };
+        }
+        const decisionRows = await tx.select()
+          .from(designRevisionDecisions)
+          .where(eq(designRevisionDecisions.revisionId, latestRevision.id))
+          .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id);
+        if (!hasLatestRevisionApprovals(
+          latestRevision.id,
+          decisionRows.map((decision) => ({
+            revisionId: decision.revisionId,
+            reviewerType: decision.reviewerType,
+            outcome: decision.outcome,
+          })),
+          current.designType === "ready_to_print",
+        )) {
+          return { missingReason: false, updated: false, handoffBlocked: true };
+        }
+      }
       const designerAssignmentChanged =
         updates.designerUserId !== undefined &&
         updates.designerUserId !== current.designerUserId;
@@ -271,6 +325,78 @@ router.patch(
             .limit(1))[0] ?? null
         : null;
       await tx.update(orderItems).set(update).where(eq(orderItems.id, current.id));
+      if (designerAssignmentChanged && current.designerUserId) {
+        const [oldTask] = await tx.select().from(designerTasks)
+          .where(and(eq(designerTasks.itemId, current.id), eq(designerTasks.designerUserId, current.designerUserId)))
+          .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id))
+          .limit(1);
+        if (oldTask && !["completed", "cancelled"].includes(oldTask.status)) {
+          await tx.update(designerTasks).set({ status: "cancelled", pausedFromStatus: null, updatedAt: new Date() }).where(eq(designerTasks.id, oldTask.id));
+          await tx.insert(designerTaskEvents).values({
+            taskId: oldTask.id,
+            itemId: current.id,
+            designerUserId: oldTask.designerUserId,
+            actorUserId: actor.id,
+            action: "cancelled",
+            previousStatus: oldTask.status,
+            nextStatus: "cancelled",
+            reason: updates.reassignmentReason?.trim() || null,
+          });
+        }
+        await tx.insert(appNotifications).values({
+          recipientUserId: current.designerUserId,
+          actorUserId: actor.id,
+          itemId: current.id,
+          taskId: oldTask?.id ?? null,
+          kind: updates.designerUserId ? "task_reassigned" : "task_unassigned",
+          message: updates.designerUserId
+            ? `تم إسناد المنتج «${current.productName}» إلى مصمم آخر. السبب: ${updates.reassignmentReason?.trim()}`
+            : `تم إلغاء إسناد المنتج «${current.productName}» منك. السبب: ${updates.reassignmentReason?.trim()}`,
+        });
+      }
+      if (designerAssignmentChanged && updates.designerUserId) {
+        const [createdTask] = await tx.insert(designerTasks).values({
+          itemId: current.id,
+          designerUserId: updates.designerUserId,
+          createdBy: actor.id,
+        }).returning();
+        await tx.insert(designerTaskEvents).values({
+          taskId: createdTask.id,
+          itemId: current.id,
+          designerUserId: updates.designerUserId,
+          actorUserId: actor.id,
+          action: "assigned",
+          previousStatus: null,
+          nextStatus: "newly_assigned",
+        });
+        await tx.insert(appNotifications).values({
+          recipientUserId: updates.designerUserId,
+          actorUserId: actor.id,
+          itemId: current.id,
+          taskId: createdTask.id,
+          kind: updates.assignmentPriority === "urgent" ? "urgent_assignment" : "task_assigned",
+          message: `تم إسناد المنتج «${current.productName}» إليك${updates.assignmentPriority === "urgent" ? " كأولوية عاجلة" : ""}.`,
+        });
+      }
+      if (
+        !designerAssignmentChanged &&
+        current.designerUserId &&
+        updates.assignmentPriority === "urgent" &&
+        current.assignmentPriority !== "urgent"
+      ) {
+        const [currentTask] = await tx.select().from(designerTasks)
+          .where(and(eq(designerTasks.itemId, current.id), eq(designerTasks.designerUserId, current.designerUserId)))
+          .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id))
+          .limit(1);
+        await tx.insert(appNotifications).values({
+          recipientUserId: current.designerUserId,
+          actorUserId: actor.id,
+          itemId: current.id,
+          taskId: currentTask?.id ?? null,
+          kind: "urgent_assignment",
+          message: `تم رفع أولوية المنتج «${current.productName}» إلى عاجلة.`,
+        });
+      }
       if (requestedCapabilityIds !== undefined) {
         await tx
           .delete(orderItemRequiredCapabilities)
@@ -319,13 +445,25 @@ router.patch(
           orderId: order.id,
           actorUserId: actor.id,
           action: "item_updated",
-          summary: `تم تحديث تفاصيل المنتج أو تقدم العمل: ${current.productName}`,
+          summary: updates.status === "cancelled"
+            ? `تم إلغاء المنتج «${current.productName}». السبب: ${updates.cancellationReason?.trim()}`
+            : `تم تحديث تفاصيل المنتج أو تقدم العمل: ${current.productName}`,
         });
       }
       return { missingReason: false, updated: true };
     });
     if (transactionResult.missingReason) {
       res.status(400).json({ error: "Enter a reason when reassigning or unassigning a designer." });
+      return;
+    }
+    if ("cancellationBlocked" in transactionResult && transactionResult.cancellationBlocked) {
+      res.status(400).json({ error: "Enter a reason when cancelling an item." });
+      return;
+    }
+    if ("handoffBlocked" in transactionResult && transactionResult.handoffBlocked) {
+      res.status(409).json({
+        error: "This item cannot be sent to sorting until customer and management approve the same latest revision; Ready-to-Print items also require technical approval.",
+      });
       return;
     }
     if (!transactionResult.updated) {
