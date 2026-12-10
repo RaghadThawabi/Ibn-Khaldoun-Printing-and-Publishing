@@ -268,8 +268,11 @@ router.patch(
       ) {
         return { missingReason: false, updated: false, cancellationBlocked: true };
       }
+      const effectiveDesignRequired = update.designRequired ?? current.designRequired;
+      const effectiveDesignType =
+        update.designType !== undefined ? update.designType : current.designType;
       if (
-        current.designRequired &&
+        effectiveDesignRequired &&
         (updates.status === "ready" || updates.productionStatus === "ready")
       ) {
         const [latestRevision] = await tx.select()
@@ -291,7 +294,7 @@ router.patch(
             reviewerType: decision.reviewerType,
             outcome: decision.outcome,
           })),
-          current.designType === "ready_to_print",
+          effectiveDesignType === "ready_to_print",
         )) {
           return { missingReason: false, updated: false, handoffBlocked: true };
         }
