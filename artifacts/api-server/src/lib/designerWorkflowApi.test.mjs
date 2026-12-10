@@ -1,0 +1,737 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { after, before, mock, test } from "node:test";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+if (!testDatabaseUrl) {
+  throw new Error("Set TEST_DATABASE_URL to an empty, local PostgreSQL database ending in _test.");
+}
+
+const testDatabase = new URL(testDatabaseUrl);
+const currentDatabase = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : null;
+const localHosts = new Set(["127.0.0.1", "localhost", "::1"]);
+const databaseName = decodeURIComponent(testDatabase.pathname.replace(/^\//, ""));
+if (
+  !localHosts.has(testDatabase.hostname) ||
+  !databaseName.endsWith("_test") ||
+  (currentDatabase &&
+    currentDatabase.hostname === testDatabase.hostname &&
+    currentDatabase.port === testDatabase.port &&
+    currentDatabase.pathname === testDatabase.pathname)
+) {
+  throw new Error("API tests only run against a separate local database whose name ends in _test.");
+}
+
+// Point the database package at the explicitly supplied local test database
+// before importing any API route or database module.
+process.env.DATABASE_URL = testDatabaseUrl;
+process.env.NODE_ENV = "test";
+
+const storedObjects = new Map();
+
+class TestObjectNotFoundError extends Error {}
+
+class TestObjectStorageService {
+  async getObjectEntityUploadURL() {
+    const objectId = randomUUID();
+    const path = `/objects/uploads/${objectId}`;
+    storedObjects.set(path, {
+      bytes: Buffer.from("test-only upload"),
+      contentType: "application/pdf",
+      async getMetadata() {
+        return [{ size: this.bytes.length, contentType: this.contentType }];
+      },
+    });
+    return `https://storage.test.invalid${path}`;
+  }
+
+  normalizeObjectEntityPath(rawPath) {
+    if (rawPath.startsWith("https://storage.test.invalid/")) {
+      return new URL(rawPath).pathname;
+    }
+    return rawPath;
+  }
+
+  async getObjectEntityFile(path) {
+    const object = storedObjects.get(path);
+    if (!object) throw new TestObjectNotFoundError();
+    return object;
+  }
+
+  async downloadObject(object) {
+    return new Response(object.bytes, {
+      headers: {
+        "Content-Type": object.contentType,
+        "Content-Length": String(object.bytes.length),
+      },
+    });
+  }
+}
+
+// The test identity header supplies a Clerk user ID only to this test process.
+// Production requireAppUser/requireRoles and the database-backed permission
+// checks remain real; no app route or authorization code is replaced.
+mock.module("@clerk/express", {
+  exports: {
+    getAuth: (request) => ({ userId: request.get("x-test-clerk-user") || null }),
+    clerkClient: { users: { getUser: async () => { throw new Error("Unexpected Clerk lookup in API tests."); } } },
+  },
+});
+
+const schema = await import("@workspace/db/schema");
+const requireFromDbPackage = createRequire(new URL("../../../../lib/db/package.json", import.meta.url));
+const postgres = requireFromDbPackage("pg");
+const { drizzle } = await import("drizzle-orm/node-postgres");
+const pool = new postgres.Pool({ connectionString: testDatabaseUrl });
+const db = drizzle(pool, { schema });
+
+mock.module("@workspace/db", {
+  exports: { ...schema, db, pool },
+});
+mock.module(import.meta.resolve("./objectStorage.ts"), {
+  exports: {
+    ObjectNotFoundError: TestObjectNotFoundError,
+    ObjectStorageService: TestObjectStorageService,
+  },
+});
+
+let baseUrl;
+let server;
+
+before(async () => {
+  const [existingUser] = await db.select({ id: schema.appUsers.id }).from(schema.appUsers).limit(1);
+  const [existingOrder] = await db.select({ id: schema.orders.id }).from(schema.orders).limit(1);
+  const [existingBranch] = await db.select({ id: schema.branches.id }).from(schema.branches).limit(1);
+  if (existingUser || existingOrder || existingBranch) {
+    throw new Error("TEST_DATABASE_URL must point to an empty, disposable test database.");
+  }
+
+  const express = (await import("express")).default;
+  const [ordersRouter, orderItemsRouter, designerTasksRouter, workflowRouter, storageRouter] =
+    await Promise.all([
+      import("../routes/orders.ts"),
+      import("../routes/order-items.ts"),
+      import("../routes/designer-tasks.ts"),
+      import("../routes/designer-workflow.ts"),
+      import("../routes/storage.ts"),
+    ]);
+
+  const app = express();
+  app.use(express.json());
+  app.use((request, _response, next) => {
+    request.log = { error() {}, warn() {} };
+    next();
+  });
+  app.use(
+    "/api",
+    ordersRouter.default,
+    orderItemsRouter.default,
+    designerTasksRouter.default,
+    workflowRouter.default,
+    storageRouter.default,
+  );
+
+  server = await new Promise((resolve, reject) => {
+    const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
+    listener.once("error", reject);
+  });
+  baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+});
+
+after(async () => {
+  if (server) {
+    server.closeAllConnections();
+    await new Promise((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+  if (pool) await pool.end();
+});
+
+async function request(userId, method, path, body) {
+  const headers = {};
+  if (userId) headers["x-test-clerk-user"] = userId;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+  return { status: response.status, data };
+}
+
+async function createFixture() {
+  const prefix = `api-test-${randomUUID().slice(0, 8)}`;
+  const [branchA, branchB] = await db
+    .insert(schema.branches)
+    .values([{ name: `${prefix}-A` }, { name: `${prefix}-B` }])
+    .returning();
+  const roles = {
+    admin: "admin",
+    managerA: "manager",
+    managerB: "manager",
+    receptionA: "order_reception",
+    designerA: "designer",
+    designerOtherA: "designer",
+    designerB: "designer",
+    productionA: "production_employee",
+    accountantA: "accountant",
+  };
+  const users = Object.fromEntries(
+    Object.entries(roles).map(([key, role]) => [
+      key,
+      {
+        id: `${prefix}-${key}`,
+        email: `${prefix}-${key}@example.test`,
+        firstName: key,
+        lastName: "API Test",
+        role,
+        status: "active",
+      },
+    ]),
+  );
+  await db.insert(schema.appUsers).values(Object.values(users));
+
+  const branchLinks = [
+    ["managerA", branchA.id],
+    ["receptionA", branchA.id],
+    ["designerA", branchA.id],
+    ["designerOtherA", branchA.id],
+    ["productionA", branchA.id],
+    ["accountantA", branchA.id],
+    ["managerB", branchB.id],
+    ["designerB", branchB.id],
+  ].map(([userKey, branchId]) => ({ userId: users[userKey].id, branchId }));
+  await db.insert(schema.userBranches).values(branchLinks);
+
+  const [customer] = await db
+    .insert(schema.customers)
+    .values({ name: `${prefix} customer` })
+    .returning();
+  let orderCounter = 0;
+  const itemIds = [];
+  const orderIds = [];
+  const filePaths = [];
+
+  async function createItem({
+    branchId = branchA.id,
+    designRequired = true,
+    designType = designRequired ? "new_design" : null,
+    designerUserId = designRequired ? users.designerA.id : null,
+    status = "new",
+    productionStatus = "not_started",
+  } = {}) {
+    orderCounter += 1;
+    const [order] = await db
+      .insert(schema.orders)
+      .values({
+        orderNumber: `${prefix}-${orderCounter}`,
+        customerId: customer.id,
+        branchId,
+        source: "phone",
+        createdBy: users.admin.id,
+      })
+      .returning();
+    const [item] = await db
+      .insert(schema.orderItems)
+      .values({
+        orderId: order.id,
+        productName: `${prefix} product ${orderCounter}`,
+        quantity: "1",
+        designRequired,
+        designType,
+        designStatus: designRequired ? "waiting" : "not_required",
+        designerUserId,
+        status,
+        productionStatus,
+      })
+      .returning();
+    orderIds.push(order.id);
+    itemIds.push(item.id);
+    return { order, item };
+  }
+
+  async function createAttachment(orderId, itemId, uploaderId = users.admin.id) {
+    const objectPath = `/objects/uploads/${randomUUID()}`;
+    const bytes = Buffer.from(`isolated API test file ${objectPath}`);
+    const object = {
+      bytes,
+      contentType: "application/pdf",
+      async getMetadata() {
+        return [{ size: bytes.length, contentType: "application/pdf" }];
+      },
+    };
+    storedObjects.set(objectPath, object);
+    filePaths.push(objectPath);
+    const [attachment] = await db
+      .insert(schema.orderAttachments)
+      .values({
+        orderId,
+        itemId,
+        fileName: "test-proof.pdf",
+        objectPath,
+        contentType: "application/pdf",
+        fileSize: bytes.length,
+        uploadedBy: uploaderId,
+      })
+      .returning();
+    return attachment;
+  }
+
+  async function cleanup() {
+    await db.transaction(async (tx) => {
+      const userIds = Object.values(users).map((user) => user.id);
+      const requests = itemIds.length
+        ? await tx.select({ id: schema.designerRequests.id }).from(schema.designerRequests)
+            .where(inArray(schema.designerRequests.itemId, itemIds))
+        : [];
+      const revisions = itemIds.length
+        ? await tx.select({ id: schema.designRevisions.id }).from(schema.designRevisions)
+            .where(inArray(schema.designRevisions.itemId, itemIds))
+        : [];
+      const taskRows = itemIds.length
+        ? await tx.select({ id: schema.designerTasks.id }).from(schema.designerTasks)
+            .where(inArray(schema.designerTasks.itemId, itemIds))
+        : [];
+
+      const notificationFilters = [
+        inArray(schema.appNotifications.recipientUserId, userIds),
+        inArray(schema.appNotifications.actorUserId, userIds),
+      ];
+      if (itemIds.length) notificationFilters.push(inArray(schema.appNotifications.itemId, itemIds));
+      await tx.delete(schema.appNotifications).where(or(...notificationFilters));
+      if (orderIds.length) {
+        await tx.delete(schema.orderActivity).where(inArray(schema.orderActivity.orderId, orderIds));
+      }
+      const requestIds = requests.map(({ id }) => id);
+      if (requestIds.length) {
+        await tx.delete(schema.designerRequestFiles).where(inArray(schema.designerRequestFiles.requestId, requestIds));
+        await tx.delete(schema.designerRequestEvents).where(inArray(schema.designerRequestEvents.requestId, requestIds));
+        await tx.delete(schema.designerRequests).where(inArray(schema.designerRequests.id, requestIds));
+      }
+      const revisionIds = revisions.map(({ id }) => id);
+      if (revisionIds.length) {
+        await tx.delete(schema.designRevisionDecisions).where(inArray(schema.designRevisionDecisions.revisionId, revisionIds));
+        await tx.delete(schema.designRevisions).where(inArray(schema.designRevisions.id, revisionIds));
+      }
+      const taskIds = taskRows.map(({ id }) => id);
+      if (taskIds.length) {
+        await tx.delete(schema.designerTaskEvents).where(inArray(schema.designerTaskEvents.taskId, taskIds));
+        await tx.delete(schema.designerTasks).where(inArray(schema.designerTasks.id, taskIds));
+      }
+      if (orderIds.length) {
+        await tx.delete(schema.orderAttachments).where(inArray(schema.orderAttachments.orderId, orderIds));
+        await tx.delete(schema.orderItems).where(inArray(schema.orderItems.orderId, orderIds));
+        await tx.delete(schema.orders).where(inArray(schema.orders.id, orderIds));
+      }
+      await tx.delete(schema.customers).where(eq(schema.customers.id, customer.id));
+      await tx.delete(schema.userBranches).where(inArray(schema.userBranches.userId, userIds));
+      await tx.delete(schema.appUsers).where(inArray(schema.appUsers.id, userIds));
+      await tx.delete(schema.branches).where(inArray(schema.branches.id, [branchA.id, branchB.id]));
+    });
+    for (const path of filePaths) storedObjects.delete(path);
+  }
+
+  return { prefix, branchA, branchB, users, createItem, createAttachment, cleanup };
+}
+
+async function withFixture(run) {
+  const fixture = await createFixture();
+  try {
+    await run(fixture);
+  } finally {
+    await fixture.cleanup();
+  }
+}
+
+async function createRevision(fixture, orderId, itemId, actorId = fixture.users.designerA.id) {
+  const attachment = await fixture.createAttachment(orderId, itemId);
+  const result = await request(actorId, "POST", `/order-items/${itemId}/revisions`, {
+    attachmentId: attachment.id,
+    revisionKind: "appearance_change",
+    notes: null,
+  });
+  assert.equal(result.status, 201, JSON.stringify(result.data));
+  return result.data;
+}
+
+async function recordDecision(userId, revisionId, reviewerType, outcome) {
+  return request(userId, "POST", `/design-revisions/${revisionId}/decisions`, {
+    reviewerType,
+    outcome,
+  });
+}
+
+async function readItem(itemId) {
+  const [item] = await db.select().from(schema.orderItems).where(eq(schema.orderItems.id, itemId)).limit(1);
+  return item;
+}
+
+const { eq, inArray, or } = await import("drizzle-orm");
+
+test("designer workflow API authorization, isolation, and approval contracts", async (t) => {
+  await t.test("requires an authenticated active app user", () =>
+    withFixture(async (fixture) => {
+      const { item } = await fixture.createItem();
+      const result = await request(null, "GET", "/notifications");
+      assert.equal(result.status, 401);
+
+      const inactiveUser = {
+        id: `${fixture.prefix}-suspended`,
+        email: `${fixture.prefix}-suspended@example.test`,
+        role: "manager",
+        status: "suspended",
+      };
+      await db.insert(schema.appUsers).values(inactiveUser);
+      const suspended = await request(inactiveUser.id, "PATCH", `/order-items/${item.id}`, { notes: "test" });
+      assert.equal(suspended.status, 403);
+      await db.delete(schema.appUsers).where(eq(schema.appUsers.id, inactiveUser.id));
+    }),
+  );
+
+  await t.test("blocks handoff without a revision and until the latest revision has both approvals", () =>
+    withFixture(async (fixture) => {
+      const { item } = await fixture.createItem();
+      const noRevision = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      assert.equal(noRevision.status, 409);
+      const noRevisionProduction = await request(fixture.users.productionA.id, "PATCH", `/order-items/${item.id}`, { productionStatus: "ready" });
+      assert.equal(noRevisionProduction.status, 409);
+      assert.equal((await readItem(item.id)).status, "new");
+
+      const revision = await createRevision(fixture, item.orderId, item.id);
+      const customerDecision = await recordDecision(fixture.users.receptionA.id, revision.id, "customer", "approved");
+      assert.equal(customerDecision.status, 201);
+      const missingManagement = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      assert.equal(missingManagement.status, 409);
+      const managementDecision = await recordDecision(fixture.users.managerA.id, revision.id, "management", "approved");
+      assert.equal(managementDecision.status, 201);
+
+      const allowedProductionUpdate = await request(fixture.users.productionA.id, "PATCH", `/order-items/${item.id}`, { productionStatus: "ready" });
+      assert.equal(allowedProductionUpdate.status, 200, JSON.stringify(allowedProductionUpdate.data));
+      assert.equal((await readItem(item.id)).productionStatus, "ready");
+
+      const managerOnlyItem = await fixture.createItem();
+      const managerOnlyRevision = await createRevision(
+        fixture,
+        managerOnlyItem.order.id,
+        managerOnlyItem.item.id,
+      );
+      assert.equal(
+        (await recordDecision(fixture.users.managerA.id, managerOnlyRevision.id, "management", "approved")).status,
+        201,
+      );
+      const missingCustomer = await request(
+        fixture.users.managerA.id,
+        "PATCH",
+        `/order-items/${managerOnlyItem.item.id}`,
+        { status: "ready" },
+      );
+      assert.equal(missingCustomer.status, 409);
+    }),
+  );
+
+  await t.test("does not accept approvals for an older revision after a newer revision exists", () =>
+    withFixture(async (fixture) => {
+      const { item } = await fixture.createItem();
+      const first = await createRevision(fixture, item.orderId, item.id);
+      assert.equal((await recordDecision(fixture.users.receptionA.id, first.id, "customer", "approved")).status, 201);
+      assert.equal((await recordDecision(fixture.users.managerA.id, first.id, "management", "approved")).status, 201);
+
+      const latest = await createRevision(fixture, item.orderId, item.id);
+      const staleDecision = await recordDecision(fixture.users.managerA.id, first.id, "management", "approved");
+      assert.equal(staleDecision.status, 409);
+      const blocked = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      assert.equal(blocked.status, 409);
+
+      assert.equal((await recordDecision(fixture.users.receptionA.id, latest.id, "customer", "approved")).status, 201);
+      assert.equal((await recordDecision(fixture.users.managerA.id, latest.id, "management", "approved")).status, 201);
+      const allowed = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      assert.equal(allowed.status, 200, JSON.stringify(allowed.data));
+      assert.equal((await readItem(item.id)).status, "ready");
+    }),
+  );
+
+  await t.test("requires assigned-designer technical approval for Ready-to-Print", () =>
+    withFixture(async (fixture) => {
+      const { item } = await fixture.createItem({ designType: "ready_to_print" });
+      const revision = await createRevision(fixture, item.orderId, item.id);
+      assert.equal((await recordDecision(fixture.users.receptionA.id, revision.id, "customer", "approved")).status, 201);
+      assert.equal((await recordDecision(fixture.users.managerA.id, revision.id, "management", "approved")).status, 201);
+
+      const missingTechnical = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      assert.equal(missingTechnical.status, 409);
+      const wrongDesigner = await recordDecision(fixture.users.designerOtherA.id, revision.id, "technical", "approved");
+      assert.equal(wrongDesigner.status, 404);
+      const assignedDesigner = await recordDecision(fixture.users.designerA.id, revision.id, "technical", "approved");
+      assert.equal(assignedDesigner.status, 201);
+      const allowed = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      assert.equal(allowed.status, 200, JSON.stringify(allowed.data));
+    }),
+  );
+
+  await t.test("checks the approval gate when design is enabled in the same ready update", () =>
+    withFixture(async (fixture) => {
+      const { item } = await fixture.createItem({ designRequired: false });
+      const result = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
+        designType: "new_design",
+        status: "ready",
+      });
+      const saved = await readItem(item.id);
+      assert.deepEqual(
+        { responseStatus: result.status, designRequired: saved.designRequired, status: saved.status },
+        { responseStatus: 409, designRequired: false, status: "new" },
+        "Enabling design and marking the item ready together must be rejected without changing the item.",
+      );
+    }),
+  );
+
+  await t.test("checks the approval gate for a same-request production-ready update", () =>
+    withFixture(async (fixture) => {
+      const { item } = await fixture.createItem({ designRequired: false });
+      const result = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
+        designRequired: true,
+        productionStatus: "ready",
+      });
+      const saved = await readItem(item.id);
+      assert.deepEqual(
+        { responseStatus: result.status, designRequired: saved.designRequired, productionStatus: saved.productionStatus },
+        { responseStatus: 409, designRequired: false, productionStatus: "not_started" },
+        "Enabling design and marking production ready together must be rejected without changing the item.",
+      );
+    }),
+  );
+
+  await t.test("enforces role and branch limits on item, revision, and review routes", () =>
+    withFixture(async (fixture) => {
+      const { item } = await fixture.createItem();
+      const wrongBranchManager = await request(fixture.users.managerB.id, "PATCH", `/order-items/${item.id}`, { notes: "out of branch" });
+      assert.equal(wrongBranchManager.status, 404);
+      const wrongRole = await request(fixture.users.accountantA.id, "PATCH", `/order-items/${item.id}`, { notes: "role blocked" });
+      assert.equal(wrongRole.status, 403);
+      const wrongDesigner = await request(fixture.users.designerOtherA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "in_progress" });
+      assert.equal(wrongDesigner.status, 403);
+      const hiddenRevisionList = await request(fixture.users.managerB.id, "GET", `/order-items/${item.id}/revisions`);
+      assert.equal(hiddenRevisionList.status, 404);
+
+      const revision = await createRevision(fixture, item.orderId, item.id);
+      const managerOutsideBranch = await recordDecision(fixture.users.managerB.id, revision.id, "management", "approved");
+      assert.equal(managerOutsideBranch.status, 404);
+      const receptionManagementDecision = await recordDecision(fixture.users.receptionA.id, revision.id, "management", "approved");
+      assert.equal(receptionManagementDecision.status, 403);
+      const designerCustomerDecision = await recordDecision(fixture.users.designerA.id, revision.id, "customer", "approved");
+      assert.equal(designerCustomerDecision.status, 403);
+      const productionReview = await recordDecision(fixture.users.productionA.id, revision.id, "customer", "approved");
+      assert.equal(productionReview.status, 403);
+      assert.equal((await readItem(item.id)).notes, null);
+      const decisionsAfterRejected = await db.select().from(schema.designRevisionDecisions)
+        .where(eq(schema.designRevisionDecisions.revisionId, revision.id));
+      assert.equal(decisionsAfterRejected.length, 0);
+
+      const adminDecision = await recordDecision(fixture.users.admin.id, revision.id, "management", "approved");
+      assert.equal(adminDecision.status, 201);
+    }),
+  );
+
+  await t.test("requires reassignment reasons and rejects designers outside the order branch", () =>
+    withFixture(async (fixture) => {
+      const { order, item } = await fixture.createItem();
+      const createdTask = await request(fixture.users.managerA.id, "POST", `/order-items/${item.id}/tasks`, {});
+      assert.equal(createdTask.status, 201);
+
+      const crossBranch = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
+        designerUserId: fixture.users.designerB.id,
+        reassignmentReason: "test branch isolation",
+      });
+      assert.equal(crossBranch.status, 400);
+      const missingReason = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
+        designerUserId: fixture.users.designerOtherA.id,
+      });
+      assert.equal(missingReason.status, 400);
+      assert.equal((await readItem(item.id)).designerUserId, fixture.users.designerA.id);
+
+      const reassigned = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
+        designerUserId: fixture.users.designerOtherA.id,
+        reassignmentReason: "isolated test reassignment",
+      });
+      assert.equal(reassigned.status, 200, JSON.stringify(reassigned.data));
+      assert.equal((await readItem(item.id)).designerUserId, fixture.users.designerOtherA.id);
+      const tasks = await db.select().from(schema.designerTasks).where(eq(schema.designerTasks.itemId, item.id));
+      assert.equal(tasks.length, 2);
+      assert.equal(tasks.find((task) => task.designerUserId === fixture.users.designerA.id)?.status, "cancelled");
+      assert.equal(tasks.find((task) => task.designerUserId === fixture.users.designerOtherA.id)?.status, "newly_assigned");
+      const reassignmentEvents = await db.select().from(schema.designerTaskEvents)
+        .where(eq(schema.designerTaskEvents.itemId, item.id));
+      assert.ok(reassignmentEvents.some((event) => event.action === "cancelled"));
+      const reassignmentNotifications = await db.select().from(schema.appNotifications)
+        .where(eq(schema.appNotifications.itemId, item.id));
+      assert.ok(reassignmentNotifications.some((notice) =>
+        notice.recipientUserId === fixture.users.designerA.id && notice.kind === "task_reassigned",
+      ));
+      assert.ok(reassignmentNotifications.some((notice) =>
+        notice.recipientUserId === fixture.users.designerOtherA.id && notice.kind === "task_assigned",
+      ));
+      const assignmentActivity = await db.select().from(schema.orderActivity)
+        .where(eq(schema.orderActivity.orderId, order.id));
+      assert.ok(assignmentActivity.some((event) =>
+        event.action === "designer_reassigned" && event.summary.includes("isolated test reassignment"),
+      ));
+
+      const missingUnassignReason = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
+        designerUserId: null,
+      });
+      assert.equal(missingUnassignReason.status, 400);
+      const unassigned = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
+        designerUserId: null,
+        reassignmentReason: "isolated test unassignment",
+      });
+      assert.equal(unassigned.status, 200, JSON.stringify(unassigned.data));
+      assert.equal((await readItem(item.id)).designerUserId, null);
+    }),
+  );
+
+  await t.test("requires a cancellation reason and preserves the item when it is missing", () =>
+    withFixture(async (fixture) => {
+      const { order, item } = await fixture.createItem({ designRequired: false });
+      const missingReason = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "cancelled" });
+      assert.equal(missingReason.status, 400);
+      assert.equal((await readItem(item.id)).status, "new");
+      const cancelled = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
+        status: "cancelled",
+        cancellationReason: "isolated test cancellation",
+      });
+      assert.equal(cancelled.status, 200, JSON.stringify(cancelled.data));
+      assert.equal((await readItem(item.id)).status, "cancelled");
+      const activity = await db.select().from(schema.orderActivity)
+        .where(eq(schema.orderActivity.orderId, order.id));
+      assert.ok(activity.some((event) =>
+        event.action === "item_updated" && event.summary.includes("isolated test cancellation"),
+      ));
+    }),
+  );
+
+  await t.test("integrates an approved designer request once and scopes its notifications to recipients", () =>
+    withFixture(async (fixture) => {
+      const { item } = await fixture.createItem();
+      const submitted = await request(fixture.users.designerA.id, "POST", `/order-items/${item.id}/designer-requests`, {
+        requestType: "additional_work",
+        details: "isolated API test request",
+      });
+      assert.equal(submitted.status, 201, JSON.stringify(submitted.data));
+      const requestId = submitted.data.id;
+
+      const outsideBranchReview = await request(fixture.users.managerB.id, "POST", `/designer-requests/${requestId}/review`, {
+        outcome: "approved",
+      });
+      assert.equal(outsideBranchReview.status, 404);
+      const [approved, repeated] = await Promise.all([
+        request(fixture.users.managerA.id, "POST", `/designer-requests/${requestId}/review`, {
+          outcome: "approved",
+        }),
+        request(fixture.users.managerA.id, "POST", `/designer-requests/${requestId}/review`, {
+          outcome: "approved",
+        }),
+      ]);
+      assert.equal(approved.status, 200, JSON.stringify(approved.data));
+      assert.equal(repeated.status, 200, JSON.stringify(repeated.data));
+      assert.equal(repeated.data.integratedTaskId, approved.data.integratedTaskId);
+      const tasks = await db.select().from(schema.designerTasks).where(eq(schema.designerTasks.itemId, item.id));
+      assert.equal(tasks.length, 1);
+      const events = await db.select().from(schema.designerRequestEvents)
+        .where(eq(schema.designerRequestEvents.requestId, requestId));
+      assert.equal(events.length, 2, "a repeated approval must not duplicate request history");
+
+      const managerAInbox = await request(fixture.users.managerA.id, "GET", "/notifications");
+      const managerBInbox = await request(fixture.users.managerB.id, "GET", "/notifications");
+      const matching = managerAInbox.data.filter((entry) => entry.itemId === item.id);
+      assert.ok(matching.some((entry) => entry.kind === "designer_request"));
+      assert.deepEqual(managerBInbox.data.filter((entry) => entry.itemId === item.id), []);
+      const notification = matching.find((entry) => entry.kind === "designer_request");
+      const otherRecipientRead = await request(fixture.users.managerB.id, "PATCH", `/notifications/${notification.id}/read`, {});
+      assert.equal(otherRecipientRead.status, 404);
+      const recipientRead = await request(fixture.users.managerA.id, "PATCH", `/notifications/${notification.id}/read`, {});
+      assert.equal(recipientRead.status, 200);
+      assert.ok(recipientRead.data.readAt);
+    }),
+  );
+
+  await t.test("scopes private file requests, attachment records, and downloads to branch and assignment", () =>
+    withFixture(async (fixture) => {
+      const { order, item } = await fixture.createItem();
+      const attachment = await fixture.createAttachment(order.id, item.id);
+      const path = attachment.objectPath.replace(/^\/objects\//, "");
+
+      const assignedDesignerDownload = await request(
+        fixture.users.designerA.id,
+        "GET",
+        `/storage/objects/${path}`,
+      );
+      assert.equal(assignedDesignerDownload.status, 200);
+      const managerDownload = await request(
+        fixture.users.managerA.id,
+        "GET",
+        `/storage/objects/${path}`,
+      );
+      assert.equal(managerDownload.status, 200);
+      const wrongDesignerDownload = await request(
+        fixture.users.designerOtherA.id,
+        "GET",
+        `/storage/objects/${path}`,
+      );
+      assert.equal(wrongDesignerDownload.status, 404);
+      const otherBranchDownload = await request(
+        fixture.users.managerB.id,
+        "GET",
+        `/storage/objects/${path}`,
+      );
+      assert.equal(otherBranchDownload.status, 404);
+
+      const assignedUpload = await request(fixture.users.designerA.id, "POST", "/storage/uploads/request-url", {
+        orderId: order.id,
+        itemId: item.id,
+        name: "next-proof.pdf",
+        size: 30,
+        contentType: "application/pdf",
+      });
+      assert.equal(assignedUpload.status, 200, JSON.stringify(assignedUpload.data));
+      const storedUpload = storedObjects.get(assignedUpload.data.objectPath);
+      const attachedByManager = await request(fixture.users.managerA.id, "POST", `/orders/${order.id}/attachments`, {
+        fileName: "manager-added.pdf",
+        objectPath: assignedUpload.data.objectPath,
+        contentType: storedUpload.contentType,
+        fileSize: storedUpload.bytes.length,
+        itemId: item.id,
+      });
+      assert.equal(attachedByManager.status, 201, JSON.stringify(attachedByManager.data));
+      const downloadedNewAttachment = await request(
+        fixture.users.managerA.id,
+        "GET",
+        `/storage/objects/${attachedByManager.data.objectPath.replace(/^\/objects\//, "")}`,
+      );
+      assert.equal(downloadedNewAttachment.status, 200);
+      const wrongDesignerUpload = await request(fixture.users.designerOtherA.id, "POST", "/storage/uploads/request-url", {
+        orderId: order.id,
+        itemId: item.id,
+        name: "wrong-item.pdf",
+        size: 30,
+        contentType: "application/pdf",
+      });
+      assert.equal(wrongDesignerUpload.status, 404);
+      const crossBranchAttach = await request(fixture.users.managerB.id, "POST", `/orders/${order.id}/attachments`, {
+        fileName: "blocked.pdf",
+        objectPath: attachment.objectPath,
+        contentType: "application/pdf",
+        fileSize: attachment.fileSize,
+        itemId: item.id,
+      });
+      assert.equal(crossBranchAttach.status, 404);
+    }),
+  );
+});
