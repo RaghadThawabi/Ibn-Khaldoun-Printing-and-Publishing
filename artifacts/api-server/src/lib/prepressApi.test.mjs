@@ -821,4 +821,332 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     const [reloadedHistorical] = await db.select().from(schema.orders).where(eq(schema.orders.id, historicalOrder.id));
     assert.equal(reloadedHistorical.responsibleUserId, null);
   });
+
+  await t.test("designer dashboard summary returns accurate personal design and prepress counts", async () => {
+    await cleanupAll();
+    const fixture = await setupFixture();
+    const { users, branchA, branchB, customer1 } = fixture;
+
+    // Non-designers cannot call the designer-specific summary endpoint
+    const adminForbidden = await request(users.admin.id, "GET", "/dashboard/designer-summary");
+    assert.equal(adminForbidden.status, 403);
+    const mgrForbidden = await request(users.mgrA.id, "GET", "/dashboard/designer-summary");
+    assert.equal(mgrForbidden.status, 403);
+
+    // Helper to create an order with items in a branch
+    const createOrderWithItem = async (branchId, itemDef, orderOverrides = {}) => {
+      const [ord] = await db
+        .insert(schema.orders)
+        .values({
+          orderNumber: `ORD-DD-${randomUUID().slice(0, 6)}`,
+          branchId,
+          customerId: customer1.id,
+          source: "in_person",
+          createdBy: users.mgrA.id,
+          ...orderOverrides,
+        })
+        .returning();
+      const [it] = await db
+        .insert(schema.orderItems)
+        .values({
+          orderId: ord.id,
+          quantity: "100",
+          designRequired: true,
+          designType: "new_design",
+          ...itemDef,
+        })
+        .returning();
+      return { order: ord, item: it };
+    };
+
+    // Helper to upload an attachment & create a design revision for an item
+    const attachRevision = async (actorId, orderId, itemId, fileName = "design.pdf") => {
+      const upload = await request(actorId, "POST", "/storage/uploads/request-url", {
+        orderId,
+        itemId,
+        name: fileName,
+        size: 28,
+        contentType: "application/pdf",
+      });
+      assert.equal(upload.status, 200, JSON.stringify(upload.data));
+      const att = await request(actorId, "POST", `/orders/${orderId}/attachments`, {
+        itemId,
+        fileName,
+        objectPath: upload.data.objectPath,
+        contentType: "application/pdf",
+        fileSize: 28,
+      });
+      assert.equal(att.status, 201, JSON.stringify(att.data));
+      const rev = await request(actorId, "POST", `/order-items/${itemId}/revisions`, {
+        attachmentId: att.data.id,
+        revisionKind: "appearance_change",
+      });
+      assert.equal(rev.status, 201, JSON.stringify(rev.data));
+      return rev.data;
+    };
+
+    // 1. des1: Not Started (waiting)
+    await createOrderWithItem(branchA.id, {
+      productName: "بطاقة لم تبدأ",
+      designStatus: "waiting",
+      designerUserId: users.des1.id,
+    });
+
+    // 2. des1: In Design (in_progress) — active
+    const inDesignActive = await createOrderWithItem(branchA.id, {
+      productName: "كتالوج قيد التصميم",
+      designStatus: "in_progress",
+      designerUserId: users.des1.id,
+    });
+    const inDesignTask = await request(users.des1.id, "POST", `/order-items/${inDesignActive.item.id}/tasks`);
+    assert.equal(inDesignTask.status, 201);
+    const toInDesign = await request(users.des1.id, "POST", `/designer-tasks/${inDesignTask.data.id}/transitions`, {
+      status: "in_design",
+    });
+    assert.equal(toInDesign.status, 200);
+
+    // 3. des1: In Design -> Paused (must count ONLY in pausedTasksCount, NOT inDesignCount)
+    const pausedItem = await createOrderWithItem(branchA.id, {
+      productName: "فلاير متوقف مؤقتاً",
+      designStatus: "in_progress",
+      designerUserId: users.des1.id,
+    });
+    const pausedTaskRes = await request(users.des1.id, "POST", `/order-items/${pausedItem.item.id}/tasks`);
+    assert.equal(pausedTaskRes.status, 201);
+    await request(users.des1.id, "POST", `/designer-tasks/${pausedTaskRes.data.id}/transitions`, {
+      status: "in_design",
+    });
+    const pauseAction = await request(users.des1.id, "POST", `/designer-tasks/${pausedTaskRes.data.id}/transitions`, {
+      status: "paused",
+      reason: "بانتظار رد العميل",
+    });
+    assert.equal(pauseAction.status, 200);
+
+    // 4. des1: Awaiting Management Approval (under_review)
+    await createOrderWithItem(branchA.id, {
+      productName: "بروشور للموافقة",
+      designStatus: "under_review",
+      designerUserId: users.des1.id,
+    });
+
+    // 5a. des1: Returned for Revision by MANAGEMENT (both design_status=requires_revision & task=requires_revisions -> count ONCE)
+    const mgmtRevItem = await createOrderWithItem(branchA.id, {
+      productName: "تعديل إدارة",
+      designStatus: "in_progress",
+      designerUserId: users.des1.id,
+    });
+    const mgmtRev = await attachRevision(users.des1.id, mgmtRevItem.order.id, mgmtRevItem.item.id, "mgmt.pdf");
+    const mgmtReturn = await request(users.mgrA.id, "POST", `/design-revisions/${mgmtRev.id}/decisions`, {
+      reviewerType: "management",
+      outcome: "returned",
+      notes: "تعديل الهامش",
+    });
+    assert.equal(mgmtReturn.status, 201);
+
+    // 5b. des1: Returned for Revision by CUSTOMER (only designer_tasks.status=requires_revisions; design_status stays in_progress -> count ONCE, NOT in inDesignCount)
+    const custRevItem = await createOrderWithItem(branchA.id, {
+      productName: "تعديل عميل",
+      designStatus: "in_progress",
+      designerUserId: users.des1.id,
+    });
+    const custRev = await attachRevision(users.des1.id, custRevItem.order.id, custRevItem.item.id, "cust.pdf");
+    const custReturn = await request(users.recA.id, "POST", `/design-revisions/${custRev.id}/decisions`, {
+      reviewerType: "customer",
+      outcome: "changes_requested",
+      notes: "تغيير اللون",
+    });
+    assert.equal(custReturn.status, 201);
+
+    // 5c. des1: Returned for Revision by TECHNICAL review (ready_to_print, needs_correction -> count ONCE)
+    const techRevItem = await createOrderWithItem(branchA.id, {
+      productName: "تعديل فني",
+      designType: "ready_to_print",
+      designStatus: "in_progress",
+      designerUserId: users.des1.id,
+    });
+    const techRev = await attachRevision(users.des1.id, techRevItem.order.id, techRevItem.item.id, "tech.pdf");
+    const techReturn = await request(users.des1.id, "POST", `/design-revisions/${techRev.id}/decisions`, {
+      reviewerType: "technical",
+      outcome: "needs_correction",
+      notes: "دقة الطباعة منخفضة",
+    });
+    assert.equal(techReturn.status, 201);
+
+    // 6a. des1: Approved design waiting for sorting (requiresSorting=true, management approved, NOT on plate)
+    const sortingReadyItem = await createOrderWithItem(branchA.id, {
+      productName: "علبة جاهزة للفرز",
+      material: "كرتون 300 غرام",
+      requiresSorting: true,
+      designStatus: "in_progress",
+      designerUserId: users.des1.id,
+    });
+    const sortRev = await attachRevision(users.des1.id, sortingReadyItem.order.id, sortingReadyItem.item.id, "sort1.pdf");
+    const sortApprove = await request(users.mgrA.id, "POST", `/design-revisions/${sortRev.id}/decisions`, {
+      reviewerType: "management",
+      outcome: "approved",
+    });
+    assert.equal(sortApprove.status, 201);
+
+    // 6b. des1: ready_to_print item with management approval ONLY (missing technical approval) -> must NOT count as waiting for sorting
+    const rtpMissingTech = await createOrderWithItem(branchA.id, {
+      productName: "ملف جاهز ينقصه فحص فني",
+      material: "كرتون 300 غرام",
+      requiresSorting: true,
+      designType: "ready_to_print",
+      designStatus: "in_progress",
+      designerUserId: users.des1.id,
+    });
+    const rtpRev = await attachRevision(users.des1.id, rtpMissingTech.order.id, rtpMissingTech.item.id, "rtp.pdf");
+    await request(users.mgrA.id, "POST", `/design-revisions/${rtpRev.id}/decisions`, {
+      reviewerType: "management",
+      outcome: "approved",
+    });
+
+    // 6c. des2: Approved design waiting for sorting in same branch (shared prepress library, NOT des1's personal item)
+    const otherDesignerSortItem = await createOrderWithItem(branchA.id, {
+      productName: "علبة لمصمم آخر",
+      material: "كرتون 300 غرام",
+      requiresSorting: true,
+      designStatus: "in_progress",
+      designerUserId: users.des2.id,
+    });
+    const otherRev = await attachRevision(users.des2.id, otherDesignerSortItem.order.id, otherDesignerSortItem.item.id, "other.pdf");
+    await request(users.mgrA.id, "POST", `/design-revisions/${otherRev.id}/decisions`, {
+      reviewerType: "management",
+      outcome: "approved",
+    });
+
+    // Other exclusions for des1:
+    // - Order where des1 is responsible_user_id (order-level) but item assigned to des2
+    await createOrderWithItem(
+      branchA.id,
+      { productName: "منتج مصمم آخر مع مسؤولية طلب", designStatus: "waiting", designerUserId: users.des2.id },
+      { responsibleUserId: users.des1.id },
+    );
+    // - Cancelled order with item assigned to des1
+    await createOrderWithItem(
+      branchA.id,
+      { productName: "منتج في طلب ملغي", designStatus: "in_progress", designerUserId: users.des1.id },
+      { statusOverride: "cancelled" },
+    );
+    // - Cancelled item assigned to des1
+    await createOrderWithItem(branchA.id, {
+      productName: "منتج ملغي",
+      designStatus: "waiting",
+      status: "cancelled",
+      designerUserId: users.des1.id,
+    });
+    // - Delivered item assigned to des1
+    await createOrderWithItem(branchA.id, {
+      productName: "منتج مسلم",
+      designStatus: "under_review",
+      status: "delivered",
+      designerUserId: users.des1.id,
+    });
+    // - Item assigned to des1 in Branch B (outside des1's branchIds)
+    await createOrderWithItem(branchB.id, {
+      productName: "منتج فرع آخر",
+      designStatus: "waiting",
+      designerUserId: users.des1.id,
+    });
+
+    // 7. Plates:
+    // - des1 preparing plate in branchA (should count)
+    const des1Plate = await request(users.des1.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كرتون 300 غرام",
+    });
+    assert.equal(des1Plate.status, 201);
+    // - des2 preparing plate in branchA (must NOT count for des1)
+    const des2Plate = await request(users.des2.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كرتون 300 غرام",
+    });
+    assert.equal(des2Plate.status, 201);
+    // - des1 plate in branchB (outside branch permission, must NOT count)
+    await db.insert(schema.plates).values({
+      plateCode: `PLT-B-${randomUUID().slice(0, 6)}`,
+      branchId: branchB.id,
+      materialName: "كرتون 300 غرام",
+      status: "preparing",
+      responsibleDesignerId: users.des1.id,
+      createdBy: users.admin.id,
+    });
+    // - des1 ready_for_printing plate in branchA (not preparing, must NOT count)
+    await db.insert(schema.plates).values({
+      plateCode: `PLT-RDY-${randomUUID().slice(0, 6)}`,
+      branchId: branchA.id,
+      materialName: "كرتون 300 غرام",
+      status: "ready_for_printing",
+      responsibleDesignerId: users.des1.id,
+      createdBy: users.des1.id,
+    });
+
+    // Verify des1 initial dashboard counts
+    const summary1 = await request(users.des1.id, "GET", "/dashboard/designer-summary");
+    assert.equal(summary1.status, 200, JSON.stringify(summary1.data));
+    assert.deepEqual(summary1.data, {
+      notStartedCount: 1,
+      inDesignCount: 1,
+      awaitingManagementApprovalCount: 1,
+      returnedForRevisionCount: 3, // management + customer + technical, each counted once
+      pausedTasksCount: 1,
+      approvedWaitingForSortingCount: 1, // excludes rtpMissingTech and des2's library item
+      platesInPreparationCount: 1, // only des1's preparing plate in branchA
+    });
+
+    // Verify des2 sees only their own counts
+    const summaryDes2 = await request(users.des2.id, "GET", "/dashboard/designer-summary");
+    assert.equal(summaryDes2.status, 200);
+    assert.deepEqual(summaryDes2.data, {
+      notStartedCount: 1,
+      inDesignCount: 0,
+      awaitingManagementApprovalCount: 0,
+      returnedForRevisionCount: 0,
+      pausedTasksCount: 0,
+      approvedWaitingForSortingCount: 1,
+      platesInPreparationCount: 1,
+    });
+
+    // Resume the paused task -> leaves pausedTasksCount and returns to inDesignCount
+    const resumeAction = await request(users.des1.id, "POST", `/designer-tasks/${pausedTaskRes.data.id}/transitions`, {
+      status: "in_design",
+    });
+    assert.equal(resumeAction.status, 200);
+
+    // Add des1's sorting-ready item to des1's active plate -> leaves approvedWaitingForSortingCount
+    const addToPlate = await request(users.des1.id, "POST", `/prepress/plates/${des1Plate.data.id}/items`, {
+      itemIds: [sortingReadyItem.item.id],
+    });
+    assert.equal(addToPlate.status, 200, JSON.stringify(addToPlate.data));
+
+    const summaryAfter = await request(users.des1.id, "GET", "/dashboard/designer-summary");
+    assert.equal(summaryAfter.status, 200);
+    assert.deepEqual(summaryAfter.data, {
+      notStartedCount: 1,
+      inDesignCount: 2, // resumed task returned to inDesignCount
+      awaitingManagementApprovalCount: 1,
+      returnedForRevisionCount: 3,
+      pausedTasksCount: 0, // resumed task left pausedTasksCount
+      approvedWaitingForSortingCount: 0, // assigned to active plate
+      platesInPreparationCount: 1,
+    });
+
+    // Verify Admin & Manager general dashboard endpoint remains unchanged
+    const adminSummary = await request(users.admin.id, "GET", "/dashboard/summary");
+    assert.equal(adminSummary.status, 200);
+    assert.equal(typeof adminSummary.data.totalOrders, "number");
+    assert.equal(typeof adminSummary.data.activeOrders, "number");
+    assert.equal(typeof adminSummary.data.ordersAwaitingAssignment, "number");
+    assert.equal(typeof adminSummary.data.readyOrders, "number");
+    assert.equal(typeof adminSummary.data.totalCustomers, "number");
+    assert.equal(typeof adminSummary.data.totalBranches, "number");
+    assert.ok(adminSummary.data.totalOrders >= 14);
+    assert.equal(adminSummary.data.totalBranches, 2);
+
+    const mgrSummary = await request(users.mgrA.id, "GET", "/dashboard/summary");
+    assert.equal(mgrSummary.status, 200);
+    assert.equal(mgrSummary.data.totalBranches, 1);
+    assert.ok(mgrSummary.data.totalOrders < adminSummary.data.totalOrders);
+  });
 });

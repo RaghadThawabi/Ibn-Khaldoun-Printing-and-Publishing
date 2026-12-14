@@ -222,6 +222,16 @@ export type OrderItemPrepressStatus = {
   } | null;
 };
 
+export type DesignerDashboardSummary = {
+  notStartedCount: number;
+  inDesignCount: number;
+  awaitingManagementApprovalCount: number;
+  returnedForRevisionCount: number;
+  pausedTasksCount: number;
+  approvedWaitingForSortingCount: number;
+  platesInPreparationCount: number;
+};
+
 export function normalizeMaterialClient(value: string | null | undefined): string {
   return (value || "")
     .trim()

@@ -33,6 +33,7 @@ import PrepressApprovalsPage from '@/pages/prepress-approvals';
 import PrepressLibraryPage from '@/pages/prepress-library';
 import PrepressPlatesPage from '@/pages/prepress-plates';
 import { OrderItemAddToPlate } from '@/components/order-item-add-to-plate';
+import { DesignerDashboard } from '@/components/designer-dashboard';
 import { prepressFetch, type MaterialEntry, type OrderItemPrepressStatus } from '@/lib/prepress-api';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
@@ -305,9 +306,15 @@ function Protected({ children }: { children: ReactNode }) {
   return <Show when="signed-in"><Shell>{children}</Shell></Show>;
 }
 function Dashboard() {
-  const q = useGetDashboardSummary();
   const profile = useGetMyAppProfile();
-  const canCreateOrder = ['admin', 'manager', 'order_reception'].includes(profile.data?.user?.role || '');
+  const role = profile.data?.user?.role || '';
+  const isDesigner = role === 'designer';
+  if (isDesigner) return <DesignerDashboard />;
+  return <GeneralDashboard role={role} />;
+}
+function GeneralDashboard({ role }: { role: string }) {
+  const q = useGetDashboardSummary();
+  const canCreateOrder = ['admin', 'manager', 'order_reception'].includes(role);
   const data = q.data;
   const metrics = [
     ['إجمالي الطلبات', data?.totalOrders, ClipboardList], ['طلبات قيد التنفيذ', data?.activeOrders, Activity],
