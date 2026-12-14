@@ -189,14 +189,6 @@ router.post(
         return;
       }
     }
-    if (
-      input.responsibleUserId &&
-      !(await validAssignee(input.responsibleUserId, input.branchId))
-    ) {
-      res.status(400).json({ error: "Choose an active employee assigned to this branch." });
-      return;
-    }
-
     const orderId = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(orders)
@@ -206,7 +198,8 @@ router.post(
           branchId: input.branchId,
           source: input.source,
           sourceDetails: input.sourceDetails?.trim() || null,
-          responsibleUserId: input.responsibleUserId ?? null,
+          // Always assign the authenticated creator as the initial responsible person (server-side).
+          responsibleUserId: user.id,
           requestedDeliveryDate: dateOnly(input.requestedDeliveryDate) ?? null,
           notes: input.notes?.trim() || null,
           createdBy: user.id,

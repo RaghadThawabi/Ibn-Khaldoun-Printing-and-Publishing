@@ -746,4 +746,79 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     });
     assert.equal(addCrossBranch.status, 403);
   });
+
+  await t.test("new orders automatically assign the authenticated creator as initial responsible person", async () => {
+    await cleanupAll();
+    const fixture = await setupFixture();
+    const { users, branchA, customer1 } = fixture;
+
+    // Seed a historical order with null responsible_user_id to verify it stays untouched
+    const [historicalOrder] = await db
+      .insert(schema.orders)
+      .values({
+        orderNumber: "ORD-HIST-NULL-1",
+        branchId: branchA.id,
+        customerId: customer1.id,
+        source: "in_person",
+        responsibleUserId: null,
+        createdBy: users.recA.id,
+      })
+      .returning();
+
+    // 1. Admin creating an order becomes its initial responsible person
+    const adminCreate = await request(users.admin.id, "POST", "/orders", {
+      customerId: customer1.id,
+      branchId: branchA.id,
+      source: "in_person",
+      items: [{ productName: "كتالوج إداري", quantity: 100 }],
+    });
+    assert.equal(adminCreate.status, 201, JSON.stringify(adminCreate.data));
+    assert.equal(adminCreate.data.responsibleUser?.id, users.admin.id);
+    const [adminOrderRow] = await db.select().from(schema.orders).where(eq(schema.orders.id, adminCreate.data.id));
+    assert.equal(adminOrderRow.responsibleUserId, users.admin.id);
+    assert.equal(adminOrderRow.createdBy, users.admin.id);
+
+    // 2. Authorized Order Reception user creating an order becomes its initial responsible person
+    const recCreate = await request(users.recA.id, "POST", "/orders", {
+      customerId: customer1.id,
+      branchId: branchA.id,
+      source: "whatsapp",
+      items: [{ productName: "بروشور استقبال", quantity: 200 }],
+    });
+    assert.equal(recCreate.status, 201, JSON.stringify(recCreate.data));
+    assert.equal(recCreate.data.responsibleUser?.id, users.recA.id);
+    const [recOrderRow] = await db.select().from(schema.orders).where(eq(schema.orders.id, recCreate.data.id));
+    assert.equal(recOrderRow.responsibleUserId, users.recA.id);
+    assert.equal(recOrderRow.createdBy, users.recA.id);
+
+    // 3. A frontend-supplied responsibleUserId cannot override the automatic creator assignment
+    const spoofedCreate = await request(users.recA.id, "POST", "/orders", {
+      customerId: customer1.id,
+      branchId: branchA.id,
+      source: "phone",
+      responsibleUserId: users.mgrA.id,
+      items: [{ productName: "فلاير اختبار", quantity: 50 }],
+    });
+    assert.equal(spoofedCreate.status, 201, JSON.stringify(spoofedCreate.data));
+    assert.equal(spoofedCreate.data.responsibleUser?.id, users.recA.id);
+    const [spoofedRow] = await db.select().from(schema.orders).where(eq(schema.orders.id, spoofedCreate.data.id));
+    assert.equal(spoofedRow.responsibleUserId, users.recA.id);
+    assert.equal(spoofedRow.createdBy, users.recA.id);
+
+    // 4. An authorized manager can still change the responsible person afterward
+    const reassignRes = await request(users.mgrA.id, "PATCH", `/orders/${recCreate.data.id}`, {
+      responsibleUserId: users.mgrA.id,
+    });
+    assert.equal(reassignRes.status, 200, JSON.stringify(reassignRes.data));
+    assert.equal(reassignRes.data.responsibleUser?.id, users.mgrA.id);
+
+    // 5. Original creator remains unchanged after reassignment
+    const [afterReassignRow] = await db.select().from(schema.orders).where(eq(schema.orders.id, recCreate.data.id));
+    assert.equal(afterReassignRow.responsibleUserId, users.mgrA.id);
+    assert.equal(afterReassignRow.createdBy, users.recA.id);
+
+    // 6. Existing historical order with null responsible_user_id remains unchanged
+    const [reloadedHistorical] = await db.select().from(schema.orders).where(eq(schema.orders.id, historicalOrder.id));
+    assert.equal(reloadedHistorical.responsibleUserId, null);
+  });
 });
