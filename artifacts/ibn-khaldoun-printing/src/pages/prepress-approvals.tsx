@@ -175,7 +175,7 @@ export default function PrepressApprovalsPage() {
                   data-testid={`button-approve-design-${item.itemId}`}
                 >
                   <CheckCircle2 size={16} />
-                  {item.requiresSorting ? "موافقة للفرز والطباعة" : "موافقة للطباعة المباشرة"}
+                  {item.requiresSorting ? "موافقة على الفرز والطباعة" : "موافقة على التصميم والطباعة المباشرة"}
                 </button>
                 <button
                   type="button"

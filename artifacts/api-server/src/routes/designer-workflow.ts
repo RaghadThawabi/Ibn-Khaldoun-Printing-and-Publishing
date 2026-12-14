@@ -515,6 +515,17 @@ router.post(
       res.status(400).json({ error: "يرجى إدخال سبب واضح عند طلب تعديلات على التصميم." });
       return;
     }
+    if (reviewerType === "management" && outcome === "approved") {
+      const [revAttachment] = await db
+        .select({ id: orderAttachments.id, objectPath: orderAttachments.objectPath })
+        .from(orderAttachments)
+        .where(eq(orderAttachments.id, revision.attachmentId))
+        .limit(1);
+      if (!revAttachment || !revAttachment.objectPath) {
+        res.status(409).json({ error: "لا يمكن اعتماد التصميم بدون ملف تصميم مرفق وفعّال." });
+        return;
+      }
+    }
     const [order] = await db.select({ id: orders.id, branchId: orders.branchId }).from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id)).where(eq(orderItems.id, revision.itemId)).limit(1);
     const savedDecision = await db.transaction(async (tx) => {
       await tx.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.id, revision.itemId)).for("update");

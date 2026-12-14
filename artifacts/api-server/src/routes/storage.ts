@@ -173,15 +173,17 @@ router.post(
       );
     } catch (error) {
       if (error instanceof ObjectNotFoundError) {
-        res.status(400).json({ error: "Upload the file before attaching it to this order." });
+        res.status(400).json({ error: "لم يُعثر على الملف المرفوع في التخزين؛ يرجى إعادة رفع الملف والمحاولة مرة أخرى." });
         return;
       }
       if ((error as { code?: string }).code === "23505") {
-        res.status(409).json({ error: "This file is already attached." });
+        res.status(409).json({ error: "هذا الملف مرفق بالفعل بهذا الطلب." });
         return;
       }
       req.log.error({ err: error }, "Could not save order attachment metadata");
-      res.status(503).json({ error: "The attachment could not be saved. Please try again." });
+      res.status(503).json({
+        error: "تعذّر حفظ بيانات المرفق في التخزين الخاص. يرجى المحاولة مرة أخرى.",
+      });
     }
   },
 );

@@ -27,8 +27,13 @@ type WorkflowPanelProps = {
   existingFiles?: Array<{ id: number; fileName: string }>;
 };
 
-const feedbackText = (error: unknown) =>
-  error instanceof Error ? error.message : 'تعذّر حفظ التغيير. حاول مرة أخرى.';
+const feedbackText = (error: unknown) => {
+  if (error && typeof error === 'object' && 'data' in error) {
+    const data = (error as { data?: { error?: unknown } }).data;
+    if (typeof data?.error === 'string' && data.error.trim()) return data.error;
+  }
+  return error instanceof Error && error.message ? error.message : 'تعذّر حفظ التغيير. حاول مرة أخرى.';
+};
 
 export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
   const { orderId, itemId, productName, designType, designerUserId, currentUserId, role, existingFiles = [] } = props;
@@ -47,6 +52,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
   const requestUpload = useRequestUploadUrl();
   const attach = useAddOrderAttachment();
   const [revisionFile, setRevisionFile] = useState<File | null>(null);
+  const [revisionInputKey, setRevisionInputKey] = useState(0);
   const [revisionKind, setRevisionKind] = useState<'customer_original' | 'technical_correction' | 'appearance_change'>('appearance_change');
   const [revisionNotes, setRevisionNotes] = useState('');
   const [selectedOriginalId, setSelectedOriginalId] = useState('');
@@ -68,6 +74,9 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       qc.invalidateQueries({ queryKey: getListDesignerRequestsQueryKey(itemId) }),
       qc.invalidateQueries({ queryKey: getGetOrderQueryKey(orderId) }),
       qc.invalidateQueries({ queryKey: getListOrderActivityQueryKey(orderId) }),
+      qc.invalidateQueries({ queryKey: ['prepress-order-items-status', orderId] }),
+      qc.invalidateQueries({ queryKey: ['prepress-approval-queue'] }),
+      qc.invalidateQueries({ queryKey: ['prepress-library'] }),
     ]);
   };
 
@@ -97,7 +106,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
 
   const addRevision = async (event: FormEvent) => {
     event.preventDefault();
-    if (!revisionFile) return;
+    if (!revisionFile && !(revisionKind === 'customer_original' && selectedOriginalId)) return;
     setError('');
     setNotice('');
     try {
@@ -109,9 +118,10 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
         data: { attachmentId, revisionKind, notes: revisionNotes || null },
       });
       setRevisionFile(null);
+      setRevisionInputKey((k) => k + 1);
       setSelectedOriginalId('');
       setRevisionNotes('');
-      setNotice('تم حفظ النسخة الجديدة. تحتاج النسخة الجديدة إلى مراجعاتها الخاصة.');
+      setNotice('تم رفع الملف وحفظ النسخة الجديدة بنجاح. يمكنك الآن تغيير حالة التصميم إلى «جاهز لموافقة الإدارة».');
       await refresh();
     } catch (err) {
       setError(feedbackText(err));
@@ -200,7 +210,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       </select></div>
       {revisionKind === 'customer_original' && availableOriginalFiles.length > 0
         ? <div className="field"><label>الملف الأصلي المرفق</label><select className="select" value={selectedOriginalId} onChange={(event) => setSelectedOriginalId(event.target.value)}><option value="">اختر ملفاً من ملفات المنتج</option>{availableOriginalFiles.map((file) => <option value={file.id} key={file.id}>{file.fileName}</option>)}</select><small>يُربط الملف الموجود كما هو؛ لا تُستبدل النسخة الأصلية.</small></div>
-        : <div className="field"><label>ملف النسخة</label><input className="input" type="file" onChange={(event) => setRevisionFile(event.target.files?.[0] || null)} /></div>}
+        : <div className="field"><label>ملف النسخة</label><input key={revisionInputKey} className="input" type="file" onChange={(event) => setRevisionFile(event.target.files?.[0] || null)} /></div>}
       <div className="field"><label>ملاحظات النسخة</label><textarea className="textarea" value={revisionNotes} onChange={(event) => setRevisionNotes(event.target.value)} maxLength={2000} /></div>
       <button className="btn btn-primary" type="submit" disabled={(!revisionFile && !(revisionKind === 'customer_original' && availableOriginalFiles.some(file => String(file.id) === selectedOriginalId))) || createRevision.isPending || attach.isPending || requestUpload.isPending}>
         {createRevision.isPending || attach.isPending || requestUpload.isPending ? 'جارٍ حفظ النسخة...' : 'رفع وحفظ النسخة'}

@@ -1,1 +1,2 @@
 - [Item capability matching](item-capability-matching.md) — Link order items to the existing designer capability catalog; do not create a second skills list.
+- [Replit App Storage GCS client version](object-storage-gcs-version.md) — Keep @google-cloud/storage on ^7.19.0 and google-auth-library on ^9.15.1; v9 breaks Replit sidecar auth with missing Project Id.

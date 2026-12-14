@@ -16,6 +16,7 @@ import {
   designerTaskEvents,
   designerTasks,
   orderActivity,
+  orderAttachments,
   orderItems,
   orderItemRequiredCapabilities,
   orders,
@@ -279,6 +280,25 @@ router.patch(
         update.designType !== undefined ? update.designType : current.designType;
       if (
         effectiveDesignRequired &&
+        updates.designStatus === "under_review" &&
+        current.designStatus !== "under_review"
+      ) {
+        const [latestRevWithFile] = await tx
+          .select({
+            revisionId: designRevisions.id,
+            objectPath: orderAttachments.objectPath,
+          })
+          .from(designRevisions)
+          .innerJoin(orderAttachments, eq(designRevisions.attachmentId, orderAttachments.id))
+          .where(eq(designRevisions.itemId, current.id))
+          .orderBy(desc(designRevisions.revisionNumber))
+          .limit(1);
+        if (!latestRevWithFile || !latestRevWithFile.objectPath) {
+          return { missingReason: false, updated: false, missingRevisionAttachment: true };
+        }
+      }
+      if (
+        effectiveDesignRequired &&
         (updates.status === "ready" || updates.productionStatus === "ready")
       ) {
         const [latestRevision] = await tx.select()
@@ -495,6 +515,12 @@ router.patch(
     }
     if ("cancellationBlocked" in transactionResult && transactionResult.cancellationBlocked) {
       res.status(400).json({ error: "Enter a reason when cancelling an item." });
+      return;
+    }
+    if ("missingRevisionAttachment" in transactionResult && transactionResult.missingRevisionAttachment) {
+      res.status(409).json({
+        error: "يرجى رفع وحفظ ملف التصميم في قسم «النسخ والمراجعات» أولاً قبل إرساله لموافقة الإدارة.",
+      });
       return;
     }
     if ("handoffBlocked" in transactionResult && transactionResult.handoffBlocked) {

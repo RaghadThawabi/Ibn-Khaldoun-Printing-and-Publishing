@@ -503,6 +503,35 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       approveManagement: false,
     });
 
+    // 0. Submitting for management approval without any uploaded design revision is blocked (409)
+    const [noFileOrder] = await db
+      .insert(schema.orders)
+      .values({
+        orderNumber: "ORD-NOFILE-1",
+        branchId: branchA.id,
+        customerId: fixture.customer1.id,
+        source: "in_person",
+        createdBy: users.recA.id,
+      })
+      .returning();
+    const [noFileItem] = await db
+      .insert(schema.orderItems)
+      .values({
+        orderId: noFileOrder.id,
+        productName: "منتج بدون ملف",
+        quantity: "50",
+        designRequired: true,
+        designType: "new_design",
+        designStatus: "in_progress",
+        designerUserId: users.des1.id,
+        requiresSorting: true,
+      })
+      .returning();
+    const blockedSubmit = await request(users.des1.id, "PATCH", `/order-items/${noFileItem.id}`, {
+      designStatus: "under_review",
+    });
+    assert.equal(blockedSubmit.status, 409);
+
     // 1. Designer cannot self-approve directly
     const selfApprove = await request(users.des1.id, "PATCH", `/order-items/${design.item.id}`, {
       designStatus: "approved",
