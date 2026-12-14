@@ -192,16 +192,6 @@ async function getEligibleSortingItemForPlate(
       status: 409 as const,
     };
   }
-  if (
-    plate.printerType?.trim() &&
-    record.item.printerType?.trim() &&
-    plate.printerType.trim().toLowerCase() !== record.item.printerType.trim().toLowerCase()
-  ) {
-    return {
-      error: `نوع الطابعة غير متوافق: البليت مخصص لطابعة "${plate.printerType}" بينما المنتج مخصص لطابعة "${record.item.printerType}".`,
-      status: 409 as const,
-    };
-  }
 
   const [existingActive] = await tx
     .select({ id: plateItems.id, plateId: plateItems.plateId })

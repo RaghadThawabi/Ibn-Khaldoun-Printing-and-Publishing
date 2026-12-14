@@ -625,4 +625,84 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(assignedEntry.sortingStatus, "assigned_to_plate");
     assert.equal(assignedEntry.activePlate.plateCode, createdPlate.data.plateCode);
   });
+
+  await t.test("plate compatibility matches by material only regardless of printer type", async () => {
+    await cleanupAll();
+    const fixture = await setupFixture();
+    const { users, branchA, branchB } = fixture;
+
+    // Plate with material "كرتون" and printerType "طباعة كرتون"
+    const plateRes = await request(users.des1.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كرتون",
+      printerType: "طباعة كرتون",
+      dimensions: "70 × 100 سم",
+    });
+    assert.equal(plateRes.status, 201);
+
+    // Design with SAME material "كرتون" and DIFFERENT printerType "كروت كرتون"
+    const compatibleItem = await fixture.createApprovedOrderItem({
+      designerId: users.des1.id,
+      productName: "كروت كرتون فاخرة",
+      material: "كرتون",
+      printerType: "كروت كرتون",
+      requiresSorting: true,
+      approveManagement: true,
+    });
+
+    // Adding same-material / different-printer-type item MUST succeed
+    const addOk = await request(users.des1.id, "POST", `/prepress/plates/${plateRes.data.id}/items`, {
+      itemIds: [compatibleItem.item.id],
+    });
+    assert.equal(addOk.status, 200, JSON.stringify(addOk.data));
+    assert.equal(addOk.data.items.length, 1);
+    // Original printerType values on plate and item remain preserved
+    assert.equal(addOk.data.printerType, "طباعة كرتون");
+    assert.equal(addOk.data.items[0].printerType, "كروت كرتون");
+
+    // Different material MUST still be rejected (409)
+    const diffMaterialItem = await fixture.createApprovedOrderItem({
+      designerId: users.des1.id,
+      productName: "فلاير كوشيه",
+      material: "كوشيه 300 غرام",
+      printerType: "طباعة كرتون",
+      requiresSorting: true,
+      approveManagement: true,
+    });
+    const addDiffMat = await request(users.des1.id, "POST", `/prepress/plates/${plateRes.data.id}/items`, {
+      itemIds: [diffMaterialItem.item.id],
+    });
+    assert.equal(addDiffMat.status, 409);
+
+    // Cross-branch item with same material MUST still be rejected (403)
+    const [crossBranchOrder] = await db
+      .insert(schema.orders)
+      .values({
+        orderNumber: "ORD-CROSS-B1",
+        branchId: branchB.id,
+        customerId: fixture.customer1.id,
+        source: "in_person",
+        createdBy: users.admin.id,
+      })
+      .returning();
+    const [crossBranchItem] = await db
+      .insert(schema.orderItems)
+      .values({
+        orderId: crossBranchOrder.id,
+        productName: "علبة فرع آخر",
+        material: "كرتون",
+        printerType: "كروت كرتون",
+        quantity: "50",
+        designRequired: true,
+        designType: "new_design",
+        designStatus: "approved",
+        designerUserId: users.desB.id,
+        requiresSorting: true,
+      })
+      .returning();
+    const addCrossBranch = await request(users.des1.id, "POST", `/prepress/plates/${plateRes.data.id}/items`, {
+      itemIds: [crossBranchItem.id],
+    });
+    assert.equal(addCrossBranch.status, 403);
+  });
 });

@@ -79,13 +79,6 @@ export function OrderItemAddToPlate({
   const compatiblePlates = (preparingPlates.data ?? []).filter((plate) => {
     if (plate.branchId !== status.branchId) return false;
     if (!itemNormMaterial || normalizeMaterialClient(plate.materialName) !== itemNormMaterial) return false;
-    if (
-      plate.printerType?.trim() &&
-      status.printerType?.trim() &&
-      plate.printerType.trim().toLowerCase() !== status.printerType.trim().toLowerCase()
-    ) {
-      return false;
-    }
     return true;
   });
 
