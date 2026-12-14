@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import NotFound from '@/pages/not-found';
 import DesignerTasksPage from '@/pages/designer-tasks';
+import DesignerTasksArchivePage from '@/pages/designer-tasks-archive';
 import ProjectBoardPage from '@/pages/project-board';
 import PrepressApprovalsPage from '@/pages/prepress-approvals';
 import PrepressLibraryPage from '@/pages/prepress-library';
@@ -38,7 +39,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { StaffMultiSelect, type StaffMultiSelectOption } from '@/components/team/staff-multi-select';
 import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
-import { designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus } from '@/lib/status-labels';
+import { designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus, selectableDesignStatusKeys } from '@/lib/status-labels';
 import '@/index.css';
 
 const queryClient = new QueryClient();
@@ -216,7 +217,8 @@ function Shell({ children }: { children: ReactNode }) {
     (path === '/prepress/approvals' && !['admin', 'manager'].includes(role)) ||
     (path === '/prepress/library' && !['admin', 'manager', 'designer'].includes(role)) ||
     (path === '/prepress/plates' && !['admin', 'manager', 'designer', 'production_employee'].includes(role)) ||
-    (path === '/designer-tasks' && !canSeeDesignerTasks);
+    (path === '/designer-tasks' && !canSeeDesignerTasks) ||
+    (path === '/designer-tasks/archive' && !['designer', 'admin', 'manager'].includes(role));
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || '';
   return <div className="app-shell" dir="rtl">
     <aside className="sidebar">
@@ -224,6 +226,7 @@ function Shell({ children }: { children: ReactNode }) {
       <nav className="nav-links">
         {visibleNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={`nav-link ${path === href || (href === '/orders' && path.startsWith('/orders') && path !== '/orders/board') ? 'active' : ''}`} data-testid={`link-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}
         {canSeeDesignerTasks && <Link href="/designer-tasks" className={`nav-link ${path === '/designer-tasks' ? 'active' : ''}`} data-testid="link-nav-designer-tasks"><ClipboardCheck size={19} />مهامي التصميمية</Link>}
+        {['designer', 'admin', 'manager'].includes(role) && <Link href="/designer-tasks/archive" className={`nav-link ${path === '/designer-tasks/archive' ? 'active' : ''}`} data-testid="link-nav-designer-tasks-archive"><ClipboardCheck size={19} />أرشيف المهام المنجزة</Link>}
       </nav>
       <div className="sidebar-foot">
         <div style={{ fontWeight: 700, color: '#f5f1e7' }}>{fullName}</div>
@@ -850,9 +853,9 @@ function OrderDetail() {
                 {canEditDesign ? <div className="field">
                   <label htmlFor={`select-design-status-${item.id}`}>حالة التصميم</label>
                   <select id={`select-design-status-${item.id}`} className="select" value={item.designStatus} disabled={!canUpdateThisDesign} onChange={e => void updateItemValue(item.id, 'designStatus', e.target.value)} data-testid={`select-design-status-${item.id}`}>
-                    {Object.entries(designStatusLabels).map(([value, label]) => (
+                    {selectableDesignStatusKeys.map(value => (
                       <option key={value} value={value} disabled={role === 'designer' && value === 'approved' && item.designStatus !== 'approved'}>
-                        {label}{role === 'designer' && value === 'approved' ? ' (بقرار الإدارة فقط)' : ''}
+                        {designStatusLabels[value]}{role === 'designer' && value === 'approved' ? ' (قرار الإدارة فقط)' : ''}
                       </option>
                     ))}
                   </select>
@@ -1253,6 +1256,7 @@ function Router() {
     <Route path="/prepress/library"><Protected><PrepressLibraryPage /></Protected></Route>
     <Route path="/prepress/plates"><Protected><PrepressPlatesPage /></Protected></Route>
     <Route path="/designer-tasks"><Protected><DesignerTasksPage /></Protected></Route>
+    <Route path="/designer-tasks/archive"><Protected><DesignerTasksArchivePage /></Protected></Route>
     <Route path="/customers"><Protected><Customers /></Protected></Route>
     <Route path="/customers/:customerId"><Protected><CustomerRecord /></Protected></Route>
     <Route path="/branches"><Protected><Branches /></Protected></Route>

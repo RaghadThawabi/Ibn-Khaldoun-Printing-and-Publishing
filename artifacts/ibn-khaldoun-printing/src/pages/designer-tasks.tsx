@@ -17,10 +17,10 @@ import {
   useListDesignerTasks,
   useUpdateOrderItem,
 } from '@workspace/api-client-react';
-import { designStatusLabels, displayStageStatus } from '@/lib/status-labels';
+import { designStatusLabels, displayStageStatus, selectableDesignStatusKeys } from '@/lib/status-labels';
 import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 
-const statusOptions = Object.keys(designStatusLabels);
+const statusOptions = [...selectableDesignStatusKeys];
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : 'تعذّر تحديث الحالة. حاول مرة أخرى.';
 
@@ -214,10 +214,15 @@ export default function DesignerTasksPage() {
         <h1>مهامي التصميمية</h1>
         <p>المنتجات المسندة إليك وحالة كل تصميم.</p>
       </div>
-      <div className="designer-task-count" data-testid="text-designer-task-count">
-        <ClipboardCheck size={19} />
-        <span>{visibleTasks.length} مهمة</span>
-        {pausedTaskCount > 0 && <span className="paused-task-count" data-testid="text-paused-task-count">{pausedTaskCount} متوقفة</span>}
+      <div className="inline" style={{ gap: 10, flexWrap: 'wrap' }}>
+        <div className="designer-task-count" data-testid="text-designer-task-count">
+          <ClipboardCheck size={19} />
+          <span>{visibleTasks.length} مهمة</span>
+          {pausedTaskCount > 0 && <span className="paused-task-count" data-testid="text-paused-task-count">{pausedTaskCount} متوقفة</span>}
+        </div>
+        <Link href="/designer-tasks/archive" className="btn btn-outline" data-testid="link-designer-tasks-archive">
+          أرشيف المهام المنجزة
+        </Link>
       </div>
     </div>
 

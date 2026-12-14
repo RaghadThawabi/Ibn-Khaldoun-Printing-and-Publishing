@@ -7,6 +7,14 @@ export const designStatusLabels: Record<string, string> = {
   not_required: 'لا يتطلب تصميم',
 };
 
+export const selectableDesignStatusKeys = [
+  'waiting',
+  'in_progress',
+  'under_review',
+  'requires_revision',
+  'approved',
+] as const;
+
 export const productionStatusLabels: Record<string, string> = {
   not_started: 'لم يبدأ',
   in_progress: 'قيد الإنتاج',

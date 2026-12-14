@@ -1301,6 +1301,15 @@ router.post(
       if (!plate || !canAccessBranch(user, plate.branchId)) {
         return { status: 404 as const, error: "البليت غير موجود." };
       }
+      if (
+        (nextStatus === "printing_in_progress" || nextStatus === "printing_completed") &&
+        user.role !== "admin"
+      ) {
+        return {
+          status: 403 as const,
+          error: "يمكن لمدير النظام فقط تحديث حالة طباعة البليت (قيد الطباعة / اكتملت الطباعة).",
+        };
+      }
       if (nextStatus === "cancelled" && !canEditPlate(plate, user)) {
         return { status: 403 as const, error: "يمكن للمصمم المسؤول أو الإدارة فقط إلغاء البليت." };
       }

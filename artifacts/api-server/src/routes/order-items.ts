@@ -147,6 +147,12 @@ router.patch(
         });
         return;
       }
+      if (updates.designStatus === "not_required") {
+        res.status(403).json({
+          error: "لا يمكن اختيار «لا يتطلب تصميم» كحالة تقدم للتصميم.",
+        });
+        return;
+      }
     } else if (actor.role === "production_employee") {
       if (
         Object.keys(updates).some(

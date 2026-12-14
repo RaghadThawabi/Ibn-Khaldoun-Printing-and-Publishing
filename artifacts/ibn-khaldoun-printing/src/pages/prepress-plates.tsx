@@ -505,7 +505,7 @@ export default function PrepressPlatesPage() {
                       تفويض طباعة عاجلة (بليت غير مكتمل)
                     </button>
                   )}
-                  {plate.status === "ready_for_printing" && (
+                  {plate.status === "ready_for_printing" && role === "admin" && (
                     <button
                       type="button"
                       className="btn btn-primary"
@@ -517,7 +517,7 @@ export default function PrepressPlatesPage() {
                       بدء الطباعة
                     </button>
                   )}
-                  {plate.status === "printing_in_progress" && (
+                  {plate.status === "printing_in_progress" && role === "admin" && (
                     <button
                       type="button"
                       className="btn btn-primary"

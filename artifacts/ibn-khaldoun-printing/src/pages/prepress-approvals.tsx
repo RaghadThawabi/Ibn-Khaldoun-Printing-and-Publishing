@@ -52,6 +52,7 @@ export default function PrepressApprovalsPage() {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["prepress-approval-queue"] }),
         qc.invalidateQueries({ queryKey: ["prepress-library"] }),
+        qc.invalidateQueries({ queryKey: ["designer-tasks-archive"] }),
       ]);
       setFeedback({
         kind: "success",

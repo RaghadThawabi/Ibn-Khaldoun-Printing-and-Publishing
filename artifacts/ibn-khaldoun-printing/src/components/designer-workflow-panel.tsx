@@ -217,7 +217,10 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       </button>
     </form>}
 
-    <h3>طلبات المصمم</h3>
+    <h3>طلبات العمل الإضافي والتوضيحات للإدارة</h3>
+    <p style={{ fontSize: 13, color: '#617270', marginTop: 0, marginBottom: 10, lineHeight: 1.6 }}>
+      يمكنك استخدام هذا القسم لطلب عمل إضافي أو توضيح أو مساعدة من الإدارة. لإرسال التصميم النهائي للموافقة، استخدم قسم «النسخ والمراجعات» وحالة التصميم.
+    </p>
     {requests.isLoading ? <p>جارٍ تحميل الطلبات...</p> : requests.isError
       ? <p role="alert">تعذّر تحميل طلبات المصمم.</p>
       : requests.data?.length
@@ -252,11 +255,11 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
         : <p>لا توجد طلبات عمل إضافي لهذا المنتج.</p>}
 
     {isAssignedDesigner && <form className="workflow-form" onSubmit={submitRequest}>
-      <h4>طلب عمل إضافي أو تعديل</h4>
-      <div className="field"><label>نوع الطلب</label><select className="select" value={requestType} onChange={(event) => setRequestType(event.target.value as typeof requestType)}><option value="additional_work">عمل إضافي</option><option value="modification">تعديل</option></select></div>
+      <h4>إرسال طلب عمل إضافي أو توضيح للإدارة</h4>
+      <div className="field"><label>نوع الطلب</label><select className="select" value={requestType} onChange={(event) => setRequestType(event.target.value as typeof requestType)}><option value="additional_work">عمل إضافي</option><option value="modification">تعديل أو توضيح</option></select></div>
       <div className="field"><label>التفاصيل</label><textarea className="textarea" value={requestDetails} onChange={(event) => setRequestDetails(event.target.value)} required maxLength={3000} /></div>
       <div className="field"><label>ملف مرجعي اختياري</label><input className="input" type="file" onChange={(event) => setRequestFile(event.target.files?.[0] || null)} /></div>
-      <button className="btn btn-outline" type="submit" disabled={!requestDetails.trim() || createRequest.isPending || attach.isPending || requestUpload.isPending}>إرسال الطلب</button>
+      <button className="btn btn-outline" type="submit" disabled={!requestDetails.trim() || createRequest.isPending || attach.isPending || requestUpload.isPending}>إرسال الطلب للإدارة</button>
     </form>}
     {notice && <p role="status" className="designer-task-feedback success">{notice}</p>}
     {error && <p role="alert" className="designer-task-feedback error">{error}</p>}

@@ -390,13 +390,32 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(markReady.data.status, "ready_for_printing");
     assert.equal(markReady.data.isUrgentException, false);
 
-    const startPrint = await request(users.prodA.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
+    // Only Admin can transition plate printing statuses (printing_in_progress / printing_completed)
+    const designerPrintBlocked = await request(users.des2.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
+      status: "printing_in_progress",
+    });
+    assert.equal(designerPrintBlocked.status, 403);
+    const managerPrintBlocked = await request(users.mgrA.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
+      status: "printing_in_progress",
+    });
+    assert.equal(managerPrintBlocked.status, 403);
+    const prodPrintBlocked = await request(users.prodA.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
+      status: "printing_in_progress",
+    });
+    assert.equal(prodPrintBlocked.status, 403);
+
+    const startPrint = await request(users.admin.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
       status: "printing_in_progress",
     });
     assert.equal(startPrint.status, 200);
     assert.equal(startPrint.data.status, "printing_in_progress");
 
-    const completePrint = await request(users.prodA.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
+    const designerCompleteBlocked = await request(users.des2.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
+      status: "printing_completed",
+    });
+    assert.equal(designerCompleteBlocked.status, 403);
+
+    const completePrint = await request(users.admin.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
       status: "printing_completed",
     });
     assert.equal(completePrint.status, 200);
@@ -532,11 +551,15 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     });
     assert.equal(blockedSubmit.status, 409);
 
-    // 1. Designer cannot self-approve directly
+    // 1. Designer cannot self-approve directly or set not_required
     const selfApprove = await request(users.des1.id, "PATCH", `/order-items/${design.item.id}`, {
       designStatus: "approved",
     });
     assert.equal(selfApprove.status, 403);
+    const notReqBlocked = await request(users.des1.id, "PATCH", `/order-items/${design.item.id}`, {
+      designStatus: "not_required",
+    });
+    assert.equal(notReqBlocked.status, 403);
 
     // 2. Designer submits design as "Ready for Management Approval" (under_review)
     const submitRes = await request(users.des1.id, "PATCH", `/order-items/${design.item.id}`, {
@@ -544,6 +567,14 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     });
     assert.equal(submitRes.status, 200);
     assert.equal(submitRes.data.designStatus, "under_review");
+
+    // Task awaiting management approval MUST stay in active designer tasks and NOT be archived prematurely
+    const activeWhilePending = await request(users.des1.id, "GET", "/designer-tasks");
+    assert.equal(activeWhilePending.status, 200);
+    assert.ok(activeWhilePending.data.some((t) => t.itemId === design.item.id));
+    const archiveWhilePending = await request(users.des1.id, "GET", "/designer-tasks/archive");
+    assert.equal(archiveWhilePending.status, 200);
+    assert.ok(!archiveWhilePending.data.some((t) => t.itemId === design.item.id));
 
     // Manager is notified and sees the item in the Management Approval Queue
     const queueRes = await request(users.mgrA.id, "GET", "/prepress/approval-queue");
@@ -591,6 +622,16 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(approved.status, 201);
     const [afterApprove] = await db.select().from(schema.orderItems).where(eq(schema.orderItems.id, design.item.id));
     assert.equal(afterApprove.designStatus, "approved");
+
+    // Once approved, task leaves active designer list and appears in Completed Tasks Archive
+    const activeAfterApprove = await request(users.des1.id, "GET", "/designer-tasks");
+    assert.equal(activeAfterApprove.status, 200);
+    assert.ok(!activeAfterApprove.data.some((t) => t.itemId === design.item.id));
+    const archiveAfterApprove = await request(users.des1.id, "GET", "/designer-tasks/archive");
+    assert.equal(archiveAfterApprove.status, 200);
+    const archivedTask = archiveAfterApprove.data.find((t) => t.itemId === design.item.id);
+    assert.ok(archivedTask, "Approved task must appear in completed tasks archive");
+    assert.equal(archivedTask.latestRevision.id, design.revision.id);
 
     const libRes = await request(users.des2.id, "GET", `/prepress/library?material=${encodeURIComponent("دوبلكس 350")}`);
     assert.equal(libRes.status, 200);
