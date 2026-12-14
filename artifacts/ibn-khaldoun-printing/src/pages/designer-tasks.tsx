@@ -301,7 +301,11 @@ export default function DesignerTasksPage() {
             disabled={updateItem.isPending}
             onChange={event => void updateStatus(task.itemId, task.orderId, event.target.value)}
             data-testid={`select-task-design-status-${task.itemId}`}>
-            {statusOptions.map(value => <option key={value} value={value}>{designStatusLabels[value]}</option>)}
+            {statusOptions.map(value => (
+              <option key={value} value={value} disabled={value === 'approved' && task.designStatus !== 'approved'}>
+                {designStatusLabels[value]}{value === 'approved' ? ' (بقرار الإدارة فقط)' : ''}
+              </option>
+            ))}
           </select>
         </div>
         <TaskLifecycleControls

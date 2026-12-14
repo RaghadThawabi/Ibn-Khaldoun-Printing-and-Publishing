@@ -28,9 +28,11 @@ import {
 import NotFound from '@/pages/not-found';
 import DesignerTasksPage from '@/pages/designer-tasks';
 import ProjectBoardPage from '@/pages/project-board';
+import PrepressApprovalsPage from '@/pages/prepress-approvals';
 import PrepressLibraryPage from '@/pages/prepress-library';
 import PrepressPlatesPage from '@/pages/prepress-plates';
-import { prepressFetch, type MaterialEntry } from '@/lib/prepress-api';
+import { OrderItemAddToPlate } from '@/components/order-item-add-to-plate';
+import { prepressFetch, type MaterialEntry, type OrderItemPrepressStatus } from '@/lib/prepress-api';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -181,6 +183,7 @@ function SignUpPage() { return <div className="welcome-main" style={{ minHeight:
 const navigation = [
   ['/dashboard', 'الرئيسية', LayoutDashboard], ['/orders', 'الطلبات', ClipboardList],
   ['/orders/board', 'لوحة متابعة الطلبات', LayoutGrid],
+  ['/prepress/approvals', 'موافقات التصاميم', ClipboardCheck],
   ['/prepress/library', 'مكتبة الفرز', Library],
   ['/prepress/plates', 'البليتات والفرز', Layers],
   ['/customers', 'العملاء', UsersRound], ['/branches', 'الفروع', Store], ['/team', 'الفريق والصلاحيات', Building2],
@@ -198,6 +201,7 @@ function Shell({ children }: { children: ReactNode }) {
     href === '/branches' ? role === 'admin' :
     href === '/team' ? ['admin', 'manager'].includes(role) :
     href === '/orders/board' ? ['admin', 'manager'].includes(role) :
+    href === '/prepress/approvals' ? ['admin', 'manager'].includes(role) :
     href === '/prepress/library' ? ['admin', 'manager', 'designer'].includes(role) :
     href === '/prepress/plates' ? ['admin', 'manager', 'designer', 'production_employee'].includes(role) :
     true,
@@ -209,6 +213,7 @@ function Shell({ children }: { children: ReactNode }) {
     (path === '/team' && !['admin', 'manager'].includes(role)) ||
     (path === '/orders/new' && !['admin', 'manager', 'order_reception'].includes(role)) ||
     (path === '/orders/board' && !canSeeProjectBoard) ||
+    (path === '/prepress/approvals' && !['admin', 'manager'].includes(role)) ||
     (path === '/prepress/library' && !['admin', 'manager', 'designer'].includes(role)) ||
     (path === '/prepress/plates' && !['admin', 'manager', 'designer', 'production_employee'].includes(role)) ||
     (path === '/designer-tasks' && !canSeeDesignerTasks);
@@ -539,12 +544,20 @@ function OrderDetail() {
   const [responsibleUserSaving, setResponsibleUserSaving] = useState(false);
   const responsibleUserSavingRef = useRef(false);
   const [responsibleUserError, setResponsibleUserError] = useState('');
+  const prepressItemStatuses = useQuery({
+    queryKey: ['prepress-order-items-status', id],
+    queryFn: () => prepressFetch<OrderItemPrepressStatus[]>(`/prepress/orders/${id}/items-status`),
+    enabled: Number.isInteger(id) && id > 0,
+  });
   const invalidate = async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: getGetOrderQueryKey(id) }),
       qc.invalidateQueries({ queryKey: getListOrderActivityQueryKey(id) }),
       qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
       qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
+      qc.invalidateQueries({ queryKey: ['prepress-order-items-status', id] }),
+      qc.invalidateQueries({ queryKey: ['prepress-approval-queue'] }),
+      qc.invalidateQueries({ queryKey: ['prepress-library'] }),
     ]);
   };
   if (q.isLoading) return <Busy />;
@@ -837,7 +850,11 @@ function OrderDetail() {
                 {canEditDesign ? <div className="field">
                   <label htmlFor={`select-design-status-${item.id}`}>حالة التصميم</label>
                   <select id={`select-design-status-${item.id}`} className="select" value={item.designStatus} disabled={!canUpdateThisDesign} onChange={e => void updateItemValue(item.id, 'designStatus', e.target.value)} data-testid={`select-design-status-${item.id}`}>
-                    {Object.entries(designStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    {Object.entries(designStatusLabels).map(([value, label]) => (
+                      <option key={value} value={value} disabled={role === 'designer' && value === 'approved' && item.designStatus !== 'approved'}>
+                        {label}{role === 'designer' && value === 'approved' ? ' (بقرار الإدارة فقط)' : ''}
+                      </option>
+                    ))}
                   </select>
                 </div> : <div className="meta-row"><span>حالة التصميم</span><strong>{displayStageStatus(designStatusLabels, item.designStatus)}</strong></div>}
                 {canEditProduction ? <div className="field">
@@ -853,6 +870,12 @@ function OrderDetail() {
                   </select>
                 </div> : null}
               </div>
+              <OrderItemAddToPlate
+                status={prepressItemStatuses.data?.find(entry => entry.itemId === item.id)}
+                productName={item.productName}
+                canManagePlates={['admin', 'manager', 'designer'].includes(role)}
+                onChanged={invalidate}
+              />
             </div>;
           })}
         </section>
@@ -1226,6 +1249,7 @@ function Router() {
     <Route path="/orders"><Protected><Orders /></Protected></Route>
     <Route path="/orders/new"><Protected><NewOrder /></Protected></Route>
     <Route path="/orders/:orderId"><Protected><OrderDetail /></Protected></Route>
+    <Route path="/prepress/approvals"><Protected><PrepressApprovalsPage /></Protected></Route>
     <Route path="/prepress/library"><Protected><PrepressLibraryPage /></Protected></Route>
     <Route path="/prepress/plates"><Protected><PrepressPlatesPage /></Protected></Route>
     <Route path="/designer-tasks"><Protected><DesignerTasksPage /></Protected></Route>

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
   GetDesignerRecommendationsResponse,
@@ -138,6 +138,12 @@ router.patch(
         )
       ) {
         res.status(403).json({ error: "Designers can update only design progress and notes." });
+        return;
+      }
+      if (updates.designStatus === "approved" && item.designStatus !== "approved") {
+        res.status(403).json({
+          error: "لا يمكن للمصمم اعتماد التصميم بنفسه؛ اختر «جاهز لموافقة الإدارة» لإرساله للمراجعة.",
+        });
         return;
       }
     } else if (actor.role === "production_employee") {
@@ -447,11 +453,39 @@ router.patch(
         await tx.insert(orderActivity).values({
           orderId: order.id,
           actorUserId: actor.id,
-          action: "item_updated",
+          action: updates.designStatus === "under_review" && current.designStatus !== "under_review"
+            ? "design_submitted_for_approval"
+            : "item_updated",
           summary: updates.status === "cancelled"
             ? `تم إلغاء المنتج «${current.productName}». السبب: ${updates.cancellationReason?.trim()}`
-            : `تم تحديث تفاصيل المنتج أو تقدم العمل: ${current.productName}`,
+            : updates.designStatus === "under_review" && current.designStatus !== "under_review"
+              ? `تم إرسال تصميم «${current.productName}» للمراجعة وطلب موافقة الإدارة`
+              : `تم تحديث تفاصيل المنتج أو تقدم العمل: ${current.productName}`,
         });
+      }
+      if (updates.designStatus === "under_review" && current.designStatus !== "under_review") {
+        const managerRecipients = await tx
+          .select({ id: appUsers.id })
+          .from(appUsers)
+          .leftJoin(userBranches, eq(userBranches.userId, appUsers.id))
+          .where(and(
+            eq(appUsers.status, "active"),
+            or(
+              eq(appUsers.role, "admin"),
+              and(eq(appUsers.role, "manager"), eq(userBranches.branchId, order.branchId)),
+            ),
+          ));
+        const uniqueRecipients = [...new Set(managerRecipients.map((r) => r.id).filter((id) => id !== actor.id))];
+        for (const recipientUserId of uniqueRecipients) {
+          await tx.insert(appNotifications).values({
+            recipientUserId,
+            actorUserId: actor.id,
+            itemId: current.id,
+            taskId: null,
+            kind: "design_submitted_for_approval",
+            message: `التصميم «${current.productName}» في الطلب ${order.orderNumber} جاهز لموافقة الإدارة.`,
+          });
+        }
       }
       return { missingReason: false, updated: true };
     });

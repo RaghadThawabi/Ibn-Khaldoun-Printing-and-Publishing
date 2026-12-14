@@ -52,6 +52,12 @@ export type LibraryDesignItem = {
   originalDesignerId: string | null;
   originalDesignerName: string;
   approvalStatus: string;
+  sortingStatus?: "available" | "assigned_to_plate";
+  activePlate?: {
+    plateId: number;
+    plateCode: string;
+    plateStatus: string;
+  } | null;
   addedToLibraryAt: string;
   latestRevision: {
     id: number;
@@ -156,6 +162,75 @@ export const plateStatusLabels: Record<string, string> = {
   printing_completed: "اكتملت الطباعة",
   cancelled: "ملغي",
 };
+
+export type ApprovalQueueItem = {
+  itemId: number;
+  orderId: number;
+  orderNumber: string;
+  branchId: number;
+  branchName: string;
+  customerId: number;
+  customerName: string;
+  productName: string;
+  quantity: number;
+  unit: string | null;
+  dimensions: string | null;
+  material: string | null;
+  materialId: number | null;
+  printerType: string | null;
+  templateType: string | null;
+  requiresSorting: boolean;
+  designType: string | null;
+  designStatus: string;
+  designerUserId: string | null;
+  designerName: string;
+  submittedAt: string;
+  latestRevision: {
+    id: number;
+    revisionNumber: number;
+    fileName: string;
+    objectPath: string;
+    contentType: string;
+    fileSize: number;
+    createdAt: string;
+    decisions: Array<{
+      id: number;
+      reviewerType: string;
+      outcome: string;
+      notes: string | null;
+      createdAt: string;
+    }>;
+  } | null;
+};
+
+export type OrderItemPrepressStatus = {
+  itemId: number;
+  branchId: number;
+  requiresSorting: boolean;
+  material: string | null;
+  materialId: number | null;
+  printerType: string | null;
+  designStatus: string;
+  latestRevisionId: number | null;
+  managementApproved: boolean;
+  managementApprovedAt: string | null;
+  eligibleForSorting: boolean;
+  activePlate: {
+    id: number;
+    plateCode: string;
+    status: string;
+  } | null;
+};
+
+export function normalizeMaterialClient(value: string | null | undefined): string {
+  return (value || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .toLowerCase();
+}
 
 export function plateStatusBadgeClass(status: string): string {
   if (status === "cancelled") return "badge badge-red";

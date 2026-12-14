@@ -511,6 +511,10 @@ router.post(
       res.status(400).json({ error: "Management review must approve, return, or request information." });
       return;
     }
+    if (reviewerType === "management" && outcome === "returned" && !body.data.notes?.trim()) {
+      res.status(400).json({ error: "يرجى إدخال سبب واضح عند طلب تعديلات على التصميم." });
+      return;
+    }
     const [order] = await db.select({ id: orders.id, branchId: orders.branchId }).from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id)).where(eq(orderItems.id, revision.itemId)).limit(1);
     const savedDecision = await db.transaction(async (tx) => {
       await tx.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.id, revision.itemId)).for("update");
@@ -526,6 +530,17 @@ router.post(
         actorUserId: actor.id,
         notes: body.data.notes?.trim() || null,
       }).returning();
+      if (reviewerType === "management" && outcome === "approved") {
+        await tx
+          .update(orderItems)
+          .set({ designStatus: "approved", updatedAt: new Date() })
+          .where(eq(orderItems.id, revision.itemId));
+      } else if (reviewerType === "management" && outcome === "returned") {
+        await tx
+          .update(orderItems)
+          .set({ designStatus: "requires_revision", updatedAt: new Date() })
+          .where(eq(orderItems.id, revision.itemId));
+      }
       const revisionRequest =
         (reviewerType === "customer" && outcome === "changes_requested") ||
         (reviewerType === "management" && outcome === "returned") ||

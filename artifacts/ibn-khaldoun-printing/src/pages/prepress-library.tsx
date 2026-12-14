@@ -23,6 +23,7 @@ export default function PrepressLibraryPage() {
   const [printerType, setPrinterType] = useState("");
   const [templateType, setTemplateType] = useState("");
   const [designerUserId, setDesignerUserId] = useState("");
+  const [includeAssigned, setIncludeAssigned] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [targetPlateId, setTargetPlateId] = useState("");
   const [newMaterialName, setNewMaterialName] = useState("");
@@ -37,8 +38,9 @@ export default function PrepressLibraryPage() {
     if (printerType) params.set("printerType", printerType);
     if (templateType) params.set("templateType", templateType);
     if (designerUserId) params.set("designerUserId", designerUserId);
+    if (includeAssigned) params.set("includeAssigned", "true");
     return params.toString();
-  }, [search, selectedMaterial, printerType, templateType, designerUserId]);
+  }, [search, selectedMaterial, printerType, templateType, designerUserId, includeAssigned]);
 
   const library = useQuery({
     queryKey: ["prepress-library", queryParams],
@@ -284,6 +286,15 @@ export default function PrepressLibraryPage() {
             <option key={d.id} value={d.id}>{d.name}</option>
           ))}
         </select>
+        <label className="inline" style={{ fontSize: 13, gap: 6, cursor: "pointer", padding: "0 6px" }}>
+          <input
+            type="checkbox"
+            checked={includeAssigned}
+            onChange={(e) => setIncludeAssigned(e.target.checked)}
+            data-testid="checkbox-include-assigned"
+          />
+          إظهار المضافة لبليتات
+        </label>
       </div>
 
       {/* Action bar for selected designs */}
@@ -358,6 +369,7 @@ export default function PrepressLibraryPage() {
       ) : (
         <div style={{ display: "grid", gap: 14 }}>
           {items.map((entry) => {
+            const isAssigned = entry.sortingStatus === "assigned_to_plate" && Boolean(entry.activePlate);
             const checked = selectedIds.includes(entry.itemId);
             return (
               <div
@@ -371,7 +383,7 @@ export default function PrepressLibraryPage() {
               >
                 <div className="inline" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
                   <div className="inline" style={{ gap: 12 }}>
-                    {canManagePlates && (
+                    {canManagePlates && !isAssigned && (
                       <input
                         type="checkbox"
                         checked={checked}
@@ -391,7 +403,13 @@ export default function PrepressLibraryPage() {
                     </div>
                   </div>
                   <div className="inline" style={{ gap: 8, flexWrap: "wrap" }}>
-                    <span className="badge">معتمد للفرز والطباعة</span>
+                    {isAssigned && entry.activePlate ? (
+                      <Link href={`/prepress/plates?plateId=${entry.activePlate.plateId}`} className="badge badge-warn">
+                        مضاف إلى البليت {entry.activePlate.plateCode}
+                      </Link>
+                    ) : (
+                      <span className="badge">معتمد ومتاح للفرز</span>
+                    )}
                     <a
                       href={storageDownloadUrl(entry.latestRevision.objectPath)}
                       target="_blank"

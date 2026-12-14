@@ -489,4 +489,111 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(pauseEvent.reason, "طلب عاجل آخر من الإدارة");
     assert.equal(pauseEvent.interruptionSourceNote, "المدير محمد - طلب مستعجل");
   });
+
+  await t.test("design submission, management approval queue, automatic library transfer, and Order Details Add-to-Plate", async () => {
+    await cleanupAll();
+    const fixture = await setupFixture();
+    const { users, branchA } = fixture;
+
+    const design = await fixture.createApprovedOrderItem({
+      designerId: users.des1.id,
+      productName: "علبة حلويات فاخرة",
+      material: "كرتون دوبلكس 350",
+      requiresSorting: true,
+      approveManagement: false,
+    });
+
+    // 1. Designer cannot self-approve directly
+    const selfApprove = await request(users.des1.id, "PATCH", `/order-items/${design.item.id}`, {
+      designStatus: "approved",
+    });
+    assert.equal(selfApprove.status, 403);
+
+    // 2. Designer submits design as "Ready for Management Approval" (under_review)
+    const submitRes = await request(users.des1.id, "PATCH", `/order-items/${design.item.id}`, {
+      designStatus: "under_review",
+    });
+    assert.equal(submitRes.status, 200);
+    assert.equal(submitRes.data.designStatus, "under_review");
+
+    // Manager is notified and sees the item in the Management Approval Queue
+    const queueRes = await request(users.mgrA.id, "GET", "/prepress/approval-queue");
+    assert.equal(queueRes.status, 200);
+    const queued = queueRes.data.find((entry) => entry.itemId === design.item.id);
+    assert.ok(queued, "Submitted design must appear in management approval queue");
+    assert.equal(queued.latestRevision.id, design.revision.id);
+
+    const mgrNotifs = await db
+      .select()
+      .from(schema.appNotifications)
+      .where(eq(schema.appNotifications.recipientUserId, users.mgrA.id));
+    assert.ok(mgrNotifs.some((n) => n.kind === "design_submitted_for_approval" && n.itemId === design.item.id));
+
+    // Designer cannot access management approval queue
+    const designerQueue = await request(users.des1.id, "GET", "/prepress/approval-queue");
+    assert.equal(designerQueue.status, 403);
+
+    // 3. While awaiting approval, item is NOT eligible for sorting or Order Details Add-to-Plate
+    const statusBefore = await request(users.des1.id, "GET", `/prepress/orders/${design.order.id}/items-status`);
+    assert.equal(statusBefore.status, 200);
+    assert.equal(statusBefore.data[0].eligibleForSorting, false);
+
+    // 4. Manager requesting revisions MUST provide a reason
+    const missingReason = await request(users.mgrA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
+      reviewerType: "management",
+      outcome: "returned",
+    });
+    assert.equal(missingReason.status, 400);
+
+    const returned = await request(users.mgrA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
+      reviewerType: "management",
+      outcome: "returned",
+      notes: "تعديل ألوان الشعار",
+    });
+    assert.equal(returned.status, 201);
+    const [afterReturn] = await db.select().from(schema.orderItems).where(eq(schema.orderItems.id, design.item.id));
+    assert.equal(afterReturn.designStatus, "requires_revision");
+
+    // 5. Manager approves latest revision -> designStatus becomes approved & automatically enters Ready-to-Sort Library
+    const approved = await request(users.mgrA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
+      reviewerType: "management",
+      outcome: "approved",
+    });
+    assert.equal(approved.status, 201);
+    const [afterApprove] = await db.select().from(schema.orderItems).where(eq(schema.orderItems.id, design.item.id));
+    assert.equal(afterApprove.designStatus, "approved");
+
+    const libRes = await request(users.des2.id, "GET", `/prepress/library?material=${encodeURIComponent("دوبلكس 350")}`);
+    assert.equal(libRes.status, 200);
+    assert.ok(libRes.data.items.some((i) => i.itemId === design.item.id));
+
+    // Order Details status now marks it eligibleForSorting = true
+    const statusEligible = await request(users.des1.id, "GET", `/prepress/orders/${design.order.id}/items-status`);
+    assert.equal(statusEligible.status, 200);
+    assert.equal(statusEligible.data[0].eligibleForSorting, true);
+    assert.equal(statusEligible.data[0].activePlate, null);
+
+    // 6. Add to Plate from Order Details (using shared plate creation endpoint)
+    const createdPlate = await request(users.des1.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كرتون دوبلكس 350",
+      dimensions: "70 × 100 سم",
+      itemIds: [design.item.id],
+    });
+    assert.equal(createdPlate.status, 201);
+
+    // Order Details status now shows activePlate & eligibleForSorting = false
+    const statusAssigned = await request(users.des1.id, "GET", `/prepress/orders/${design.order.id}/items-status`);
+    assert.equal(statusAssigned.status, 200);
+    assert.equal(statusAssigned.data[0].eligibleForSorting, false);
+    assert.equal(statusAssigned.data[0].activePlate.plateCode, createdPlate.data.plateCode);
+
+    // Library with includeAssigned=true shows assigned_to_plate status and active plate code
+    const libAll = await request(users.des2.id, "GET", "/prepress/library?includeAssigned=true");
+    assert.equal(libAll.status, 200);
+    const assignedEntry = libAll.data.items.find((i) => i.itemId === design.item.id);
+    assert.ok(assignedEntry);
+    assert.equal(assignedEntry.sortingStatus, "assigned_to_plate");
+    assert.equal(assignedEntry.activePlate.plateCode, createdPlate.data.plateCode);
+  });
 });

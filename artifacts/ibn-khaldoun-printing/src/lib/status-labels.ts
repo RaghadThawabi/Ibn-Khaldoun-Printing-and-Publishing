@@ -1,7 +1,7 @@
 export const designStatusLabels: Record<string, string> = {
   waiting: 'لم يبدأ',
   in_progress: 'قيد التصميم',
-  under_review: 'قيد المراجعة',
+  under_review: 'جاهز لموافقة الإدارة',
   requires_revision: 'يحتاج تعديلات',
   approved: 'تمت الموافقة',
   not_required: 'لا يتطلب تصميم',

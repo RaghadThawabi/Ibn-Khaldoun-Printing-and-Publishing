@@ -20,7 +20,7 @@ import {
   userBranches,
 } from "@workspace/db";
 import { canAccessBranch, requireAppUser, requireRoles, type ActiveAppUser } from "../lib/auth";
-import { toIso } from "../lib/orderData";
+import { orderForUser, toIso } from "../lib/orderData";
 import {
   canTransitionPlateStatus,
   hasManagementApprovalForSorting,
@@ -474,6 +474,7 @@ router.get(
       typeof req.query.branchId === "string" && /^\d+$/.test(req.query.branchId)
         ? Number(req.query.branchId)
         : null;
+    const includeAssigned = req.query.includeAssigned === "true";
 
     if (user.role !== "admin" && !user.branchIds.length) {
       res.json({ items: [], materialCategories: [], filters: { printerTypes: [], templateTypes: [], designers: [] } });
@@ -589,8 +590,9 @@ router.get(
       );
       if (!approved) return [];
       const activePlate = activePlateByItem.get(row.item.id);
-      // Exclude designs already assigned to an active plate
-      if (activePlate && activePlate.plateStatus !== "cancelled") return [];
+      const isAssignedToActivePlate = Boolean(activePlate && activePlate.plateStatus !== "cancelled");
+      // By default, exclude designs already assigned to an active plate unless includeAssigned=true
+      if (isAssignedToActivePlate && !includeAssigned) return [];
 
       const managementDecision = [...decisions]
         .reverse()
@@ -619,6 +621,14 @@ router.get(
           originalDesignerId: row.item.designerUserId,
           originalDesignerName: designer ? displayUserName(designer) : "غير معيّن",
           approvalStatus: "approved_for_sorting_and_printing",
+          sortingStatus: isAssignedToActivePlate ? "assigned_to_plate" : "available",
+          activePlate: isAssignedToActivePlate && activePlate
+            ? {
+                plateId: activePlate.plateId,
+                plateCode: activePlate.plateCode,
+                plateStatus: activePlate.plateStatus,
+              }
+            : null,
           addedToLibraryAt: managementDecision
             ? toIso(managementDecision.createdAt)
             : toIso(latest.revision.createdAt),
@@ -1354,6 +1364,262 @@ router.post(
     }
 
     res.json(await fetchPlateDetail(plateId));
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Management Approval Queue & Order Prepress Status
+// ---------------------------------------------------------------------------
+
+router.get(
+  "/prepress/approval-queue",
+  requireAppUser,
+  requireRoles("admin", "manager"),
+  async (req, res): Promise<void> => {
+    const user = req.appUser!;
+    if (user.role !== "admin" && !user.branchIds.length) {
+      res.json([]);
+      return;
+    }
+
+    const conditions = [eq(orderItems.designStatus, "under_review")];
+    if (user.role !== "admin") {
+      conditions.push(inArray(orders.branchId, user.branchIds));
+    }
+
+    const rows = await db
+      .select({
+        item: orderItems,
+        order: orders,
+        customer: customers,
+        branch: branches,
+      })
+      .from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .innerJoin(customers, eq(orders.customerId, customers.id))
+      .innerJoin(branches, eq(orders.branchId, branches.id))
+      .where(and(...conditions))
+      .orderBy(desc(orderItems.updatedAt));
+
+    const activeRows = rows.filter(
+      (row) =>
+        !["cancelled", "completed"].includes(row.item.status) &&
+        row.order.statusOverride !== "cancelled",
+    );
+    if (!activeRows.length) {
+      res.json([]);
+      return;
+    }
+
+    const itemIds = activeRows.map((row) => row.item.id);
+    const [revisions, designers] = await Promise.all([
+      db
+        .select({
+          revision: designRevisions,
+          attachment: orderAttachments,
+        })
+        .from(designRevisions)
+        .innerJoin(orderAttachments, eq(designRevisions.attachmentId, orderAttachments.id))
+        .where(inArray(designRevisions.itemId, itemIds))
+        .orderBy(desc(designRevisions.revisionNumber)),
+      db
+        .select()
+        .from(appUsers)
+        .where(
+          inArray(
+            appUsers.id,
+            [...new Set(activeRows.map((r) => r.item.designerUserId).filter((id): id is string => Boolean(id)))].concat(
+              "__none__",
+            ),
+          ),
+        ),
+    ]);
+
+    const latestByItem = new Map<
+      number,
+      { revision: typeof designRevisions.$inferSelect; attachment: typeof orderAttachments.$inferSelect }
+    >();
+    for (const row of revisions) {
+      if (!latestByItem.has(row.revision.itemId)) {
+        latestByItem.set(row.revision.itemId, row);
+      }
+    }
+
+    const latestRevIds = [...latestByItem.values()].map((entry) => entry.revision.id);
+    const decisionRows = latestRevIds.length
+      ? await db
+          .select()
+          .from(designRevisionDecisions)
+          .where(inArray(designRevisionDecisions.revisionId, latestRevIds))
+          .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id)
+      : [];
+    const decisionsByRev = new Map<number, Array<typeof designRevisionDecisions.$inferSelect>>();
+    for (const d of decisionRows) {
+      const list = decisionsByRev.get(d.revisionId) ?? [];
+      list.push(d);
+      decisionsByRev.set(d.revisionId, list);
+    }
+    const designerMap = new Map(designers.map((u) => [u.id, u]));
+
+    res.json(
+      activeRows.map((row) => {
+        const latest = latestByItem.get(row.item.id);
+        const decisions = latest ? decisionsByRev.get(latest.revision.id) ?? [] : [];
+        const designer = row.item.designerUserId ? designerMap.get(row.item.designerUserId) : null;
+        return {
+          itemId: row.item.id,
+          orderId: row.order.id,
+          orderNumber: row.order.orderNumber,
+          branchId: row.branch.id,
+          branchName: row.branch.name,
+          customerId: row.customer.id,
+          customerName: row.customer.name,
+          productName: row.item.productName,
+          quantity: Number(row.item.quantity),
+          unit: row.item.unit,
+          dimensions: row.item.dimensions,
+          material: row.item.material,
+          materialId: row.item.materialId,
+          printerType: row.item.printerType,
+          templateType: row.item.templateType,
+          requiresSorting: row.item.requiresSorting,
+          designType: row.item.designType,
+          designStatus: row.item.designStatus,
+          designerUserId: row.item.designerUserId,
+          designerName: designer ? displayUserName(designer) : "غير معيّن",
+          submittedAt: toIso(row.item.updatedAt),
+          latestRevision: latest
+            ? {
+                id: latest.revision.id,
+                revisionNumber: latest.revision.revisionNumber,
+                fileName: latest.attachment.fileName,
+                objectPath: latest.attachment.objectPath,
+                contentType: latest.attachment.contentType,
+                fileSize: latest.attachment.fileSize,
+                createdAt: toIso(latest.revision.createdAt),
+                decisions: decisions.map((d) => ({
+                  id: d.id,
+                  reviewerType: d.reviewerType,
+                  outcome: d.outcome,
+                  notes: d.notes,
+                  createdAt: toIso(d.createdAt),
+                })),
+              }
+            : null,
+        };
+      }),
+    );
+  },
+);
+
+router.get(
+  "/prepress/orders/:orderId/items-status",
+  requireAppUser,
+  async (req, res): Promise<void> => {
+    const orderId = Number(req.params.orderId);
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      res.status(400).json({ error: "رقم الطلب غير صالح." });
+      return;
+    }
+    const order = await orderForUser(orderId, req.appUser!);
+    if (!order) {
+      res.status(404).json({ error: "الطلب غير موجود." });
+      return;
+    }
+    const items = await db
+      .select()
+      .from(orderItems)
+      .where(eq(orderItems.orderId, order.id))
+      .orderBy(orderItems.id);
+    if (!items.length) {
+      res.json([]);
+      return;
+    }
+    const itemIds = items.map((i) => i.id);
+    const [revisions, activeLinks] = await Promise.all([
+      db
+        .select()
+        .from(designRevisions)
+        .where(inArray(designRevisions.itemId, itemIds))
+        .orderBy(desc(designRevisions.revisionNumber)),
+      db
+        .select({
+          orderItemId: plateItems.orderItemId,
+          plateId: plates.id,
+          plateCode: plates.plateCode,
+          plateStatus: plates.status,
+        })
+        .from(plateItems)
+        .innerJoin(plates, eq(plateItems.plateId, plates.id))
+        .where(and(inArray(plateItems.orderItemId, itemIds), isNull(plateItems.removedAt))),
+    ]);
+
+    const latestByItem = new Map<number, typeof designRevisions.$inferSelect>();
+    for (const rev of revisions) {
+      if (!latestByItem.has(rev.itemId)) latestByItem.set(rev.itemId, rev);
+    }
+    const latestRevIds = [...latestByItem.values()].map((r) => r.id);
+    const decisionRows = latestRevIds.length
+      ? await db
+          .select()
+          .from(designRevisionDecisions)
+          .where(inArray(designRevisionDecisions.revisionId, latestRevIds))
+          .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id)
+      : [];
+    const decisionsByRev = new Map<number, Array<typeof designRevisionDecisions.$inferSelect>>();
+    for (const d of decisionRows) {
+      const list = decisionsByRev.get(d.revisionId) ?? [];
+      list.push(d);
+      decisionsByRev.set(d.revisionId, list);
+    }
+    const activePlateByItem = new Map(
+      activeLinks
+        .filter((link) => link.plateStatus !== "cancelled")
+        .map((link) => [link.orderItemId, link]),
+    );
+
+    res.json(
+      items.map((item) => {
+        const latest = latestByItem.get(item.id) ?? null;
+        const decisions = latest ? decisionsByRev.get(latest.id) ?? [] : [];
+        const managementApproved = hasManagementApprovalForSorting(
+          latest?.id ?? null,
+          decisions,
+          item.designType === "ready_to_print",
+        );
+        const managementDecision = [...decisions]
+          .reverse()
+          .find((d) => d.reviewerType === "management" && d.outcome === "approved");
+        const activePlate = activePlateByItem.get(item.id) ?? null;
+        const eligibleForSorting =
+          item.requiresSorting &&
+          !["cancelled", "completed"].includes(item.status) &&
+          order.statusOverride !== "cancelled" &&
+          managementApproved &&
+          !activePlate;
+
+        return {
+          itemId: item.id,
+          branchId: order.branchId,
+          requiresSorting: item.requiresSorting,
+          material: item.material,
+          materialId: item.materialId,
+          printerType: item.printerType,
+          designStatus: item.designStatus,
+          latestRevisionId: latest?.id ?? null,
+          managementApproved,
+          managementApprovedAt: managementDecision ? toIso(managementDecision.createdAt) : null,
+          eligibleForSorting,
+          activePlate: activePlate
+            ? {
+                id: activePlate.plateId,
+                plateCode: activePlate.plateCode,
+                status: activePlate.plateStatus,
+              }
+            : null,
+        };
+      }),
+    );
   },
 );
 
