@@ -19,5 +19,9 @@ export interface DesignerTaskEvent {
   nextStatus: string | null;
   /** @nullable */
   reason: string | null;
+  /** @nullable */
+  interruptionSourceUserId?: string | null;
+  /** @nullable */
+  interruptionSourceNote?: string | null;
   occurredAt: Date;
 }

@@ -393,6 +393,19 @@ export interface OrderItemInput {
      * @nullable
      */
   material?: string | null;
+  /** @nullable */
+  materialId?: number | null;
+  requiresSorting?: boolean;
+  /**
+     * @maxLength 120
+     * @nullable
+     */
+  printerType?: string | null;
+  /**
+     * @maxLength 120
+     * @nullable
+     */
+  templateType?: string | null;
   designType?: DesignType | null;
   /**
      * @maxLength 4000
@@ -510,6 +523,10 @@ export interface DesignerTaskEvent {
   nextStatus: string | null;
   /** @nullable */
   reason: string | null;
+  /** @nullable */
+  interruptionSourceUserId?: string | null;
+  /** @nullable */
+  interruptionSourceNote?: string | null;
   occurredAt: string;
 }
 
@@ -520,6 +537,13 @@ export interface DesignerTaskTransition {
      * @maxLength 1000
      */
   reason?: string;
+  /** @nullable */
+  interruptionSourceUserId?: string | null;
+  /**
+     * @maxLength 300
+     * @nullable
+     */
+  interruptionSourceNote?: string | null;
 }
 
 export type DesignRevisionRevisionKind = typeof DesignRevisionRevisionKind[keyof typeof DesignRevisionRevisionKind];
@@ -774,6 +798,19 @@ export interface OrderItemUpdate {
      * @nullable
      */
   material?: string | null;
+  /** @nullable */
+  materialId?: number | null;
+  requiresSorting?: boolean;
+  /**
+     * @maxLength 120
+     * @nullable
+     */
+  printerType?: string | null;
+  /**
+     * @maxLength 120
+     * @nullable
+     */
+  templateType?: string | null;
   designType?: DesignType | null;
   /**
      * @maxLength 4000

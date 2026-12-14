@@ -197,6 +197,20 @@ export const orders = pgTable(
   ],
 );
 
+export const materials = pgTable(
+  "materials",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 180 }).notNull(),
+    normalizedName: varchar("normalized_name", { length: 180 }).notNull(),
+    createdBy: text("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("materials_normalized_name_uq").on(table.normalizedName),
+  ],
+);
+
 export const orderItems = pgTable(
   "order_items",
   {
@@ -210,6 +224,12 @@ export const orderItems = pgTable(
     specifications: varchar("specifications", { length: 4000 }),
     dimensions: varchar("dimensions", { length: 300 }),
     material: varchar("material", { length: 300 }),
+    materialId: integer("material_id").references(() => materials.id, {
+      onDelete: "set null",
+    }),
+    requiresSorting: boolean("requires_sorting").notNull().default(false),
+    printerType: varchar("printer_type", { length: 120 }),
+    templateType: varchar("template_type", { length: 120 }),
     designRequired: boolean("design_required").notNull().default(false),
     designType: varchar("design_type", { length: 40 }),
     designBrief: varchar("design_brief", { length: 4000 }),
@@ -350,6 +370,10 @@ export const designerTaskEvents = pgTable(
     previousStatus: varchar("previous_status", { length: 40 }),
     nextStatus: varchar("next_status", { length: 40 }),
     reason: varchar("reason", { length: 1000 }),
+    interruptionSourceUserId: text("interruption_source_user_id").references(() => appUsers.id, {
+      onDelete: "set null",
+    }),
+    interruptionSourceNote: varchar("interruption_source_note", { length: 300 }),
     occurredAt: createdAt(),
   },
   (table) => [index("designer_task_events_task_time_idx").on(table.taskId, table.occurredAt)],
@@ -480,4 +504,105 @@ export const appNotifications = pgTable(
     index("app_notifications_recipient_time_idx").on(table.recipientUserId, table.createdAt),
     index("app_notifications_unread_idx").on(table.recipientUserId, table.readAt),
   ],
+);
+
+export const plates = pgTable(
+  "plates",
+  {
+    id: serial("id").primaryKey(),
+    plateCode: varchar("plate_code", { length: 40 }).notNull(),
+    branchId: integer("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "restrict" }),
+    materialId: integer("material_id").references(() => materials.id, {
+      onDelete: "set null",
+    }),
+    materialName: varchar("material_name", { length: 300 }).notNull(),
+    printerType: varchar("printer_type", { length: 120 }),
+    dimensions: varchar("dimensions", { length: 80 }).notNull().default("70 × 100 سم"),
+    status: varchar("status", { length: 40 }).notNull().default("preparing"),
+    responsibleDesignerId: text("responsible_designer_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    sortingFileName: varchar("sorting_file_name", { length: 255 }),
+    sortingDate: date("sorting_date", { mode: "string" }),
+    workType: varchar("work_type", { length: 180 }),
+    finishingInfo: varchar("finishing_info", { length: 300 }),
+    colorCount: integer("color_count"),
+    cmykColors: varchar("cmyk_colors", { length: 40 }),
+    pullsCount: integer("pulls_count"),
+    paperSize: varchar("paper_size", { length: 80 }),
+    machineSize: varchar("machine_size", { length: 40 }),
+    recipientName: varchar("recipient_name", { length: 180 }),
+    notes: varchar("notes", { length: 4000 }),
+    isUrgentException: boolean("is_urgent_exception").notNull().default(false),
+    urgentExceptionReason: varchar("urgent_exception_reason", { length: 2000 }),
+    urgentApprovedBy: text("urgent_approved_by").references(() => appUsers.id, {
+      onDelete: "set null",
+    }),
+    urgentApprovedAt: timestamp("urgent_approved_at", { withTimezone: true }),
+    markedReadyBy: text("marked_ready_by").references(() => appUsers.id, {
+      onDelete: "set null",
+    }),
+    markedReadyAt: timestamp("marked_ready_at", { withTimezone: true }),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("plates_plate_code_uq").on(table.plateCode),
+    index("plates_branch_status_idx").on(table.branchId, table.status),
+    index("plates_material_idx").on(table.materialId),
+  ],
+);
+
+export const plateItems = pgTable(
+  "plate_items",
+  {
+    id: serial("id").primaryKey(),
+    plateId: integer("plate_id")
+      .notNull()
+      .references(() => plates.id, { onDelete: "cascade" }),
+    orderItemId: integer("order_item_id")
+      .notNull()
+      .references(() => orderItems.id, { onDelete: "restrict" }),
+    revisionId: integer("revision_id")
+      .notNull()
+      .references(() => designRevisions.id, { onDelete: "restrict" }),
+    attachmentId: integer("attachment_id")
+      .notNull()
+      .references(() => orderAttachments.id, { onDelete: "restrict" }),
+    addedBy: text("added_by")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedBy: text("removed_by").references(() => appUsers.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    index("plate_items_plate_idx").on(table.plateId),
+    index("plate_items_order_item_idx").on(table.orderItemId),
+    uniqueIndex("plate_items_active_order_item_uq")
+      .on(table.orderItemId)
+      .where(sql`${table.removedAt} is null`),
+  ],
+);
+
+export const plateEvents = pgTable(
+  "plate_events",
+  {
+    id: serial("id").primaryKey(),
+    plateId: integer("plate_id")
+      .notNull()
+      .references(() => plates.id, { onDelete: "cascade" }),
+    actorUserId: text("actor_user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    action: varchar("action", { length: 60 }).notNull(),
+    summary: varchar("summary", { length: 1500 }).notNull(),
+    occurredAt: createdAt(),
+  },
+  (table) => [index("plate_events_plate_time_idx").on(table.plateId, table.occurredAt)],
 );

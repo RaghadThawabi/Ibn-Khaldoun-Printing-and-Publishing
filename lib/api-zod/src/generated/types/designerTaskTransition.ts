@@ -14,4 +14,11 @@ export interface DesignerTaskTransition {
      * @maxLength 1000
      */
   reason?: string;
+  /** @nullable */
+  interruptionSourceUserId?: string | null;
+  /**
+     * @maxLength 300
+     * @nullable
+     */
+  interruptionSourceNote?: string | null;
 }

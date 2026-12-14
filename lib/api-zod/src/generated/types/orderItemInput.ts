@@ -35,6 +35,19 @@ export interface OrderItemInput {
      * @nullable
      */
   material?: string | null;
+  /** @nullable */
+  materialId?: number | null;
+  requiresSorting?: boolean;
+  /**
+     * @maxLength 120
+     * @nullable
+     */
+  printerType?: string | null;
+  /**
+     * @maxLength 120
+     * @nullable
+     */
+  templateType?: string | null;
   designType?: DesignType | null;
   /**
      * @maxLength 4000

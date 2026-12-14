@@ -1586,6 +1586,17 @@ components:
         material:
           type: [string, "null"]
           maxLength: 300
+        materialId:
+          type: [integer, "null"]
+        requiresSorting:
+          type: boolean
+          default: false
+        printerType:
+          type: [string, "null"]
+          maxLength: 120
+        templateType:
+          type: [string, "null"]
+          maxLength: 120
         designType:
           anyOf:
             - $ref: "#/components/schemas/DesignType"
@@ -1753,6 +1764,10 @@ components:
           type: [string, "null"]
         reason:
           type: [string, "null"]
+        interruptionSourceUserId:
+          type: [string, "null"]
+        interruptionSourceNote:
+          type: [string, "null"]
         occurredAt:
           type: string
           format: date-time
@@ -1766,6 +1781,11 @@ components:
           type: string
           minLength: 1
           maxLength: 1000
+        interruptionSourceUserId:
+          type: [string, "null"]
+        interruptionSourceNote:
+          type: [string, "null"]
+          maxLength: 300
     DesignRevision:
       type: object
       required: [id, itemId, taskId, revisionNumber, attachmentId, revisionKind, notes, uploadedBy, createdAt, fileName, objectPath, decisions]
@@ -1992,6 +2012,16 @@ components:
         material:
           type: [string, "null"]
           maxLength: 300
+        materialId:
+          type: [integer, "null"]
+        requiresSorting:
+          type: boolean
+        printerType:
+          type: [string, "null"]
+          maxLength: 120
+        templateType:
+          type: [string, "null"]
+          maxLength: 120
         designType:
           anyOf:
             - $ref: "#/components/schemas/DesignType"

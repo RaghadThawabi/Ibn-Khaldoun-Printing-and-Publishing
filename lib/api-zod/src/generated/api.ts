@@ -648,6 +648,11 @@ export const createOrderBodyItemsItemDimensionsMax = 300;
 
 export const createOrderBodyItemsItemMaterialMax = 300;
 
+export const createOrderBodyItemsItemRequiresSortingDefault = false;
+export const createOrderBodyItemsItemPrinterTypeMax = 120;
+
+export const createOrderBodyItemsItemTemplateTypeMax = 120;
+
 export const createOrderBodyItemsItemDesignBriefMax = 4000;
 
 export const createOrderBodyItemsItemCustomerRequirementsMax = 4000;
@@ -673,6 +678,10 @@ export const CreateOrderBody = zod.object({
   "specifications": zod.string().max(createOrderBodyItemsItemSpecificationsMax).nullish(),
   "dimensions": zod.string().max(createOrderBodyItemsItemDimensionsMax).nullish(),
   "material": zod.string().max(createOrderBodyItemsItemMaterialMax).nullish(),
+  "materialId": zod.int().nullish(),
+  "requiresSorting": zod.boolean().default(createOrderBodyItemsItemRequiresSortingDefault),
+  "printerType": zod.string().max(createOrderBodyItemsItemPrinterTypeMax).nullish(),
+  "templateType": zod.string().max(createOrderBodyItemsItemTemplateTypeMax).nullish(),
   "designType": zod.union([zod.enum(['new_design', 'modification', 'ready_to_print']),zod.null()]).optional(),
   "designBrief": zod.string().max(createOrderBodyItemsItemDesignBriefMax).nullish(),
   "customerRequirements": zod.string().max(createOrderBodyItemsItemCustomerRequirementsMax).nullish(),
@@ -693,6 +702,11 @@ export const createOrderResponseTwoItemsItemOneSpecificationsMax = 4000;
 export const createOrderResponseTwoItemsItemOneDimensionsMax = 300;
 
 export const createOrderResponseTwoItemsItemOneMaterialMax = 300;
+
+export const createOrderResponseTwoItemsItemOneRequiresSortingDefault = false;
+export const createOrderResponseTwoItemsItemOnePrinterTypeMax = 120;
+
+export const createOrderResponseTwoItemsItemOneTemplateTypeMax = 120;
 
 export const createOrderResponseTwoItemsItemOneDesignBriefMax = 4000;
 
@@ -761,6 +775,10 @@ export const CreateOrderResponse = zod.object({
   "specifications": zod.string().max(createOrderResponseTwoItemsItemOneSpecificationsMax).nullish(),
   "dimensions": zod.string().max(createOrderResponseTwoItemsItemOneDimensionsMax).nullish(),
   "material": zod.string().max(createOrderResponseTwoItemsItemOneMaterialMax).nullish(),
+  "materialId": zod.int().nullish(),
+  "requiresSorting": zod.boolean().default(createOrderResponseTwoItemsItemOneRequiresSortingDefault),
+  "printerType": zod.string().max(createOrderResponseTwoItemsItemOnePrinterTypeMax).nullish(),
+  "templateType": zod.string().max(createOrderResponseTwoItemsItemOneTemplateTypeMax).nullish(),
   "designType": zod.union([zod.enum(['new_design', 'modification', 'ready_to_print']),zod.null()]),
   "designBrief": zod.string().max(createOrderResponseTwoItemsItemOneDesignBriefMax).nullable(),
   "customerRequirements": zod.string().max(createOrderResponseTwoItemsItemOneCustomerRequirementsMax).nullable(),
@@ -947,11 +965,15 @@ export const TransitionDesignerTaskParams = zod.object({
 
 export const transitionDesignerTaskBodyReasonMax = 1000;
 
+export const transitionDesignerTaskBodyInterruptionSourceNoteMax = 300;
+
 
 
 export const TransitionDesignerTaskBody = zod.object({
   "status": zod.enum(['newly_assigned', 'in_design', 'waiting_for_customer_approval', 'requires_revisions', 'paused', 'completed', 'cancelled']),
-  "reason": zod.string().min(1).max(transitionDesignerTaskBodyReasonMax).optional()
+  "reason": zod.string().min(1).max(transitionDesignerTaskBodyReasonMax).optional(),
+  "interruptionSourceUserId": zod.string().nullish(),
+  "interruptionSourceNote": zod.string().max(transitionDesignerTaskBodyInterruptionSourceNoteMax).nullish()
 })
 
 export const TransitionDesignerTaskResponse = zod.object({
@@ -985,6 +1007,8 @@ export const ListDesignerTaskEventsResponseItem = zod.object({
   "previousStatus": zod.string().nullable(),
   "nextStatus": zod.string().nullable(),
   "reason": zod.string().nullable(),
+  "interruptionSourceUserId": zod.string().nullish(),
+  "interruptionSourceNote": zod.string().nullish(),
   "occurredAt": zod.coerce.date()
 })
 export const ListDesignerTaskEventsResponse = zod.array(ListDesignerTaskEventsResponseItem)
@@ -1353,6 +1377,11 @@ export const getOrderResponseTwoItemsItemOneDimensionsMax = 300;
 
 export const getOrderResponseTwoItemsItemOneMaterialMax = 300;
 
+export const getOrderResponseTwoItemsItemOneRequiresSortingDefault = false;
+export const getOrderResponseTwoItemsItemOnePrinterTypeMax = 120;
+
+export const getOrderResponseTwoItemsItemOneTemplateTypeMax = 120;
+
 export const getOrderResponseTwoItemsItemOneDesignBriefMax = 4000;
 
 export const getOrderResponseTwoItemsItemOneCustomerRequirementsMax = 4000;
@@ -1420,6 +1449,10 @@ export const GetOrderResponse = zod.object({
   "specifications": zod.string().max(getOrderResponseTwoItemsItemOneSpecificationsMax).nullish(),
   "dimensions": zod.string().max(getOrderResponseTwoItemsItemOneDimensionsMax).nullish(),
   "material": zod.string().max(getOrderResponseTwoItemsItemOneMaterialMax).nullish(),
+  "materialId": zod.int().nullish(),
+  "requiresSorting": zod.boolean().default(getOrderResponseTwoItemsItemOneRequiresSortingDefault),
+  "printerType": zod.string().max(getOrderResponseTwoItemsItemOnePrinterTypeMax).nullish(),
+  "templateType": zod.string().max(getOrderResponseTwoItemsItemOneTemplateTypeMax).nullish(),
   "designType": zod.union([zod.enum(['new_design', 'modification', 'ready_to_print']),zod.null()]),
   "designBrief": zod.string().max(getOrderResponseTwoItemsItemOneDesignBriefMax).nullable(),
   "customerRequirements": zod.string().max(getOrderResponseTwoItemsItemOneCustomerRequirementsMax).nullable(),
@@ -1517,6 +1550,11 @@ export const updateOrderResponseTwoItemsItemOneDimensionsMax = 300;
 
 export const updateOrderResponseTwoItemsItemOneMaterialMax = 300;
 
+export const updateOrderResponseTwoItemsItemOneRequiresSortingDefault = false;
+export const updateOrderResponseTwoItemsItemOnePrinterTypeMax = 120;
+
+export const updateOrderResponseTwoItemsItemOneTemplateTypeMax = 120;
+
 export const updateOrderResponseTwoItemsItemOneDesignBriefMax = 4000;
 
 export const updateOrderResponseTwoItemsItemOneCustomerRequirementsMax = 4000;
@@ -1584,6 +1622,10 @@ export const UpdateOrderResponse = zod.object({
   "specifications": zod.string().max(updateOrderResponseTwoItemsItemOneSpecificationsMax).nullish(),
   "dimensions": zod.string().max(updateOrderResponseTwoItemsItemOneDimensionsMax).nullish(),
   "material": zod.string().max(updateOrderResponseTwoItemsItemOneMaterialMax).nullish(),
+  "materialId": zod.int().nullish(),
+  "requiresSorting": zod.boolean().default(updateOrderResponseTwoItemsItemOneRequiresSortingDefault),
+  "printerType": zod.string().max(updateOrderResponseTwoItemsItemOnePrinterTypeMax).nullish(),
+  "templateType": zod.string().max(updateOrderResponseTwoItemsItemOneTemplateTypeMax).nullish(),
   "designType": zod.union([zod.enum(['new_design', 'modification', 'ready_to_print']),zod.null()]),
   "designBrief": zod.string().max(updateOrderResponseTwoItemsItemOneDesignBriefMax).nullable(),
   "customerRequirements": zod.string().max(updateOrderResponseTwoItemsItemOneCustomerRequirementsMax).nullable(),
@@ -1746,6 +1788,10 @@ export const updateOrderItemBodyDimensionsMax = 300;
 
 export const updateOrderItemBodyMaterialMax = 300;
 
+export const updateOrderItemBodyPrinterTypeMax = 120;
+
+export const updateOrderItemBodyTemplateTypeMax = 120;
+
 export const updateOrderItemBodyDesignBriefMax = 4000;
 
 export const updateOrderItemBodyCustomerRequirementsMax = 4000;
@@ -1770,6 +1816,10 @@ export const UpdateOrderItemBody = zod.object({
   "specifications": zod.string().max(updateOrderItemBodySpecificationsMax).nullish(),
   "dimensions": zod.string().max(updateOrderItemBodyDimensionsMax).nullish(),
   "material": zod.string().max(updateOrderItemBodyMaterialMax).nullish(),
+  "materialId": zod.int().nullish(),
+  "requiresSorting": zod.boolean().optional(),
+  "printerType": zod.string().max(updateOrderItemBodyPrinterTypeMax).nullish(),
+  "templateType": zod.string().max(updateOrderItemBodyTemplateTypeMax).nullish(),
   "designType": zod.union([zod.enum(['new_design', 'modification', 'ready_to_print']),zod.null()]).optional(),
   "designBrief": zod.string().max(updateOrderItemBodyDesignBriefMax).nullish(),
   "customerRequirements": zod.string().max(updateOrderItemBodyCustomerRequirementsMax).nullish(),
@@ -1800,6 +1850,11 @@ export const updateOrderItemResponseOneDimensionsMax = 300;
 
 export const updateOrderItemResponseOneMaterialMax = 300;
 
+export const updateOrderItemResponseOneRequiresSortingDefault = false;
+export const updateOrderItemResponseOnePrinterTypeMax = 120;
+
+export const updateOrderItemResponseOneTemplateTypeMax = 120;
+
 export const updateOrderItemResponseOneDesignBriefMax = 4000;
 
 export const updateOrderItemResponseOneCustomerRequirementsMax = 4000;
@@ -1816,6 +1871,10 @@ export const UpdateOrderItemResponse = zod.object({
   "specifications": zod.string().max(updateOrderItemResponseOneSpecificationsMax).nullish(),
   "dimensions": zod.string().max(updateOrderItemResponseOneDimensionsMax).nullish(),
   "material": zod.string().max(updateOrderItemResponseOneMaterialMax).nullish(),
+  "materialId": zod.int().nullish(),
+  "requiresSorting": zod.boolean().default(updateOrderItemResponseOneRequiresSortingDefault),
+  "printerType": zod.string().max(updateOrderItemResponseOnePrinterTypeMax).nullish(),
+  "templateType": zod.string().max(updateOrderItemResponseOneTemplateTypeMax).nullish(),
   "designType": zod.union([zod.enum(['new_design', 'modification', 'ready_to_print']),zod.null()]),
   "designBrief": zod.string().max(updateOrderItemResponseOneDesignBriefMax).nullable(),
   "customerRequirements": zod.string().max(updateOrderItemResponseOneCustomerRequirementsMax).nullable(),

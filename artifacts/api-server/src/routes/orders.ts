@@ -25,12 +25,14 @@ import {
   db,
   designerCapabilities,
   incomingReferences,
+  materials,
   orderActivity,
   orderItems,
   orderItemRequiredCapabilities,
   orders,
   userBranches,
 } from "@workspace/db";
+import { normalizeMaterialName } from "../lib/prepressRules";
 import {
   branchExists,
   canAccessBranch,
@@ -215,23 +217,65 @@ router.post(
         .update(orders)
         .set({ orderNumber, updatedAt: new Date() })
         .where(eq(orders.id, created.id));
-      const createdItems = await tx.insert(orderItems).values(
-        input.items.map((item) => ({
+      const resolvedItems = [];
+      for (const item of input.items) {
+        let resolvedMaterialId: number | null = item.materialId ?? null;
+        let resolvedMaterialName: string | null = item.material?.trim() || null;
+        if (resolvedMaterialId) {
+          const [existing] = await tx
+            .select({ id: materials.id, name: materials.name })
+            .from(materials)
+            .where(eq(materials.id, resolvedMaterialId))
+            .limit(1);
+          if (existing) {
+            resolvedMaterialName = existing.name;
+          } else {
+            resolvedMaterialId = null;
+          }
+        }
+        if (!resolvedMaterialId && resolvedMaterialName) {
+          const normalized = normalizeMaterialName(resolvedMaterialName);
+          const [existing] = await tx
+            .select({ id: materials.id, name: materials.name })
+            .from(materials)
+            .where(eq(materials.normalizedName, normalized))
+            .limit(1);
+          if (existing) {
+            resolvedMaterialId = existing.id;
+            resolvedMaterialName = existing.name;
+          } else {
+            const [createdMat] = await tx
+              .insert(materials)
+              .values({ name: resolvedMaterialName, normalizedName: normalized, createdBy: user.id })
+              .onConflictDoNothing({ target: materials.normalizedName })
+              .returning({ id: materials.id, name: materials.name });
+            if (createdMat) {
+              resolvedMaterialId = createdMat.id;
+              resolvedMaterialName = createdMat.name;
+            }
+          }
+        }
+        resolvedItems.push({
           orderId: created.id,
           productName: item.productName.trim(),
           quantity: String(item.quantity),
           unit: item.unit?.trim() || null,
           specifications: item.specifications?.trim() || null,
           dimensions: item.dimensions?.trim() || null,
-          material: item.material?.trim() || null,
+          material: resolvedMaterialName,
+          materialId: resolvedMaterialId,
+          requiresSorting: item.requiresSorting ?? false,
+          printerType: item.printerType?.trim() || null,
+          templateType: item.templateType?.trim() || null,
           designRequired: Boolean(item.designType) || (item.designRequired ?? false),
           designType: item.designType ?? null,
           designBrief: item.designBrief?.trim() || null,
           customerRequirements: item.customerRequirements?.trim() || null,
           designInternalNotes: item.designInternalNotes?.trim() || null,
           designStatus: item.designType || item.designRequired ? "waiting" : "not_required",
-        })),
-      ).returning({ id: orderItems.id });
+        });
+      }
+      const createdItems = await tx.insert(orderItems).values(resolvedItems).returning({ id: orderItems.id });
       const requiredCapabilityLinks = input.items.flatMap((item, index) =>
         (item.requiredCapabilityIds ?? []).map((capabilityId) => ({
           itemId: createdItems[index].id,

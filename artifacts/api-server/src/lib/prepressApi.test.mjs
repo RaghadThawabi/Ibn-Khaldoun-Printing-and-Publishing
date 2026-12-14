@@ -1,0 +1,492 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import test, { mock } from "node:test";
+import express from "express";
+import { and, eq, inArray } from "drizzle-orm";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
+assert.ok(testDatabaseUrl, "Set TEST_DATABASE_URL to an isolated local *_test PostgreSQL database.");
+assert.notEqual(testDatabaseUrl, process.env.DATABASE_URL?.trim(), "TEST_DATABASE_URL must not match DATABASE_URL.");
+const parsedTestUrl = new URL(testDatabaseUrl);
+assert.ok(["127.0.0.1", "localhost"].includes(parsedTestUrl.hostname), "TEST_DATABASE_URL must be loopback.");
+assert.ok(parsedTestUrl.pathname.replace(/^\//, "").endsWith("_test"), "TEST_DATABASE_URL database name must end with _test.");
+process.env.DATABASE_URL = testDatabaseUrl;
+
+const storedObjects = new Map();
+const fakeUploadPrefix = "https://isolated-test-storage.invalid";
+
+mock.module("@clerk/express", {
+  namedExports: {
+    getAuth: (req) => ({ userId: req.header("x-test-clerk-user") || null }),
+    clerkClient: {
+      users: {
+        getUser: async (userId) => ({
+          id: userId,
+          firstName: "Test",
+          lastName: "User",
+          emailAddresses: [{ id: "e1", emailAddress: `${userId}@example.test` }],
+          primaryEmailAddressId: "e1",
+        }),
+      },
+    },
+  },
+});
+
+class MockObjectNotFoundError extends Error {}
+
+mock.module("../lib/objectStorage", {
+  namedExports: {
+    ObjectNotFoundError: MockObjectNotFoundError,
+    ObjectStorageService: class {
+      async getObjectEntityUploadURL() {
+        const key = `uploads/${randomUUID()}`;
+        const bytes = Buffer.from("isolated-prepress-design-pdf");
+        storedObjects.set(`/objects/${key}`, { bytes, contentType: "application/pdf" });
+        return `${fakeUploadPrefix}/${key}`;
+      }
+      normalizeObjectEntityPath(uploadUrl) {
+        return `/objects/${uploadUrl.slice(`${fakeUploadPrefix}/`.length)}`;
+      }
+      async getObjectEntityFile(objectPath) {
+        const entry = storedObjects.get(objectPath);
+        if (!entry) throw new MockObjectNotFoundError(objectPath);
+        return {
+          entry,
+          async getMetadata() {
+            return [{ size: String(entry.bytes.length), contentType: entry.contentType }];
+          },
+        };
+      }
+      async downloadObject(object) {
+        return new Response(object.entry.bytes, {
+          status: 200,
+          headers: { "content-type": object.entry.contentType },
+        });
+      }
+    },
+  },
+});
+
+const { db, pool, ...schema } = await import("@workspace/db");
+const { default: router } = await import("../routes/index");
+
+const app = express();
+app.use(express.json());
+app.use((req, _res, next) => {
+  req.log = { error() {}, warn() {}, info() {} };
+  next();
+});
+app.use("/api", router);
+
+let server;
+let baseUrl = "";
+
+async function request(userId, method, path, body) {
+  const headers = {};
+  if (userId) headers["x-test-clerk-user"] = userId;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const res = await fetch(`${baseUrl}/api${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const ct = res.headers.get("content-type") || "";
+  const data = ct.includes("application/json") ? await res.json() : await res.text();
+  return { status: res.status, data };
+}
+
+async function setupFixture() {
+  const run = randomUUID().slice(0, 8);
+  const [branchA, branchB] = await db
+    .insert(schema.branches)
+    .values([{ name: `Branch A ${run}` }, { name: `Branch B ${run}` }])
+    .returning();
+
+  const usersToCreate = [
+    { id: `admin_${run}`, email: `admin_${run}@test.local`, firstName: "Admin", lastName: "One", role: "admin", branchId: branchA.id },
+    { id: `mgrA_${run}`, email: `mgrA_${run}@test.local`, firstName: "Manager", lastName: "A", role: "manager", branchId: branchA.id },
+    { id: `mgrB_${run}`, email: `mgrB_${run}@test.local`, firstName: "Manager", lastName: "B", role: "manager", branchId: branchB.id },
+    { id: `des1_${run}`, email: `des1_${run}@test.local`, firstName: "Designer", lastName: "One", role: "designer", branchId: branchA.id },
+    { id: `des2_${run}`, email: `des2_${run}@test.local`, firstName: "Designer", lastName: "Two", role: "designer", branchId: branchA.id },
+    { id: `desB_${run}`, email: `desB_${run}@test.local`, firstName: "Designer", lastName: "B", role: "designer", branchId: branchB.id },
+    { id: `prodA_${run}`, email: `prodA_${run}@test.local`, firstName: "Prod", lastName: "A", role: "production_employee", branchId: branchA.id },
+    { id: `recA_${run}`, email: `recA_${run}@test.local`, firstName: "Reception", lastName: "A", role: "order_reception", branchId: branchA.id },
+  ];
+
+  await db.insert(schema.appUsers).values(
+    usersToCreate.map(({ branchId: _b, ...u }) => ({ ...u, status: "active" })),
+  );
+  await db.insert(schema.userBranches).values(
+    usersToCreate.map((u) => ({ userId: u.id, branchId: u.branchId })),
+  );
+
+  const [customer1, customer2] = await db
+    .insert(schema.customers)
+    .values([
+      { name: `Customer 1 ${run}`, phone: "0599111111", normalizedPhone: "0599111111" },
+      { name: `Customer 2 ${run}`, phone: "0599222222", normalizedPhone: "0599222222" },
+    ])
+    .returning();
+
+  const users = Object.fromEntries(usersToCreate.map((u) => [u.id.split("_")[0], u]));
+
+  async function createApprovedOrderItem({
+    customerId = customer1.id,
+    branchId = branchA.id,
+    designerId = users.des1.id,
+    productName = "بروشور تعريفي",
+    material = "كوشيه 300 غرام",
+    requiresSorting = true,
+    printerType = "أوفست 100×70",
+    templateType = "قالب A4",
+    approveManagement = true,
+  } = {}) {
+    const orderRes = await request(users.recA.id, "POST", "/orders", {
+      customerId,
+      branchId,
+      source: "whatsapp",
+      items: [
+        {
+          productName,
+          quantity: 1000,
+          unit: "نسخة",
+          material,
+          requiresSorting,
+          printerType,
+          templateType,
+          designType: "new_design",
+          designRequired: true,
+        },
+      ],
+    });
+    assert.equal(orderRes.status, 201, JSON.stringify(orderRes.data));
+    const order = orderRes.data;
+    const item = order.items[0];
+
+    const assignRes = await request(users.mgrA.id, "PATCH", `/order-items/${item.id}`, {
+      designerUserId: designerId,
+    });
+    assert.equal(assignRes.status, 200, JSON.stringify(assignRes.data));
+
+    const taskRes = await request(designerId, "POST", `/order-items/${item.id}/tasks`, {});
+    assert.ok([200, 201].includes(taskRes.status), JSON.stringify(taskRes.data));
+
+    const uploadRes = await request(designerId, "POST", "/storage/uploads/request-url", {
+      orderId: order.id,
+      itemId: item.id,
+      name: `${productName}.pdf`,
+      size: 28,
+      contentType: "application/pdf",
+    });
+    assert.equal(uploadRes.status, 200, JSON.stringify(uploadRes.data));
+
+    const attachRes = await request(designerId, "POST", `/orders/${order.id}/attachments`, {
+      fileName: `${productName}.pdf`,
+      objectPath: uploadRes.data.objectPath,
+      contentType: "application/pdf",
+      fileSize: 28,
+      itemId: item.id,
+    });
+    assert.equal(attachRes.status, 201, JSON.stringify(attachRes.data));
+
+    const revRes = await request(designerId, "POST", `/order-items/${item.id}/revisions`, {
+      attachmentId: attachRes.data.id,
+      revisionKind: "appearance_change",
+    });
+    assert.equal(revRes.status, 201, JSON.stringify(revRes.data));
+
+    if (approveManagement) {
+      const decRes = await request(users.mgrA.id, "POST", `/design-revisions/${revRes.data.id}/decisions`, {
+        reviewerType: "management",
+        outcome: "approved",
+      });
+      assert.equal(decRes.status, 201, JSON.stringify(decRes.data));
+    }
+
+    return { order, item, task: taskRes.data, attachment: attachRes.data, revision: revRes.data };
+  }
+
+  return { run, branchA, branchB, customer1, customer2, users, createApprovedOrderItem };
+}
+
+async function cleanupAll() {
+  await db.delete(schema.plateEvents);
+  await db.delete(schema.plateItems);
+  await db.delete(schema.plates);
+  await db.delete(schema.appNotifications);
+  await db.delete(schema.designerRequestEvents);
+  await db.delete(schema.designerRequestFiles);
+  await db.delete(schema.designerRequests);
+  await db.delete(schema.designRevisionDecisions);
+  await db.delete(schema.designRevisions);
+  await db.delete(schema.designerTaskEvents);
+  await db.delete(schema.designerTasks);
+  await db.delete(schema.orderActivity);
+  await db.delete(schema.orderAttachments);
+  await db.delete(schema.incomingReferences);
+  await db.delete(schema.orderItemRequiredCapabilities);
+  await db.delete(schema.orderItems);
+  await db.delete(schema.orders);
+  await db.delete(schema.materials);
+  await db.delete(schema.customers);
+  await db.delete(schema.userBranches);
+  await db.delete(schema.appUsers);
+  await db.delete(schema.branches);
+}
+
+test("Task #7 prepress sorting, library, plate grouping, urgent exception, and interruption history", async (t) => {
+  await new Promise((resolve) => {
+    server = createServer(app);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+
+  t.after(async () => {
+    await cleanupAll();
+    await new Promise((resolve) => server.close(resolve));
+    await pool.end();
+  });
+
+  await t.test("flexible materials reuse existing normalized entries without duplicates", async () => {
+    await cleanupAll();
+    const { users } = await setupFixture();
+    const first = await request(users.recA.id, "POST", "/materials", { name: "كوشيه 300 غرام" });
+    assert.equal(first.status, 201);
+    assert.equal(first.data.reused, false);
+
+    const dup = await request(users.des1.id, "POST", "/materials", { name: "  كوشيه   300 غرام " });
+    assert.equal(dup.status, 200);
+    assert.equal(dup.data.reused, true);
+    assert.equal(dup.data.id, first.data.id);
+  });
+
+  await t.test("Workflow A vs Workflow B, library search, private file scoping, plate grouping, and traceability", async () => {
+    await cleanupAll();
+    const fixture = await setupFixture();
+    const { users, branchA, customer1, customer2 } = fixture;
+
+    // Workflow A: two approved sorting items from different customers & orders
+    const design1 = await fixture.createApprovedOrderItem({
+      customerId: customer1.id,
+      designerId: users.des1.id,
+      productName: "فلاير مطعم",
+      material: "كوشيه 300 غرام",
+      requiresSorting: true,
+    });
+    const design2 = await fixture.createApprovedOrderItem({
+      customerId: customer2.id,
+      designerId: users.des1.id,
+      productName: "بطاقة أعمال",
+      material: "كوشيه 300 غرام",
+      requiresSorting: true,
+    });
+    // Unapproved sorting item — must NOT appear in library
+    const unapproved = await fixture.createApprovedOrderItem({
+      customerId: customer1.id,
+      designerId: users.des1.id,
+      productName: "بوستر غير معتمد",
+      material: "كوشيه 300 غرام",
+      requiresSorting: true,
+      approveManagement: false,
+    });
+    // Workflow B: non-sorting approved item — must NOT appear in library or be added to a plate
+    const nonSorting = await fixture.createApprovedOrderItem({
+      customerId: customer2.id,
+      designerId: users.des1.id,
+      productName: "طباعة ديجيتال مباشرة",
+      material: "كوشيه 300 غرام",
+      requiresSorting: false,
+      approveManagement: true,
+    });
+
+    // Another designer in the SAME branch searches the library by material
+    const libRes = await request(users.des2.id, "GET", `/prepress/library?material=${encodeURIComponent("كوشيه 300")}`);
+    assert.equal(libRes.status, 200);
+    const libItemIds = libRes.data.items.map((i) => i.itemId);
+    assert.ok(libItemIds.includes(design1.item.id));
+    assert.ok(libItemIds.includes(design2.item.id));
+    assert.ok(!libItemIds.includes(unapproved.item.id), "Unapproved design must not appear in library");
+    assert.ok(!libItemIds.includes(nonSorting.item.id), "Non-sorting item must not appear in library");
+
+    // Same-branch designer (des2) CAN download approved sorting file from library
+    const key1 = design1.attachment.objectPath.replace(/^\/objects\//, "");
+    const allowedDownload = await request(users.des2.id, "GET", `/storage/objects/${key1}`);
+    assert.equal(allowedDownload.status, 200);
+
+    // Cross-branch designer (desB) CANNOT download it
+    const blockedDownload = await request(users.desB.id, "GET", `/storage/objects/${key1}`);
+    assert.equal(blockedDownload.status, 404);
+
+    // Same-branch designer (des2) CANNOT download unapproved design file of des1
+    const unapprovedKey = unapproved.attachment.objectPath.replace(/^\/objects\//, "");
+    const blockedUnapproved = await request(users.des2.id, "GET", `/storage/objects/${unapprovedKey}`);
+    assert.equal(blockedUnapproved.status, 404);
+
+    // des2 creates a 70x100 plate and groups both compatible designs from different customers
+    const plateRes = await request(users.des2.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كوشيه 300 غرام",
+      printerType: "أوفست 100×70",
+      dimensions: "70 × 100 سم",
+      itemIds: [design1.item.id, design2.item.id],
+    });
+    assert.equal(plateRes.status, 201, JSON.stringify(plateRes.data));
+    assert.equal(plateRes.data.items.length, 2);
+    assert.equal(plateRes.data.dimensions, "70 × 100 سم");
+
+    // Traceability: original order & designer assignment did NOT change!
+    const [reloadedItem1] = await db.select().from(schema.orderItems).where(eq(schema.orderItems.id, design1.item.id));
+    assert.equal(reloadedItem1.designerUserId, users.des1.id);
+    assert.equal(reloadedItem1.orderId, design1.order.id);
+
+    // Cannot add non-sorting item to a plate
+    const addNonSorting = await request(users.des2.id, "POST", `/prepress/plates/${plateRes.data.id}/items`, {
+      itemIds: [nonSorting.item.id],
+    });
+    assert.equal(addNonSorting.status, 409);
+
+    // Cannot add an already-assigned design to a second active plate
+    const secondPlate = await request(users.des1.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كوشيه 300 غرام",
+      printerType: "أوفست 100×70",
+    });
+    assert.equal(secondPlate.status, 201);
+    const conflictingAdd = await request(users.des1.id, "POST", `/prepress/plates/${secondPlate.data.id}/items`, {
+      itemIds: [design1.item.id],
+    });
+    assert.equal(conflictingAdd.status, 409);
+
+    // Remove design2 from plate1 -> returns to library
+    const removeRes = await request(users.des2.id, "DELETE", `/prepress/plates/${plateRes.data.id}/items/${design2.item.id}`);
+    assert.equal(removeRes.status, 200);
+    assert.equal(removeRes.data.items.length, 1);
+    const libAfterRemove = await request(users.des2.id, "GET", "/prepress/library");
+    assert.ok(libAfterRemove.data.items.some((i) => i.itemId === design2.item.id));
+
+    // Digital Sorting Form fields save & persist
+    const sortingUpdate = await request(users.des2.id, "PATCH", `/prepress/plates/${plateRes.data.id}`, {
+      sortingFileName: "SORT-2026-A1.pdf",
+      workType: "فلايرات تجارية",
+      finishingInfo: "سلوفان مطفي + شتانص",
+      colorCount: 4,
+      cmykColors: "C,M,Y,K",
+      pullsCount: 2500,
+      paperSize: "70x100",
+      machineSize: "100x70",
+      recipientName: "أبو محمد",
+    });
+    assert.equal(sortingUpdate.status, 200);
+    assert.equal(sortingUpdate.data.sortingFileName, "SORT-2026-A1.pdf");
+    assert.equal(sortingUpdate.data.colorCount, 4);
+
+    // Designer manually marks plate ready WITHOUT a second management approval -> proceeds to printing
+    const markReady = await request(users.des2.id, "POST", `/prepress/plates/${plateRes.data.id}/mark-ready`, {});
+    assert.equal(markReady.status, 200);
+    assert.equal(markReady.data.status, "ready_for_printing");
+    assert.equal(markReady.data.isUrgentException, false);
+
+    const startPrint = await request(users.prodA.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
+      status: "printing_in_progress",
+    });
+    assert.equal(startPrint.status, 200);
+    assert.equal(startPrint.data.status, "printing_in_progress");
+
+    const completePrint = await request(users.prodA.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
+      status: "printing_completed",
+    });
+    assert.equal(completePrint.status, 200);
+    assert.equal(completePrint.data.status, "printing_completed");
+  });
+
+  await t.test("urgent printing before plate completion requires management role and reason", async () => {
+    await cleanupAll();
+    const fixture = await setupFixture();
+    const { users, branchA } = fixture;
+
+    const design = await fixture.createApprovedOrderItem({
+      designerId: users.des1.id,
+      productName: "كتالوج عاجل",
+      material: "فبريانو 250",
+      requiresSorting: true,
+    });
+
+    const plateRes = await request(users.des1.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "فبريانو 250",
+      itemIds: [design.item.id],
+    });
+    assert.equal(plateRes.status, 201);
+
+    // Designer cannot authorize urgent exception
+    const designerBlocked = await request(users.des1.id, "POST", `/prepress/plates/${plateRes.data.id}/urgent-exception`, {
+      reason: "عميل مستعجل",
+    });
+    assert.equal(designerBlocked.status, 403);
+
+    // Manager must provide a reason
+    const missingReason = await request(users.mgrA.id, "POST", `/prepress/plates/${plateRes.data.id}/urgent-exception`, {
+      reason: "",
+    });
+    assert.equal(missingReason.status, 400);
+
+    // Manager authorizes with reason -> recorded with approver, timestamp, and event
+    const authorized = await request(users.mgrA.id, "POST", `/prepress/plates/${plateRes.data.id}/urgent-exception`, {
+      reason: "موعد معرض العميل غداً صباحاً",
+    });
+    assert.equal(authorized.status, 200, JSON.stringify(authorized.data));
+    assert.equal(authorized.data.status, "ready_for_printing");
+    assert.equal(authorized.data.isUrgentException, true);
+    assert.equal(authorized.data.urgentApprovedBy, users.mgrA.id);
+    assert.ok(authorized.data.urgentApprovedAt);
+    assert.ok(authorized.data.events.some((e) => e.action === "urgent_exception_authorized"));
+  });
+
+  await t.test("designer task interruption records reason and source and resumes to prior status", async () => {
+    await cleanupAll();
+    const fixture = await setupFixture();
+    const { users } = fixture;
+
+    const design = await fixture.createApprovedOrderItem({
+      designerId: users.des1.id,
+      productName: "غلاف كتاب",
+      requiresSorting: true,
+      approveManagement: false,
+    });
+
+    // Move task to in_design
+    const startRes = await request(users.des1.id, "POST", `/designer-tasks/${design.task.id}/transitions`, {
+      status: "in_design",
+    });
+    assert.equal(startRes.status, 200);
+
+    // Pause with reason + interruption source
+    const pauseRes = await request(users.des1.id, "POST", `/designer-tasks/${design.task.id}/transitions`, {
+      status: "paused",
+      reason: "طلب عاجل آخر من الإدارة",
+      interruptionSourceNote: "المدير محمد - طلب مستعجل",
+    });
+    assert.equal(pauseRes.status, 200);
+    assert.equal(pauseRes.data.status, "paused");
+    assert.equal(pauseRes.data.pausedFromStatus, "in_design");
+
+    // Resume back to in_design
+    const resumeRes = await request(users.des1.id, "POST", `/designer-tasks/${design.task.id}/transitions`, {
+      status: "in_design",
+    });
+    assert.equal(resumeRes.status, 200);
+    assert.equal(resumeRes.data.status, "in_design");
+
+    // Verify interruption history preserves reason & source
+    const eventsRes = await request(users.des1.id, "GET", `/designer-tasks/${design.task.id}/events`);
+    assert.equal(eventsRes.status, 200);
+    const pauseEvent = eventsRes.data.find((e) => e.action === "paused");
+    assert.ok(pauseEvent);
+    assert.equal(pauseEvent.reason, "طلب عاجل آخر من الإدارة");
+    assert.equal(pauseEvent.interruptionSourceNote, "المدير محمد - طلب مستعجل");
+  });
+});

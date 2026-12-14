@@ -1,5 +1,5 @@
 import { useEffect, useRef, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClerkProvider, SignIn, SignUp, Show, useClerk } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
@@ -22,12 +22,15 @@ import {
 import { Link, Route, Switch, Redirect, Router as WouterRouter, useLocation, useParams } from 'wouter';
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowUpRight, Bell, Building2, Check, CircleAlert, ClipboardCheck,
-  ClipboardList, FileText, LayoutDashboard, LayoutGrid, LoaderCircle, LogOut, PackageCheck, Plus, Search,
+  ClipboardList, FileText, Layers, LayoutDashboard, LayoutGrid, Library, LoaderCircle, LogOut, PackageCheck, Plus, Search,
   Settings2, ShieldCheck, Store, Upload, UsersRound, X,
 } from 'lucide-react';
 import NotFound from '@/pages/not-found';
 import DesignerTasksPage from '@/pages/designer-tasks';
 import ProjectBoardPage from '@/pages/project-board';
+import PrepressLibraryPage from '@/pages/prepress-library';
+import PrepressPlatesPage from '@/pages/prepress-plates';
+import { prepressFetch, type MaterialEntry } from '@/lib/prepress-api';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -178,6 +181,8 @@ function SignUpPage() { return <div className="welcome-main" style={{ minHeight:
 const navigation = [
   ['/dashboard', 'الرئيسية', LayoutDashboard], ['/orders', 'الطلبات', ClipboardList],
   ['/orders/board', 'لوحة متابعة الطلبات', LayoutGrid],
+  ['/prepress/library', 'مكتبة الفرز', Library],
+  ['/prepress/plates', 'البليتات والفرز', Layers],
   ['/customers', 'العملاء', UsersRound], ['/branches', 'الفروع', Store], ['/team', 'الفريق والصلاحيات', Building2],
 ] as const;
 function Shell({ children }: { children: ReactNode }) {
@@ -193,6 +198,8 @@ function Shell({ children }: { children: ReactNode }) {
     href === '/branches' ? role === 'admin' :
     href === '/team' ? ['admin', 'manager'].includes(role) :
     href === '/orders/board' ? ['admin', 'manager'].includes(role) :
+    href === '/prepress/library' ? ['admin', 'manager', 'designer'].includes(role) :
+    href === '/prepress/plates' ? ['admin', 'manager', 'designer', 'production_employee'].includes(role) :
     true,
   );
   const canSeeDesignerTasks = role === 'designer';
@@ -202,6 +209,8 @@ function Shell({ children }: { children: ReactNode }) {
     (path === '/team' && !['admin', 'manager'].includes(role)) ||
     (path === '/orders/new' && !['admin', 'manager', 'order_reception'].includes(role)) ||
     (path === '/orders/board' && !canSeeProjectBoard) ||
+    (path === '/prepress/library' && !['admin', 'manager', 'designer'].includes(role)) ||
+    (path === '/prepress/plates' && !['admin', 'manager', 'designer', 'production_employee'].includes(role)) ||
     (path === '/designer-tasks' && !canSeeDesignerTasks);
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || '';
   return <div className="app-shell" dir="rtl">
@@ -318,8 +327,8 @@ function Orders() {
       <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>الحالة</th><th>المسؤول</th><th>موعد التسليم</th></tr></thead><tbody>{q.data.map(o => <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><span className={statusClass(o.status)}>{displayStatus(o.status)}</span></td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td></tr>)}</tbody></table></div>}
   </>;
 }
-type ItemDraft = { productName: string; quantity: string; unit: string; specifications: string; dimensions: string; material: string; designType: 'new_design' | 'modification' | 'ready_to_print' | ''; designBrief: string; customerRequirements: string; designInternalNotes: string; requiredCapabilityIds: number[]; files: File[] };
-const blankItem = (): ItemDraft => ({ productName: '', quantity: '1', unit: '', specifications: '', dimensions: '', material: '', designType: '', designBrief: '', customerRequirements: '', designInternalNotes: '', requiredCapabilityIds: [], files: [] });
+type ItemDraft = { productName: string; quantity: string; unit: string; specifications: string; dimensions: string; material: string; requiresSorting: boolean; printerType: string; templateType: string; designType: 'new_design' | 'modification' | 'ready_to_print' | ''; designBrief: string; customerRequirements: string; designInternalNotes: string; requiredCapabilityIds: number[]; files: File[] };
+const blankItem = (): ItemDraft => ({ productName: '', quantity: '1', unit: '', specifications: '', dimensions: '', material: '', requiresSorting: false, printerType: '', templateType: '', designType: '', designBrief: '', customerRequirements: '', designInternalNotes: '', requiredCapabilityIds: [], files: [] });
 function NewOrder() {
   const qc = useQueryClient(); const [, setLoc] = useLocation();
   const [customerId, setCustomerId] = useState(''); const [isNewCustomer, setIsNewCustomer] = useState(false);
@@ -329,6 +338,7 @@ function NewOrder() {
   const [files, setFiles] = useState<File[]>([]); const [formError, setFormError] = useState(''); const [createdOrderId, setCreatedOrderId] = useState<number | null>(null);
   const customers = useListCustomers({ limit: 100 }); const branches = useListBranches({ includeInactive: false });
   const capabilities = useListDesignerCapabilities({ query: { queryKey: getListDesignerCapabilitiesQueryKey() } });
+  const materialsList = useQuery({ queryKey: ['prepress-materials'], queryFn: () => prepressFetch<MaterialEntry[]>('/materials') });
   const createCustomer = useCreateCustomer(); const createOrder = useCreateOrder(); const requestUpload = useRequestUploadUrl(); const attach = useAddOrderAttachment();
   const duplicates = useFindPossibleDuplicateOrders({ phone }, { query: { enabled: phone.replace(/\D/g, '').length >= 7, queryKey: getFindPossibleDuplicateOrdersQueryKey({ phone }) } });
   const submit = async (e: FormEvent) => {
@@ -347,7 +357,7 @@ function NewOrder() {
         await qc.invalidateQueries({ queryKey: getListCustomersQueryKey() });
       }
       if (!id || !branchId) { setFormError('اختر العميل والفرع قبل المتابعة.'); return; }
-      const order = await createOrder.mutateAsync({ data: { customerId: id, branchId: Number(branchId), source: source as never, sourceDetails: sourceDetails || null, requestedDeliveryDate: delivery || null, notes: notes || null, items: items.map(i => ({ productName: i.productName.trim(), quantity: Number(i.quantity), unit: i.unit || null, specifications: i.specifications || null, dimensions: i.dimensions || null, material: i.material || null, designType: i.designType || null, designRequired: !!i.designType, designBrief: i.designType ? i.designBrief || null : null, customerRequirements: i.designType ? i.customerRequirements || null : null, designInternalNotes: i.designType ? i.designInternalNotes || null : null, requiredCapabilityIds: i.designType ? i.requiredCapabilityIds : [] })) } });
+      const order = await createOrder.mutateAsync({ data: { customerId: id, branchId: Number(branchId), source: source as never, sourceDetails: sourceDetails || null, requestedDeliveryDate: delivery || null, notes: notes || null, items: items.map(i => ({ productName: i.productName.trim(), quantity: Number(i.quantity), unit: i.unit || null, specifications: i.specifications || null, dimensions: i.dimensions || null, material: i.material || null, requiresSorting: i.requiresSorting, printerType: i.printerType || null, templateType: i.templateType || null, designType: i.designType || null, designRequired: !!i.designType, designBrief: i.designType ? i.designBrief || null : null, customerRequirements: i.designType ? i.customerRequirements || null : null, designInternalNotes: i.designType ? i.designInternalNotes || null : null, requiredCapabilityIds: i.designType ? i.requiredCapabilityIds : [] })) } });
       savedOrderId = order.id;
       setCreatedOrderId(order.id);
       const failedUploads: string[] = [];
@@ -395,7 +405,10 @@ function NewOrder() {
         <div className="field"><label>اسم المنتج</label><input required className="input" value={it.productName} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, productName: e.target.value } : x))} data-testid={`input-item-name-${i}`} /></div>
         <div className="field"><label>الكمية</label><div className="inline"><input type="number" min="1" required className="input" value={it.quantity} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, quantity: e.target.value } : x))} /><input className="input" placeholder="الوحدة (اختياري)" value={it.unit} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, unit: e.target.value } : x))} /></div></div>
         <div className="field"><label>المقاس</label><input className="input" value={it.dimensions} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, dimensions: e.target.value } : x))} /></div>
-        <div className="field"><label>الخامة</label><input className="input" value={it.material} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, material: e.target.value } : x))} /></div>
+        <div className="field"><label>نوع الخامة</label><input className="input" list="order-materials-datalist" placeholder="اختر خامة مسجلة أو اكتب خامة جديدة" value={it.material} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, material: e.target.value } : x))} data-testid={`input-item-material-${i}`} /><datalist id="order-materials-datalist">{(materialsList.data || []).map(m => <option key={m.id} value={m.name} />)}</datalist></div>
+        <div className="field"><label htmlFor={`select-requires-sorting-${i}`}>يتطلب فرز (بليت)؟</label><select id={`select-requires-sorting-${i}`} className="select" value={it.requiresSorting ? 'yes' : 'no'} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, requiresSorting: e.target.value === 'yes' } : x))} data-testid={`select-item-requires-sorting-${i}`}><option value="no">لا — ينتقل للطباعة مباشرة بعد الموافقة</option><option value="yes">نعم — يدخل مكتبة الفرز والتجميع على بليت</option></select></div>
+        <div className="field"><label>نوع الطابعة (اختياري)</label><input className="input" placeholder="مثال: أوفست 100×70، ديجيتال..." value={it.printerType} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, printerType: e.target.value } : x))} data-testid={`input-item-printer-type-${i}`} /></div>
+        <div className="field"><label>نوع القالب (اختياري)</label><input className="input" placeholder="مثال: قالب كرتون، سكين قطع..." value={it.templateType} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, templateType: e.target.value } : x))} data-testid={`input-item-template-type-${i}`} /></div>
         <div className="field" style={{ gridColumn: '1 / -1' }}><label>المواصفات</label><textarea className="textarea" value={it.specifications} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, specifications: e.target.value } : x))} /></div>
         <div className="field"><label htmlFor={`select-design-type-${i}`}>نوع التصميم</label><select id={`select-design-type-${i}`} className="select" value={it.designType} onChange={e => setItems(items.map((x, n) => {
           if (n !== i) return x;
@@ -732,7 +745,10 @@ function OrderDetail() {
               </div>
               <div className="meta-row"><span>الكمية</span><strong>{item.quantity} {item.unit || ''}</strong></div>
               {item.dimensions && <div className="meta-row"><span>المقاس</span><strong>{item.dimensions}</strong></div>}
-              {item.material && <div className="meta-row"><span>الخامة</span><strong>{item.material}</strong></div>}
+              {item.material && <div className="meta-row"><span>نوع الخامة</span><strong>{item.material}</strong></div>}
+              <div className="meta-row"><span>مسار الفرز</span><strong>{item.requiresSorting ? 'يتطلب فرز (يدخل مكتبة الفرز والبليتات بعد الموافقة)' : 'لا يتطلب فرز (ينتقل للطباعة مباشرة بعد الموافقة)'}</strong></div>
+              {item.printerType && <div className="meta-row"><span>نوع الطابعة</span><strong>{item.printerType}</strong></div>}
+              {item.templateType && <div className="meta-row"><span>نوع القالب</span><strong>{item.templateType}</strong></div>}
               {item.specifications && <p>{item.specifications}</p>}
               <div className="design-intake-display">
                 <div className="meta-row"><span>نوع التصميم</span><strong>{item.designType === 'new_design' ? 'تصميم جديد' : item.designType === 'modification' ? 'تعديل تصميم' : item.designType === 'ready_to_print' ? 'جاهز للطباعة' : item.designRequired ? 'تصميم مطلوب · النوع غير محدد' : 'لا يتطلب تصميماً'}</strong></div>
@@ -1210,6 +1226,8 @@ function Router() {
     <Route path="/orders"><Protected><Orders /></Protected></Route>
     <Route path="/orders/new"><Protected><NewOrder /></Protected></Route>
     <Route path="/orders/:orderId"><Protected><OrderDetail /></Protected></Route>
+    <Route path="/prepress/library"><Protected><PrepressLibraryPage /></Protected></Route>
+    <Route path="/prepress/plates"><Protected><PrepressPlatesPage /></Protected></Route>
     <Route path="/designer-tasks"><Protected><DesignerTasksPage /></Protected></Route>
     <Route path="/customers"><Protected><Customers /></Protected></Route>
     <Route path="/customers/:customerId"><Protected><CustomerRecord /></Protected></Route>

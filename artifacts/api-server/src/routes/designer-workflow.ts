@@ -307,6 +307,10 @@ router.post(
         previousStatus: current.status,
         nextStatus: resolved.nextStatus,
         reason: body.data.reason?.trim() || null,
+        interruptionSourceUserId:
+          nextStatus === "paused" ? body.data.interruptionSourceUserId ?? null : null,
+        interruptionSourceNote:
+          nextStatus === "paused" ? body.data.interruptionSourceNote?.trim() || null : null,
       });
       await tx.insert(orderActivity).values({
         orderId: record.order.id,

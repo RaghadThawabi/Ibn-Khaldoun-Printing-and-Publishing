@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
   AddOrderAttachmentBody,
@@ -11,12 +11,17 @@ import {
 } from "@workspace/api-zod";
 import {
   db,
+  designRevisionDecisions,
+  designRevisions,
   orderAttachments,
   orderActivity,
   orderItems,
+  plateItems,
+  plates,
 } from "@workspace/db";
-import { requireAppUser } from "../lib/auth";
+import { canAccessBranch, requireAppUser } from "../lib/auth";
 import { orderForUser, toIso } from "../lib/orderData";
+import { hasManagementApprovalForSorting } from "../lib/prepressRules";
 import {
   ObjectNotFoundError,
   ObjectStorageService,
@@ -198,18 +203,64 @@ router.get(
       .from(orderAttachments)
       .where(eq(orderAttachments.objectPath, objectPath))
       .limit(1);
+    let designerHasPrepressAccess = false;
+    if (attachment && req.appUser!.role === "designer" && attachment.itemId) {
+      const [assignedItem] = await db
+        .select({
+          id: orderItems.id,
+          designerUserId: orderItems.designerUserId,
+          requiresSorting: orderItems.requiresSorting,
+          designType: orderItems.designType,
+        })
+        .from(orderItems)
+        .where(eq(orderItems.id, attachment.itemId))
+        .limit(1);
+      if (assignedItem?.designerUserId === req.appUser!.id) {
+        designerHasPrepressAccess = true;
+      } else if (assignedItem?.requiresSorting) {
+        // Allow branch-scoped designers to download the approved design file
+        // from the Ready-to-Sort Design Library or an active plate.
+        const [activePlateLink] = await db
+          .select({ branchId: plates.branchId })
+          .from(plateItems)
+          .innerJoin(plates, eq(plateItems.plateId, plates.id))
+          .where(and(eq(plateItems.attachmentId, attachment.id), isNull(plateItems.removedAt)))
+          .limit(1);
+        if (activePlateLink && canAccessBranch(req.appUser!, activePlateLink.branchId)) {
+          designerHasPrepressAccess = true;
+        } else {
+          const [latestRev] = await db
+            .select({ id: designRevisions.id, attachmentId: designRevisions.attachmentId })
+            .from(designRevisions)
+            .where(eq(designRevisions.itemId, assignedItem.id))
+            .orderBy(desc(designRevisions.revisionNumber))
+            .limit(1);
+          if (latestRev && latestRev.attachmentId === attachment.id) {
+            const decisions = await db
+              .select({
+                revisionId: designRevisionDecisions.revisionId,
+                reviewerType: designRevisionDecisions.reviewerType,
+                outcome: designRevisionDecisions.outcome,
+              })
+              .from(designRevisionDecisions)
+              .where(eq(designRevisionDecisions.revisionId, latestRev.id));
+            if (
+              hasManagementApprovalForSorting(
+                latestRev.id,
+                decisions,
+                assignedItem.designType === "ready_to_print",
+              )
+            ) {
+              designerHasPrepressAccess = true;
+            }
+          }
+        }
+      }
+    }
     if (
       !attachment ||
       !(await orderForUser(attachment.orderId, req.appUser!)) ||
-      (req.appUser!.role === "designer" &&
-        (!attachment.itemId ||
-          !(await db.select({ id: orderItems.id })
-            .from(orderItems)
-            .where(and(
-              eq(orderItems.id, attachment.itemId),
-              eq(orderItems.designerUserId, req.appUser!.id),
-            ))
-            .limit(1)).length))
+      (req.appUser!.role === "designer" && !designerHasPrepressAccess)
     ) {
       res.status(404).json({ error: "File not found." });
       return;

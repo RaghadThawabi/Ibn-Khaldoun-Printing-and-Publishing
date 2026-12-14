@@ -8,6 +8,7 @@ import projectBoardRouter from "./project-board";
 import designerTasksRouter from "./designer-tasks";
 import designerWorkflowRouter from "./designer-workflow";
 import orderItemsRouter from "./order-items";
+import prepressRouter from "./prepress";
 import storageRouter from "./storage";
 import staffCatalogsRouter from "./staff-catalogs";
 import usersRouter from "./users";
@@ -25,6 +26,7 @@ router.use(designerWorkflowRouter);
 router.use(projectBoardRouter);
 router.use(ordersRouter);
 router.use(orderItemsRouter);
+router.use(prepressRouter);
 router.use(storageRouter);
 
 export default router;
