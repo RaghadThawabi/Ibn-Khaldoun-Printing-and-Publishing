@@ -2030,6 +2030,9 @@ export const GetDesignerRecommendationsParams = zod.object({
   "itemId": zod.coerce.number().int()
 })
 
+export const getDesignerRecommendationsResponseEligibleDesignersItemCompatibilityPercentMin = 0;
+export const getDesignerRecommendationsResponseEligibleDesignersItemCompatibilityPercentMax = 100;
+
 export const getDesignerRecommendationsResponseRecommendationsItemWorkloadActiveTaskCountMin = 0;
 
 export const getDesignerRecommendationsResponseRecommendationsItemWorkloadUrgentTaskCountMin = 0;
@@ -2040,6 +2043,9 @@ export const getDesignerRecommendationsResponseRecommendationsItemWorkloadDueSoo
 
 export const getDesignerRecommendationsResponseRecommendationsItemWorkloadPriorityPointsMin = 0;
 
+export const getDesignerRecommendationsResponseRecommendationsItemCompatibilityPercentMin = 0;
+export const getDesignerRecommendationsResponseRecommendationsItemCompatibilityPercentMax = 100;
+
 export const getDesignerRecommendationsResponseRecommendationsMax = 3;
 
 
@@ -2047,6 +2053,10 @@ export const getDesignerRecommendationsResponseRecommendationsMax = 3;
 export const GetDesignerRecommendationsResponse = zod.object({
   "itemId": zod.int(),
   "strategyNote": zod.string(),
+  "eligibleDesigners": zod.array(zod.object({
+  "designerId": zod.string(),
+  "compatibilityPercent": zod.int().min(getDesignerRecommendationsResponseEligibleDesignersItemCompatibilityPercentMin).max(getDesignerRecommendationsResponseEligibleDesignersItemCompatibilityPercentMax).nullable()
+})),
   "recommendations": zod.array(zod.object({
   "designer": zod.object({
   "id": zod.string(),
@@ -2090,6 +2100,7 @@ export const GetDesignerRecommendationsResponse = zod.object({
   "category": zod.enum(['skill', 'specialization'])
 })),
   "productContextMatch": zod.boolean(),
+  "compatibilityPercent": zod.int().min(getDesignerRecommendationsResponseRecommendationsItemCompatibilityPercentMin).max(getDesignerRecommendationsResponseRecommendationsItemCompatibilityPercentMax).nullable(),
   "reasons": zod.array(zod.string())
 })).max(getDesignerRecommendationsResponseRecommendationsMax)
 })

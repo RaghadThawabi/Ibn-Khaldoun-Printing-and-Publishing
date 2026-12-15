@@ -14,5 +14,11 @@ export interface DesignerRecommendation {
   workload: DesignerWorkload;
   matchedCapabilities: DesignerRequirementSummary[];
   productContextMatch: boolean;
+  /**
+     * @minimum 0
+     * @maximum 100
+     * @nullable
+     */
+  compatibilityPercent: number | null;
   reasons: string[];
 }

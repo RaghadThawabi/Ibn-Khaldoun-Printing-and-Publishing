@@ -1,5 +1,5 @@
 import { useEffect, useRef, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClerkProvider, SignIn, SignUp, Show, useClerk } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
@@ -14,11 +14,12 @@ import {
   useListCustomers, getListCustomersQueryKey, useCreateCustomer, useGetCustomer, getGetCustomerQueryKey, useUpdateCustomer,
   useListOrders, getListOrdersQueryKey, useCreateOrder, useFindPossibleDuplicateOrders, getFindPossibleDuplicateOrdersQueryKey,
   useGetOrder, getGetOrderQueryKey, useUpdateOrder, useLinkIncomingReference, useAddOrderAttachment, useUpdateOrderItem,
-  useGetDesignerRecommendations, getGetDesignerRecommendationsQueryKey,
+  getGetDesignerRecommendationsQueryOptions, getGetDesignerRecommendationsQueryKey,
   getListDesignerTasksQueryKey,
   getListNotificationsQueryKey, useListNotifications, useMarkNotificationRead,
   useListOrderActivity, getListOrderActivityQueryKey, useRequestUploadUrl, useGetPrivateStorageObject, getGetPrivateStorageObjectQueryKey,
 } from '@workspace/api-client-react';
+import type { GetDesignerRecommendationsQueryResult } from '@workspace/api-client-react';
 import { Link, Route, Switch, Redirect, Router as WouterRouter, useLocation, useParams } from 'wouter';
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowUpRight, Bell, Building2, Check, CircleAlert, ClipboardCheck,
@@ -41,6 +42,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { StaffMultiSelect, type StaffMultiSelectOption } from '@/components/team/staff-multi-select';
 import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 import { productWorkflowLabels, ProductWorkflowBadge } from '@/lib/product-workflow';
+import { designerSelectOptionLabel, eligibleDesignersForBranch } from '@/lib/designer-assignment';
 import { designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus, selectableDesignStatusKeys } from '@/lib/status-labels';
 import '@/index.css';
 
@@ -527,19 +529,23 @@ function AttachmentUploader({ orderId, itemId, itemName, label, helperText, onUp
     <button className="btn btn-quiet" type="submit" disabled={!file || busy} data-testid={`button-attach-${attachmentKey}`}>{busy ? <LoaderCircle size={17} className="animate-spin" /> : <Upload size={17} />}رفع الملف وإرفاقه</button>
   </form>;
 }
-function DesignerRecommendations({ itemId, onChoose }: { itemId: number; onChoose: (userId: string) => void }) {
-  const recommendations = useGetDesignerRecommendations(itemId, { query: { enabled: true, queryKey: getGetDesignerRecommendationsQueryKey(itemId) } });
-  if (recommendations.isLoading) return <div className="recommendation-note">جارٍ تحميل اقتراحات الإسناد...</div>;
-  if (recommendations.isError) return <div className="recommendation-note" role="status">تعذّر تحميل الاقتراحات. ما زال الاختيار اليدوي متاحاً.</div>;
-  const data = recommendations.data;
+function DesignerRecommendations({ itemId, data, isLoading, isError, onChoose }: {
+  itemId: number;
+  data?: GetDesignerRecommendationsQueryResult;
+  isLoading: boolean;
+  isError: boolean;
+  onChoose: (userId: string) => void;
+}) {
+  if (isLoading) return <div className="recommendation-note">جارٍ تحميل اقتراحات الإسناد...</div>;
+  if (isError) return <div className="recommendation-note" role="status">تعذّر تحميل الاقتراحات. ما زال الاختيار اليدوي متاحاً؛ تظهر النسبة «غير محدد» حتى تتوفر بيانات التوافق.</div>;
   return <div className="recommendation-box" data-testid={`designer-recommendations-${itemId}`}>
     <strong>اقتراحات اختيارية، وليست تعييناً تلقائياً</strong>
     {data?.strategyNote && <p>{data.strategyNote}</p>}
-    <p className="recommendation-caveat">مستوى العبء ومؤشراته إرشادية وليست قياساً موثوقاً للسعة. بيانات التوقف وملاحظات العملاء غير متاحة هنا، ومطابقة سياق المنتج تقدير تقريبي وليست دليلاً على خبرة سابقة.</p>
-    {!data?.recommendations.length ? <small>لا توجد اقتراحات حالياً؛ يمكنك الاختيار من قائمة المصممين المؤهلين للفرع.</small> : data.recommendations.slice(0, 3).map(({ designer, workload, matchedCapabilities, productContextMatch, reasons }) => {
+    <p className="recommendation-caveat">نسبة التوافق تعتمد فقط على المتطلبات المهارية المسجلة ومهارات المصمم النشطة، ولا تشمل العبء أو التوفر أو تشابه النص. مطابقة سياق المنتج في أسباب الترتيب تقدير تقريبي وليست دليلاً على خبرة سابقة.</p>
+    {!data?.recommendations.length ? <small>لا توجد اقتراحات حالياً؛ يمكنك الاختيار من قائمة المصممين المؤهلين للفرع.</small> : data.recommendations.slice(0, 3).map(({ designer, workload, matchedCapabilities, productContextMatch, compatibilityPercent, reasons }) => {
       const name = [designer.firstName, designer.lastName].filter(Boolean).join(' ') || designer.email;
       return <div className="recommendation-card" key={designer.id}>
-        <div className="inline" style={{ justifyContent: 'space-between' }}><strong>{name}</strong><span className="badge">{workload.level === 'low' ? 'عبء منخفض' : workload.level === 'moderate' ? 'عبء متوسط' : 'عبء مرتفع'}</span></div>
+        <div className="inline" style={{ justifyContent: 'space-between' }}><strong>{name}</strong><div className="inline">{compatibilityPercent === null ? <span className="badge">التوافق غير محدد</span> : <span className="badge">{`التوافق ${compatibilityPercent}%`}</span>}<span className="badge">{workload.level === 'low' ? 'عبء منخفض' : workload.level === 'moderate' ? 'عبء متوسط' : 'عبء مرتفع'}</span></div></div>
         <div className="recommendation-profile">
           {designer.departments.length > 0 && <span>الأقسام: {designer.departments.map(value => value.name).join('، ')}</span>}
           {designer.skills.length > 0 && <span>المهارات: {designer.skills.map(value => value.name).join('، ')}</span>}
@@ -569,6 +575,16 @@ function OrderDetail() {
   const canEditProduction = canEditOrder || role === 'production_employee';
   const canAssignOrder = canEditOrder;
   const team = useListAppUsers({ query: { enabled: canAssignOrder, queryKey: getListAppUsersQueryKey() } });
+  const recommendationItemIds = (q.data?.items ?? [])
+    .filter(item => item.designRequired)
+    .map(item => item.id);
+  const recommendationQueries = useQueries({
+    queries: recommendationItemIds.map(itemId =>
+      getGetDesignerRecommendationsQueryOptions(itemId, {
+        query: { enabled: canAssignDesigner },
+      }),
+    ),
+  });
   const updateOrder = useUpdateOrder();
   const linkRef = useLinkIncomingReference();
   const updateItem = useUpdateOrderItem();
@@ -604,6 +620,9 @@ function OrderDetail() {
   if (q.isLoading) return <Busy />;
   if (q.isError || !q.data) return <ErrorBox retry={() => void q.refetch()} />;
   const o = q.data;
+  const recommendationQueryByItem = new Map(
+    recommendationItemIds.map((itemId, index) => [itemId, recommendationQueries[index]]),
+  );
   const onReference = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
@@ -785,10 +804,20 @@ function OrderDetail() {
             const currentDesigner = item.designer
               ? [item.designer.firstName, item.designer.lastName].filter(Boolean).join(' ') || item.designer.email
               : 'غير معيّن';
-            const branchDesigners = (team.data || []).filter(user =>
-              user.status === 'active' && user.role === 'designer' && user.branchIds.includes(o.branch.id),
-            );
+            const branchDesigners = eligibleDesignersForBranch(team.data || [], o.branch.id);
+            const recommendationQuery = recommendationQueryByItem.get(item.id);
             const currentDesignerIsSelectable = branchDesigners.some(user => user.id === item.designerUserId);
+            const currentDesignerDisplay = !canAssignDesigner
+              ? currentDesigner
+              : !item.designerUserId
+                ? 'غير معيّن'
+                : team.isLoading
+                  ? 'جارٍ التحقق من أهلية المصمم'
+                  : team.isError
+                    ? 'تعذّر التحقق من أهلية المصمم'
+                    : currentDesignerIsSelectable
+                      ? currentDesigner
+                      : 'المصمم الحالي غير مؤهل لهذا الفرع';
             const selectedDesignerUserId = assignmentDrafts[item.id] ?? (item.designerUserId || '');
             const hasDesignerDraft = selectedDesignerUserId !== (item.designerUserId || '');
             const meta = assignmentMeta[item.id] || { priority: item.assignmentPriority || 'normal', dueDate: item.assignmentDueDate?.slice(0, 10) || '', notes: item.assignmentNotes || '', reason: '' };
@@ -824,7 +853,7 @@ function OrderDetail() {
               <div className="designer-assignment-row">
                 <div className="designer-assignment-current">
                   <span>مصمم المنتج</span>
-                  <strong data-testid={`text-item-designer-${item.id}`}>{currentDesigner}</strong>
+                  <strong data-testid={`text-item-designer-${item.id}`}>{currentDesignerDisplay}</strong>
                 </div>
                 {canAssignDesigner && <div className="field designer-assignment-control">
                   <label htmlFor={`select-item-designer-${item.id}`}>إسناد التصميم</label>
@@ -844,8 +873,16 @@ function OrderDetail() {
                     }}
                     data-testid={`select-item-designer-${item.id}`}>
                     <option value="">بدون مصمم</option>
-                    {item.designerUserId && !currentDesignerIsSelectable && <option value={item.designerUserId} disabled>{currentDesigner} · غير متاح</option>}
-                    {branchDesigners.map(user => <option value={user.id} key={user.id}>{[user.firstName, user.lastName].filter(Boolean).join(' ') || user.email}</option>)}
+                    {item.designerUserId && !currentDesignerIsSelectable && <option value={item.designerUserId} disabled>المصمم الحالي غير مؤهل لهذا الفرع</option>}
+                    {branchDesigners.map(user => {
+                      const compatibilityPercent = recommendationQuery?.data?.eligibleDesigners
+                        .find(candidate => candidate.designerId === user.id)?.compatibilityPercent ?? null;
+                      const isRecommended = recommendationQuery?.data?.recommendations
+                        .some(candidate => candidate.designer.id === user.id) ?? false;
+                      return <option value={user.id} key={user.id}>
+                        {designerSelectOptionLabel(user, compatibilityPercent, isRecommended)}
+                      </option>;
+                    })}
                   </select>
                   {(hasDesignerDraft || hasMetadataDraft) && <div className="inline">
                     <button type="button" className="btn btn-primary" disabled={assignmentSavingId !== null} onClick={() => void updateDesignerAssignment(item.id, selectedDesignerUserId, meta)} data-testid={`button-confirm-item-designer-${item.id}`}>
@@ -871,7 +908,8 @@ function OrderDetail() {
                     <div className="field assignment-field-wide"><label htmlFor={`input-assignment-notes-${item.id}`}>ملاحظات الإسناد</label><textarea id={`input-assignment-notes-${item.id}`} className="textarea" value={meta.notes} onChange={event => setAssignmentMeta(current => ({ ...current, [item.id]: { ...meta, notes: event.target.value } }))} data-testid={`input-assignment-notes-${item.id}`} /></div>
                     {item.designerUserId && hasDesignerDraft && <div className="field assignment-field-wide"><label htmlFor={`input-reassignment-reason-${item.id}`}>سبب إعادة الإسناد <span>مطلوب</span></label><textarea id={`input-reassignment-reason-${item.id}`} className="textarea" value={meta.reason} onChange={event => setAssignmentMeta(current => ({ ...current, [item.id]: { ...meta, reason: event.target.value } }))} data-testid={`input-reassignment-reason-${item.id}`} /></div>}
                   </div>
-                  {item.designRequired && <DesignerRecommendations itemId={item.id} onChoose={userId => {
+                  <small className="assignment-compatibility-note">التوافق = نسبة المتطلبات المهارية النشطة التي تطابق مهارات المصمم النشطة؛ لا تشمل عبء العمل أو التوفر. «غير محدد» تعني عدم وجود متطلبات موثوقة لحساب النسبة.</small>
+                  {item.designRequired && <DesignerRecommendations itemId={item.id} data={recommendationQuery?.data} isLoading={recommendationQuery?.isLoading ?? false} isError={recommendationQuery?.isError ?? false} onChoose={userId => {
                     setAssignmentDrafts(current => ({ ...current, [item.id]: userId }));
                     setAssignmentErrors(current => ({ ...current, [item.id]: '' }));
                   }} />}

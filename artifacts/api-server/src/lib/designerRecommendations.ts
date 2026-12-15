@@ -10,6 +10,7 @@ import {
 } from "@workspace/db";
 import { getAppUsersByIds } from "./orderData";
 import { businessDate } from "./projectBoard";
+import { calculateDesignerCompatibilityPercent } from "./designerCompatibility";
 
 const activeDesignStatuses = ["waiting", "in_progress", "under_review", "requires_revision"];
 const priorityWeights: Record<string, number> = {
@@ -115,6 +116,7 @@ export async function recommendDesignersForItem(itemId: number) {
         id: designerCapabilities.id,
         name: designerCapabilities.name,
         category: designerCapabilities.category,
+        isActive: designerCapabilities.isActive,
       })
       .from(orderItemRequiredCapabilities)
       .innerJoin(
@@ -124,7 +126,9 @@ export async function recommendDesignersForItem(itemId: number) {
       .where(eq(orderItemRequiredCapabilities.itemId, item.id)),
   ]);
   const eligibleIds = [...new Set(eligibleUsers.map((user) => user.id))];
-  if (!eligibleIds.length) return { item, order, recommendations: [] };
+  if (!eligibleIds.length) {
+    return { item, order, recommendations: [], eligibleDesigners: [] };
+  }
 
   const [profiles, tasks] = await Promise.all([
     getAppUsersByIds(eligibleIds),
@@ -149,6 +153,18 @@ export async function recommendDesignersForItem(itemId: number) {
   }
 
   const requiredIds = new Set(requiredCapabilities.map((capability) => capability.id));
+  const compatibilityPercentFor = (designerId: string): number | null => {
+    const designer = profiles.get(designerId);
+    if (!designer) return null;
+    return calculateDesignerCompatibilityPercent(requiredCapabilities, [
+      ...designer.skills,
+      ...designer.specializations,
+    ]);
+  };
+  const eligibleDesigners = eligibleIds.map((designerId) => ({
+    designerId,
+    compatibilityPercent: compatibilityPercentFor(designerId),
+  }));
   const itemText = [
     item.productName,
     item.designBrief,
@@ -205,6 +221,7 @@ export async function recommendDesignersForItem(itemId: number) {
       previousProductTokens.has(token),
     );
     const workload = workloadSummary(tasksByDesigner.get(id) ?? []);
+    const compatibilityPercent = compatibilityPercentFor(id);
     const coverage = requiredIds.size
       ? matchedCapabilities.filter((capability) => requiredIds.has(capability.id)).length
       : contextMatches.length;
@@ -231,7 +248,15 @@ export async function recommendDesignersForItem(itemId: number) {
         : ["لا يوجد موعد إتمام محدد لهذا المنتج"]),
       `أولوية هذا المنتج: ${item.assignmentPriority}`,
     ];
-    return [{ designer, workload, matchedCapabilities, productContextMatch, reasons, score }];
+    return [{
+      designer,
+      workload,
+      matchedCapabilities,
+      productContextMatch,
+      compatibilityPercent,
+      reasons,
+      score,
+    }];
   });
   ranked.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
@@ -242,6 +267,7 @@ export async function recommendDesignersForItem(itemId: number) {
   return {
     item,
     order,
+    eligibleDesigners,
     recommendations: ranked.slice(0, 3).map(({ score: _score, ...recommendation }) => recommendation),
   };
 }

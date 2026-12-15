@@ -1035,7 +1035,7 @@ paths:
         - $ref: "#/components/parameters/OrderItemId"
       responses:
         "200":
-          description: Up to three eligible branch designers with workload explanations.
+          description: All eligible branch designers with capability compatibility, plus the existing top-three recommendations.
           content:
             application/json:
               schema:
@@ -1407,7 +1407,7 @@ components:
           type: string
     DesignerRecommendation:
       type: object
-      required: [designer, workload, matchedCapabilities, productContextMatch, reasons]
+      required: [designer, workload, matchedCapabilities, productContextMatch, compatibilityPercent, reasons]
       properties:
         designer:
           $ref: "#/components/schemas/AppUser"
@@ -1419,18 +1419,36 @@ components:
             $ref: "#/components/schemas/DesignerRequirementSummary"
         productContextMatch:
           type: boolean
+        compatibilityPercent:
+          type: ["integer", "null"]
+          minimum: 0
+          maximum: 100
         reasons:
           type: array
           items:
             type: string
+    EligibleDesignerCompatibility:
+      type: object
+      required: [designerId, compatibilityPercent]
+      properties:
+        designerId:
+          type: string
+        compatibilityPercent:
+          type: ["integer", "null"]
+          minimum: 0
+          maximum: 100
     DesignerRecommendations:
       type: object
-      required: [itemId, strategyNote, recommendations]
+      required: [itemId, strategyNote, eligibleDesigners, recommendations]
       properties:
         itemId:
           type: integer
         strategyNote:
           type: string
+        eligibleDesigners:
+          type: array
+          items:
+            $ref: "#/components/schemas/EligibleDesignerCompatibility"
         recommendations:
           type: array
           maxItems: 3

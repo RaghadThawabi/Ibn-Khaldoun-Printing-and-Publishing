@@ -181,6 +181,9 @@ async function createFixture() {
     receptionA: "order_reception",
     designerA: "designer",
     designerOtherA: "designer",
+    designerThirdA: "designer",
+    designerFourthA: "designer",
+    designerInactiveA: "designer",
     designerB: "designer",
     productionA: "production_employee",
     accountantA: "accountant",
@@ -194,7 +197,7 @@ async function createFixture() {
         firstName: key,
         lastName: "API Test",
         role,
-        status: "active",
+        status: key === "designerInactiveA" ? "suspended" : "active",
       },
     ]),
   );
@@ -205,6 +208,9 @@ async function createFixture() {
     ["receptionA", branchA.id],
     ["designerA", branchA.id],
     ["designerOtherA", branchA.id],
+    ["designerThirdA", branchA.id],
+    ["designerFourthA", branchA.id],
+    ["designerInactiveA", branchA.id],
     ["productionA", branchA.id],
     ["accountantA", branchA.id],
     ["managerB", branchB.id],
@@ -219,6 +225,7 @@ async function createFixture() {
   let orderCounter = 0;
   const itemIds = [];
   const orderIds = [];
+  const capabilityIds = [];
   const filePaths = [];
 
   async function createItem({
@@ -286,6 +293,15 @@ async function createFixture() {
     return attachment;
   }
 
+  async function createRequiredCapability(name) {
+    const [capability] = await db
+      .insert(schema.designerCapabilities)
+      .values({ name: `${prefix} ${name}`, category: "skill" })
+      .returning();
+    capabilityIds.push(capability.id);
+    return capability;
+  }
+
   async function cleanup() {
     await db.transaction(async (tx) => {
       const userIds = Object.values(users).map((user) => user.id);
@@ -332,6 +348,10 @@ async function createFixture() {
         await tx.delete(schema.orderItems).where(inArray(schema.orderItems.orderId, orderIds));
         await tx.delete(schema.orders).where(inArray(schema.orders.id, orderIds));
       }
+      if (capabilityIds.length) {
+        await tx.delete(schema.designerCapabilities)
+          .where(inArray(schema.designerCapabilities.id, capabilityIds));
+      }
       await tx.delete(schema.customers).where(eq(schema.customers.id, customer.id));
       await tx.delete(schema.userBranches).where(inArray(schema.userBranches.userId, userIds));
       await tx.delete(schema.appUsers).where(inArray(schema.appUsers.id, userIds));
@@ -340,7 +360,7 @@ async function createFixture() {
     for (const path of filePaths) storedObjects.delete(path);
   }
 
-  return { prefix, branchA, branchB, users, createItem, createAttachment, cleanup };
+  return { prefix, branchA, branchB, users, createItem, createAttachment, createRequiredCapability, cleanup };
 }
 
 async function withFixture(run) {
@@ -540,11 +560,52 @@ test("designer workflow API authorization, isolation, and approval contracts", a
     }),
   );
 
-  await t.test("requires reassignment reasons and rejects designers outside the order branch", () =>
+  await t.test("keeps assignment branch-restricted and allows manual assignment without a skill match", () =>
     withFixture(async (fixture) => {
       const { order, item } = await fixture.createItem();
+      const requirement = await fixture.createRequiredCapability("required capability");
+      await db.insert(schema.orderItemRequiredCapabilities).values({
+        itemId: item.id,
+        capabilityId: requirement.id,
+      });
+      const recommendations = await request(
+        fixture.users.managerA.id,
+        "GET",
+        `/order-items/${item.id}/designer-recommendations`,
+      );
+      assert.equal(recommendations.status, 200, JSON.stringify(recommendations.data));
+      assert.deepEqual(
+        recommendations.data.eligibleDesigners.map((candidate) => candidate.designerId).sort(),
+        [
+          fixture.users.designerA.id,
+          fixture.users.designerOtherA.id,
+          fixture.users.designerThirdA.id,
+          fixture.users.designerFourthA.id,
+        ].sort(),
+      );
+      assert.ok(recommendations.data.eligibleDesigners.every(
+        (candidate) => candidate.compatibilityPercent === 0,
+      ));
+      assert.ok(!recommendations.data.eligibleDesigners.some(
+        (candidate) =>
+          candidate.designerId === fixture.users.designerB.id ||
+          candidate.designerId === fixture.users.designerInactiveA.id,
+      ));
+      assert.equal(recommendations.data.recommendations.length, 3);
+
       const createdTask = await request(fixture.users.managerA.id, "POST", `/order-items/${item.id}/tasks`, {});
       assert.equal(createdTask.status, 201);
+
+      const designerCannotAssign = await request(
+        fixture.users.designerA.id,
+        "PATCH",
+        `/order-items/${item.id}`,
+        {
+          designerUserId: fixture.users.designerOtherA.id,
+          reassignmentReason: "designer permission check",
+        },
+      );
+      assert.equal(designerCannotAssign.status, 403);
 
       const crossBranch = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
         designerUserId: fixture.users.designerB.id,
@@ -594,6 +655,11 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       });
       assert.equal(unassigned.status, 200, JSON.stringify(unassigned.data));
       assert.equal((await readItem(item.id)).designerUserId, null);
+      const adminAssigned = await request(fixture.users.admin.id, "PATCH", `/order-items/${item.id}`, {
+        designerUserId: fixture.users.designerA.id,
+      });
+      assert.equal(adminAssigned.status, 200, JSON.stringify(adminAssigned.data));
+      assert.equal((await readItem(item.id)).designerUserId, fixture.users.designerA.id);
     }),
   );
 

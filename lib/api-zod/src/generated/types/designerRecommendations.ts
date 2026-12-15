@@ -6,10 +6,12 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { DesignerRecommendation } from './designerRecommendation';
+import type { EligibleDesignerCompatibility } from './eligibleDesignerCompatibility';
 
 export interface DesignerRecommendations {
   itemId: number;
   strategyNote: string;
+  eligibleDesigners: EligibleDesignerCompatibility[];
   /** @maxItems 3 */
   recommendations: DesignerRecommendation[];
 }

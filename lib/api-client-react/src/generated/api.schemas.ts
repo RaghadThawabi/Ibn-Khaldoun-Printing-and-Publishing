@@ -189,12 +189,29 @@ export interface DesignerRecommendation {
   workload: DesignerWorkload;
   matchedCapabilities: DesignerRequirementSummary[];
   productContextMatch: boolean;
+  /**
+     * @minimum 0
+     * @maximum 100
+     * @nullable
+     */
+  compatibilityPercent: number | null;
   reasons: string[];
+}
+
+export interface EligibleDesignerCompatibility {
+  designerId: string;
+  /**
+     * @minimum 0
+     * @maximum 100
+     * @nullable
+     */
+  compatibilityPercent: number | null;
 }
 
 export interface DesignerRecommendations {
   itemId: number;
   strategyNote: string;
+  eligibleDesigners: EligibleDesignerCompatibility[];
   /** @maxItems 3 */
   recommendations: DesignerRecommendation[];
 }

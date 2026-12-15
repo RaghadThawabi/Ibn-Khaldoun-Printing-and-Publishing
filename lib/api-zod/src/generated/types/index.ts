@@ -58,6 +58,7 @@ export * from './designRevisionInputRevisionKind';
 export * from './designRevisionRevisionKind';
 export * from './designStatus';
 export * from './designType';
+export * from './eligibleDesignerCompatibility';
 export * from './errorEnvelope';
 export * from './findPossibleDuplicateOrdersParams';
 export * from './getProjectBoardParams';
