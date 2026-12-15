@@ -46,8 +46,8 @@ function nextApprovalStage(
 
   const requiredReviewers =
     designType === "ready_to_print"
-      ? ["customer", "technical", "management"]
-      : ["customer", "management"];
+      ? ["management", "customer", "technical"]
+      : ["management", "customer"];
   const nextReviewer = requiredReviewers.find(
     (reviewer) => latestByReviewer.get(reviewer) !== "approved",
   );

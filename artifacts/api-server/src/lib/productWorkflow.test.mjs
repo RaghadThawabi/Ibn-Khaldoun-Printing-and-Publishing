@@ -43,6 +43,31 @@ test("design-required products stay in the design stage until employee actions a
 test("approval status follows the reviewer decisions on the latest revision", () => {
   assert.equal(
     calculateProductWorkflowStatus({ ...base, designStatus: "under_review" }),
+    "awaiting_management_approval",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "under_review",
+      decisions: [{ reviewerType: "management", outcome: "approved" }],
+    }),
+    "awaiting_customer_approval",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "under_review",
+      decisions: [{ reviewerType: "customer", outcome: "approved" }],
+    }),
+    "awaiting_management_approval",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "under_review",
+      designType: "ready_to_print",
+      decisions: [{ reviewerType: "management", outcome: "approved" }],
+    }),
     "awaiting_customer_approval",
   );
   assert.equal(
@@ -50,7 +75,10 @@ test("approval status follows the reviewer decisions on the latest revision", ()
       ...base,
       designStatus: "under_review",
       designType: "ready_to_print",
-      decisions: [{ reviewerType: "customer", outcome: "approved" }],
+      decisions: [
+        { reviewerType: "management", outcome: "approved" },
+        { reviewerType: "customer", outcome: "approved" },
+      ],
     }),
     "awaiting_technical_approval",
   );
