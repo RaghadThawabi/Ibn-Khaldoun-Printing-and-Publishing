@@ -251,6 +251,81 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     await pool.end();
   });
 
+  await t.test("item-specific direct files enter sorting and advance through plate preparation", async () => {
+    await cleanupAll();
+    const { users, branchA, customer1 } = await setupFixture();
+    const orderRes = await request(users.recA.id, "POST", "/orders", {
+      customerId: customer1.id,
+      branchId: branchA.id,
+      source: "in_person",
+      items: [{
+        productName: "طباعة مباشرة للفرز",
+        quantity: 500,
+        unit: "نسخة",
+        material: "كوشيه 300 غرام",
+        requiresSorting: true,
+        printerType: "أوفست 100×70",
+        designRequired: false,
+      }],
+    });
+    assert.equal(orderRes.status, 201, JSON.stringify(orderRes.data));
+    const order = orderRes.data;
+    const item = order.items[0];
+    assert.equal(item.designRequired, false);
+
+    const uploadRes = await request(users.recA.id, "POST", "/storage/uploads/request-url", {
+      orderId: order.id,
+      itemId: item.id,
+      name: "direct-sorting-file.pdf",
+      size: 28,
+      contentType: "application/pdf",
+    });
+    assert.equal(uploadRes.status, 200, JSON.stringify(uploadRes.data));
+    const attachmentRes = await request(users.recA.id, "POST", `/orders/${order.id}/attachments`, {
+      fileName: "direct-sorting-file.pdf",
+      objectPath: uploadRes.data.objectPath,
+      contentType: "application/pdf",
+      fileSize: 28,
+      itemId: item.id,
+    });
+    assert.equal(attachmentRes.status, 201, JSON.stringify(attachmentRes.data));
+
+    const initialOrder = await request(users.recA.id, "GET", `/orders/${order.id}`);
+    assert.equal(initialOrder.status, 200, JSON.stringify(initialOrder.data));
+    assert.equal(initialOrder.data.items[0].workflowStatus, "awaiting_sorting");
+
+    const libraryRes = await request(users.des2.id, "GET", "/prepress/library");
+    assert.equal(libraryRes.status, 200, JSON.stringify(libraryRes.data));
+    const libraryEntry = libraryRes.data.items.find((entry) => entry.itemId === item.id);
+    assert.ok(libraryEntry, "The direct-file item should appear in the sorting library");
+    assert.equal(libraryEntry.sourceKind, "direct_attachment");
+    assert.equal(libraryEntry.approvalStatus, "direct_file_for_sorting");
+    assert.equal(libraryEntry.latestRevision, null);
+    assert.equal(libraryEntry.sourceAttachment.id, attachmentRes.data.id);
+
+    const plateRes = await request(users.des2.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كوشيه 300 غرام",
+      printerType: "أوفست 100×70",
+      itemIds: [item.id],
+    });
+    assert.equal(plateRes.status, 201, JSON.stringify(plateRes.data));
+    assert.equal(plateRes.data.items.length, 1);
+    assert.equal(plateRes.data.items[0].revisionId, null);
+    assert.equal(plateRes.data.items[0].attachmentId, attachmentRes.data.id);
+
+    const preparingOrder = await request(users.recA.id, "GET", `/orders/${order.id}`);
+    assert.equal(preparingOrder.status, 200, JSON.stringify(preparingOrder.data));
+    assert.equal(preparingOrder.data.items[0].workflowStatus, "preparing_plate");
+
+    const readyRes = await request(users.des2.id, "POST", `/prepress/plates/${plateRes.data.id}/mark-ready`, {});
+    assert.equal(readyRes.status, 200, JSON.stringify(readyRes.data));
+    assert.equal(readyRes.data.status, "ready_for_printing");
+    const readyOrder = await request(users.recA.id, "GET", `/orders/${order.id}`);
+    assert.equal(readyOrder.status, 200, JSON.stringify(readyOrder.data));
+    assert.equal(readyOrder.data.items[0].workflowStatus, "ready_for_printing");
+  });
+
   await t.test("flexible materials reuse existing normalized entries without duplicates", async () => {
     await cleanupAll();
     const { users } = await setupFixture();
