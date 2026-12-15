@@ -69,7 +69,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const isAssignedDesigner = role === 'designer' && designerUserId === currentUserId;
-  const canRecordCustomer = ['admin', 'manager', 'order_reception'].includes(role);
+  const canRecordCustomer = ['admin', 'manager', 'order_reception'].includes(role) || isAssignedDesigner;
   const canRecordManagement = ['admin', 'manager'].includes(role);
   const availableOriginalFiles = existingFiles.filter(file =>
     !revisions.data?.some(revision => revision.attachmentId === file.id),
@@ -166,6 +166,28 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
         data: { designStatus: 'under_review' },
       });
       setNotice('تم إرسال التصميم المعتمد من العميل لموافقة الإدارة.');
+      await refresh();
+    } catch (err) {
+      setError(feedbackText(err));
+    }
+  };
+
+  const approveCustomerAndSubmit = async (revisionId: number) => {
+    if (!window.confirm('هل تؤكد أن العميل وافق نهائياً على هذه النسخة وتريد تسجيل موافقته وإرسالها لموافقة الإدارة؟')) {
+      return;
+    }
+    setError('');
+    setNotice('');
+    try {
+      await saveDecision.mutateAsync({
+        revisionId,
+        data: { reviewerType: 'customer', outcome: 'approved', notes: null },
+      });
+      await updateItem.mutateAsync({
+        itemId,
+        data: { designStatus: 'under_review' },
+      });
+      setNotice('تم تسجيل موافقة العميل النهائية وإرسال التصميم لموافقة الإدارة.');
       await refresh();
     } catch (err) {
       setError(feedbackText(err));
@@ -271,14 +293,25 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
             const customerApproved = revision.decisions.filter(decision => decision.reviewerType === 'customer').at(-1)?.outcome === 'approved';
             const submittedToManagement = designStatus === 'under_review';
             return <div className="inline revision-actions">
-              {canRecordCustomer && <><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'customer', 'approved')}>تسجيل موافقة العميل</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'customer', 'changes_requested')}>طلب تعديلات العميل</button></>}
+              {canRecordCustomer && designStatus !== 'approved' && !submittedToManagement && <>
+                {!customerApproved && (
+                  <button className="btn btn-outline" type="button" disabled={saveDecision.isPending} onClick={() => void decide(revision.id, 'customer', 'approved')} data-testid={`button-customer-approve-${revision.id}`}>
+                    تسجيل موافقة العميل
+                  </button>
+                )}
+                <button className="btn btn-outline" type="button" disabled={saveDecision.isPending} onClick={() => void decide(revision.id, 'customer', 'changes_requested')} data-testid={`button-customer-changes-${revision.id}`}>
+                  طلب تعديلات العميل
+                </button>
+              </>}
+              {isAssignedDesigner && !customerApproved && !submittedToManagement && designStatus !== 'approved' && (
+                <button className="btn btn-primary" type="button" disabled={saveDecision.isPending || updateItem.isPending} onClick={() => void approveCustomerAndSubmit(revision.id)} data-testid={`button-approve-and-submit-management-${itemId}`}>
+                  {saveDecision.isPending || updateItem.isPending ? 'جارٍ التسجيل والإرسال...' : 'اعتماد العميل وإرسال لموافقة الإدارة'}
+                </button>
+              )}
               {isAssignedDesigner && customerApproved && !submittedToManagement && designStatus !== 'approved' && (
                 <button className="btn btn-primary" type="button" disabled={updateItem.isPending} onClick={() => void submitForManagementApproval()} data-testid={`button-submit-management-${itemId}`}>
                   {updateItem.isPending ? 'جارٍ الإرسال للإدارة...' : 'إرسال لموافقة الإدارة'}
                 </button>
-              )}
-              {isAssignedDesigner && !customerApproved && designStatus !== 'approved' && (
-                <small>لا يمكن إرسال التصميم لموافقة الإدارة قبل تسجيل موافقة العميل على هذه النسخة.</small>
               )}
               {isAssignedDesigner && customerApproved && submittedToManagement && (
                 <small>تم إرسال هذه النسخة لموافقة الإدارة.</small>

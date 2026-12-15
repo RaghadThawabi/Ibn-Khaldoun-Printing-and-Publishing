@@ -507,9 +507,14 @@ router.post(
     const [item] = await db.select().from(orderItems).where(eq(orderItems.id, revision.itemId)).limit(1);
     const [task] = await db.select().from(designerTasks).where(eq(designerTasks.id, revision.taskId)).limit(1);
     const { reviewerType, outcome } = body.data;
+    const isAssignedDesigner =
+      actor.role === "designer" &&
+      (task?.designerUserId === actor.id || item?.designerUserId === actor.id);
     if (
       (reviewerType === "management" && !["admin", "manager"].includes(actor.role)) ||
-      (reviewerType === "customer" && !["admin", "manager", "order_reception"].includes(actor.role)) ||
+      (reviewerType === "customer" &&
+        !["admin", "manager", "order_reception"].includes(actor.role) &&
+        !isAssignedDesigner) ||
       (reviewerType === "technical" && (actor.role !== "designer" || task?.designerUserId !== actor.id || item?.designType !== "ready_to_print"))
     ) {
       res.status(403).json({ error: "You cannot record this type of review." });

@@ -28,16 +28,6 @@ const statusOptions = [...designerDesignStatusKeys];
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : 'تعذّر تحديث الحالة. حاول مرة أخرى.';
 
-const taskStatusNames: Record<string, string> = {
-  newly_assigned: 'مُسندة حديثاً',
-  in_design: 'قيد التصميم',
-  waiting_for_customer_approval: 'بانتظار موافقة العميل',
-  requires_revisions: 'تتطلب تعديلات',
-  paused: 'متوقفة مؤقتاً',
-  completed: 'مكتملة',
-  cancelled: 'ملغاة',
-};
-
 function TaskLifecycleControls({
   task,
   itemId,
@@ -52,35 +42,28 @@ function TaskLifecycleControls({
   const events = useListDesignerTaskEvents(task.taskId || 0, {
     query: { queryKey: getListDesignerTaskEventsQueryKey(task.taskId || 0), enabled: Boolean(task.taskId) },
   });
-  const [target, setTarget] = useState('');
   const [reason, setReason] = useState('');
   const [interruptionSourceNote, setInterruptionSourceNote] = useState('');
   const [pauseFormOpen, setPauseFormOpen] = useState(false);
   const [error, setError] = useState('');
   const status = task.taskStatus;
   const terminal = status === 'completed' || status === 'cancelled';
-  const options = terminal || status === 'paused' || !status
-    ? []
-    : [
-        ...(status === 'newly_assigned' ? ['in_design'] : []),
-        ...(status === 'in_design' ? ['waiting_for_customer_approval', 'requires_revisions', 'completed'] : []),
-        ...(status === 'waiting_for_customer_approval' ? ['in_design', 'requires_revisions', 'completed'] : []),
-        ...(status === 'requires_revisions' ? ['in_design'] : []),
-        'cancelled',
-      ];
   const transitionTask = async (nextStatus: string, transitionReason?: string, sourceNote?: string) => {
-    if (!task.taskId) return;
     setError('');
     try {
+      let activeTaskId = task.taskId;
+      if (!activeTaskId) {
+        const created = await ensure.mutateAsync({ itemId });
+        activeTaskId = created.id;
+      }
       await transition.mutateAsync({
-        taskId: task.taskId,
+        taskId: activeTaskId,
         data: {
           status: nextStatus as never,
           ...(transitionReason?.trim() ? { reason: transitionReason.trim() } : {}),
           ...(nextStatus === 'paused' && sourceNote?.trim() ? { interruptionSourceNote: sourceNote.trim() } : {}),
         },
       });
-      setTarget('');
       setReason('');
       setInterruptionSourceNote('');
       setPauseFormOpen(false);
@@ -89,60 +72,29 @@ function TaskLifecycleControls({
       setError(errorMessage(err));
     }
   };
-  const save = async () => {
-    setError('');
-    try {
-      if (!task.taskId) {
-        await ensure.mutateAsync({ itemId });
-        await refresh();
-      } else if (target) {
-        await transitionTask(target, reason);
-      }
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  };
   return <div className="designer-task-lifecycle">
-    <div className="inline" style={{ justifyContent: 'space-between' }}>
-      <strong>حالة المهمة</strong>
-      <span className="badge">{status ? taskStatusNames[status] || status : 'لم يُنشأ سجل بعد'}</span>
-    </div>
-    {!task.taskId
-      ? <button type="button" className="btn btn-outline" data-testid={`button-create-task-${itemId}`} disabled={ensure.isPending} onClick={() => void save()}>{ensure.isPending ? 'جارٍ إعداد المهمة...' : 'بدء سجل المهمة'}</button>
-      : status === 'paused'
-        ? <button type="button" className="btn btn-primary" data-testid={`button-resume-task-${task.taskId}`} disabled={!task.pausedFromStatus || transition.isPending} onClick={() => task.pausedFromStatus && void transitionTask(task.pausedFromStatus)}>
-            {transition.isPending ? 'جارٍ الاستئناف...' : 'استئناف المهمة'}
-          </button>
-        : <>
-            {options.length > 0 && <div className="workflow-transition-controls">
-              <select className="select" aria-label="حالة المهمة الجديدة" value={target} onChange={(event) => setTarget(event.target.value)} data-testid={`select-task-next-status-${task.taskId}`}>
-                <option value="">تحديث حالة المهمة</option>
-                {options.map((value) => <option key={value} value={value}>{taskStatusNames[value] || value}</option>)}
-              </select>
-              {target === 'cancelled' && <input className="input" aria-label="سبب إلغاء المهمة" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="سبب الإلغاء مطلوب" data-testid={`input-task-cancel-reason-${task.taskId}`} />}
-              <button type="button" className="btn btn-outline" data-testid={`button-save-task-status-${task.taskId}`} disabled={!target || (target === 'cancelled' && !reason.trim()) || transition.isPending} onClick={() => void save()}>
-                {transition.isPending ? 'جارٍ الحفظ...' : 'تحديث الحالة'}
-              </button>
-            </div>}
-            {!terminal && status && <div className="pause-task-control">
-              {!pauseFormOpen
-                ? <button type="button" className="btn btn-outline" data-testid={`button-pause-task-${task.taskId}`} onClick={() => setPauseFormOpen(true)}>إيقاف المهمة مؤقتاً</button>
-                : <div className="pause-task-form">
-                    <label htmlFor={`pause-task-reason-${task.taskId}`}>سبب الإيقاف المؤقت</label>
-                    <input id={`pause-task-reason-${task.taskId}`} className="input" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="اكتب سبب الإيقاف (مثال: طلب عاجل من المدير)" maxLength={1000} data-testid={`input-pause-task-reason-${task.taskId}`} />
-                    <label htmlFor={`pause-task-source-${task.taskId}`} style={{ marginTop: 6 }}>مصدر المقاطعة / المدير الطالب (اختياري)</label>
-                    <input id={`pause-task-source-${task.taskId}`} className="input" value={interruptionSourceNote} onChange={(event) => setInterruptionSourceNote(event.target.value)} placeholder="مثال: المدير أحمد - طلب عميل عاجل" maxLength={300} data-testid={`input-pause-task-source-${task.taskId}`} />
-                    <div className="inline">
-                      <button type="button" className="btn btn-primary" data-testid={`button-confirm-pause-task-${task.taskId}`} disabled={!reason.trim() || transition.isPending} onClick={() => void transitionTask('paused', reason, interruptionSourceNote)}>
-                        {transition.isPending ? 'جارٍ الإيقاف...' : 'تأكيد الإيقاف'}
-                      </button>
-                      <button type="button" className="btn btn-quiet" data-testid={`button-cancel-pause-task-${task.taskId}`} onClick={() => { setPauseFormOpen(false); setReason(''); setInterruptionSourceNote(''); }}>إلغاء</button>
-                    </div>
-                  </div>}
-            </div>}
-          </>}
+    {status === 'paused'
+      ? <button type="button" className="btn btn-primary" data-testid={`button-resume-task-${task.taskId}`} disabled={!task.pausedFromStatus || transition.isPending} onClick={() => task.pausedFromStatus && void transitionTask(task.pausedFromStatus)}>
+          {transition.isPending ? 'جارٍ الاستئناف...' : 'استئناف المهمة'}
+        </button>
+      : !terminal && <div className="pause-task-control">
+          {!pauseFormOpen
+            ? <button type="button" className="btn btn-outline" data-testid={`button-pause-task-${task.taskId ?? itemId}`} disabled={ensure.isPending} onClick={() => setPauseFormOpen(true)}>إيقاف المهمة مؤقتاً</button>
+            : <div className="pause-task-form">
+                <label htmlFor={`pause-task-reason-${task.taskId ?? itemId}`}>سبب الإيقاف المؤقت</label>
+                <input id={`pause-task-reason-${task.taskId ?? itemId}`} className="input" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="اكتب سبب الإيقاف (مثال: طلب عاجل من المدير)" maxLength={1000} data-testid={`input-pause-task-reason-${task.taskId ?? itemId}`} />
+                <label htmlFor={`pause-task-source-${task.taskId ?? itemId}`} style={{ marginTop: 6 }}>مصدر المقاطعة / المدير الطالب (اختياري)</label>
+                <input id={`pause-task-source-${task.taskId ?? itemId}`} className="input" value={interruptionSourceNote} onChange={(event) => setInterruptionSourceNote(event.target.value)} placeholder="مثال: المدير أحمد - طلب عميل عاجل" maxLength={300} data-testid={`input-pause-task-source-${task.taskId ?? itemId}`} />
+                <div className="inline">
+                  <button type="button" className="btn btn-primary" data-testid={`button-confirm-pause-task-${task.taskId ?? itemId}`} disabled={!reason.trim() || transition.isPending || ensure.isPending} onClick={() => void transitionTask('paused', reason, interruptionSourceNote)}>
+                    {transition.isPending || ensure.isPending ? 'جارٍ الإيقاف...' : 'تأكيد الإيقاف'}
+                  </button>
+                  <button type="button" className="btn btn-quiet" data-testid={`button-cancel-pause-task-${task.taskId ?? itemId}`} onClick={() => { setPauseFormOpen(false); setReason(''); setInterruptionSourceNote(''); }}>إلغاء</button>
+                </div>
+              </div>}
+        </div>}
     {events.data?.length ? <details className="task-event-history">
-      <summary>سجل الإيقاف والاستئناف والحالة</summary>
+      <summary>سجل الإيقاف والاستئناف</summary>
       {events.data.map((event) => <div className="task-event-row" key={event.id}>
         <span>{event.previousStatus || '—'} ← {event.nextStatus || '—'} · {event.action}</span>
         <small>{new Intl.DateTimeFormat('ar', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(event.occurredAt))} · بواسطة {event.actorUserId}{event.reason ? ` · السبب: ${event.reason}` : ''}{event.interruptionSourceNote ? ` · مصدر المقاطعة: ${event.interruptionSourceNote}` : ''}</small>
