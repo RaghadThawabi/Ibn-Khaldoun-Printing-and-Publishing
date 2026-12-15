@@ -240,7 +240,33 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
           </div>
           <small>{new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(revision.createdAt))} · رفعها {revision.uploadedBy}</small>
           {revision.notes && <p>{revision.notes}</p>}
-          {!!revision.decisions.length && <ul className="revision-decisions">{revision.decisions.map((decision) => <li key={decision.id}>{decision.reviewerType === 'customer' ? 'العميل' : decision.reviewerType === 'management' ? 'الإدارة' : 'الفحص الفني'}: {decision.outcome}{decision.notes ? ` — ${decision.notes}` : ''}</li>)}</ul>}
+          {!!revision.decisions.length && <ul className="revision-decisions">{revision.decisions.map((decision) => {
+            const reviewerLabel = decision.reviewerType === 'customer' ? 'العميل' : decision.reviewerType === 'management' ? 'الإدارة' : 'الفحص الفني';
+            const outcomeLabel =
+              decision.reviewerType === 'customer'
+                ? decision.outcome === 'approved'
+                  ? 'موافقة نهائية'
+                  : 'طلب تعديلات'
+                : decision.reviewerType === 'management'
+                  ? decision.outcome === 'approved'
+                    ? 'اعتماد الإدارة'
+                    : decision.outcome === 'returned'
+                      ? 'إعادة للتعديل'
+                      : 'طلب معلومات إضافية'
+                  : decision.outcome === 'approved'
+                    ? 'اجتاز الفحص الفني'
+                    : 'يحتاج تصحيحاً فنياً';
+            const decidedAt = new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(decision.createdAt));
+            return <li key={decision.id}>
+              <strong>{reviewerLabel}: {outcomeLabel}</strong>
+              {decision.notes
+                ? <span> — {decision.notes}</span>
+                : decision.outcome === 'changes_requested'
+                  ? <span> — (لم تُضف ملاحظات)</span>
+                  : null}
+              <small style={{ display: 'block', opacity: 0.75 }}>{decidedAt} · سجّلها {decision.actorUserId}</small>
+            </li>;
+          })}</ul>}
           {revision.id === revisions.data?.at(-1)?.id && (() => {
             const customerApproved = revision.decisions.filter(decision => decision.reviewerType === 'customer').at(-1)?.outcome === 'approved';
             const submittedToManagement = designStatus === 'under_review';

@@ -43,7 +43,7 @@ import { StaffMultiSelect, type StaffMultiSelectOption } from '@/components/team
 import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 import { productWorkflowLabels, ProductWorkflowBadge } from '@/lib/product-workflow';
 import { designerSelectOptionLabel, eligibleDesignersForBranch } from '@/lib/designer-assignment';
-import { designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus, selectableDesignStatusKeys } from '@/lib/status-labels';
+import { designerDesignStatusKeys, designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus, selectableDesignStatusKeys } from '@/lib/status-labels';
 import '@/index.css';
 
 const queryClient = new QueryClient();
@@ -935,23 +935,14 @@ function OrderDetail() {
               <div className="form-grid">
                 {canEditDesign ? <div className="field">
                   <label htmlFor={`select-design-status-${item.id}`}>حالة التصميم</label>
-                  <select id={`select-design-status-${item.id}`} className="select" value={item.designStatus} disabled={!canUpdateThisDesign} onChange={e => void updateItemValue(item.id, 'designStatus', e.target.value)} data-testid={`select-design-status-${item.id}`}>
-                    {selectableDesignStatusKeys.map(value => (
+                  <select id={`select-design-status-${item.id}`} className="select" value={role === 'designer' && !designerDesignStatusKeys.includes(item.designStatus as (typeof designerDesignStatusKeys)[number]) ? 'in_progress' : item.designStatus} disabled={!canUpdateThisDesign} onChange={e => void updateItemValue(item.id, 'designStatus', e.target.value)} data-testid={`select-design-status-${item.id}`}>
+                    {(role === 'designer' ? designerDesignStatusKeys : selectableDesignStatusKeys).map(value => (
                       <option
                         key={value}
                         value={value}
-                        disabled={
-                          role === 'designer' &&
-                          ((value === 'approved' && item.designStatus !== 'approved') ||
-                            (value === 'under_review' && item.designStatus !== 'under_review'))
-                        }
+                        disabled={role === 'designer' && value === 'under_review'}
                       >
                         {designStatusLabels[value]}
-                        {role === 'designer' && value === 'approved'
-                          ? ' (قرار الإدارة فقط)'
-                          : role === 'designer' && value === 'under_review' && item.designStatus !== 'under_review'
-                            ? ' (بعد موافقة العميل من قسم النسخ)'
-                            : ''}
                       </option>
                     ))}
                   </select>

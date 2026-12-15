@@ -87,9 +87,13 @@ export function calculateProductWorkflowStatus(
   if (input.designRequired) {
     if (
       input.pausedTask &&
-      ["waiting", "in_progress", "under_review", "requires_revision"].includes(
-        input.designStatus,
-      )
+      [
+        "waiting",
+        "in_progress",
+        "awaiting_customer_approval",
+        "under_review",
+        "requires_revision",
+      ].includes(input.designStatus)
     ) {
       return "design_paused";
     }
@@ -122,6 +126,17 @@ export function calculateProductWorkflowStatus(
         return "awaiting_customer_approval";
       }
       return "in_design";
+    }
+    if (input.designStatus === "awaiting_customer_approval") {
+      const latest = latestReviewerDecisions(input.decisions);
+      const customer = latest.get("customer");
+      if (customer?.outcome === "changes_requested") {
+        return "customer_changes_requested";
+      }
+      if (customer?.outcome === "approved") {
+        return "customer_approved_awaiting_submission";
+      }
+      return "awaiting_customer_approval";
     }
 
     if (input.designStatus === "under_review") {

@@ -198,7 +198,13 @@ router.get(
     const platesInPreparationCount = Number(plateCountRows[0]?.value ?? 0);
 
     const activeDesignItems = assignedItems.filter((item) =>
-      ["waiting", "in_progress", "under_review", "requires_revision"].includes(
+      [
+        "waiting",
+        "in_progress",
+        "awaiting_customer_approval",
+        "under_review",
+        "requires_revision",
+      ].includes(
         item.designStatus,
       ),
     );
@@ -283,7 +289,10 @@ router.get(
         returnedForRevisionCount += 1;
       } else if (item.designStatus === "under_review") {
         awaitingManagementApprovalCount += 1;
-      } else if (item.designStatus === "in_progress") {
+      } else if (
+        item.designStatus === "in_progress" ||
+        item.designStatus === "awaiting_customer_approval"
+      ) {
         inDesignCount += 1;
       } else if (item.designStatus === "waiting") {
         notStartedCount += 1;

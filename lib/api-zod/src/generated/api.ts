@@ -896,7 +896,7 @@ export const CreateOrderResponse = zod.object({
 }).and(zod.object({
   "id": zod.int(),
   "status": zod.enum(['new', 'in_progress', 'ready', 'delivered', 'on_hold', 'cancelled']),
-  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']),
+  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'awaiting_customer_approval', 'under_review', 'requires_revision', 'approved']),
   "designerUserId": zod.string().nullish(),
   "designer": zod.union([zod.object({
   "id": zod.string(),
@@ -1033,7 +1033,7 @@ export const listDesignerTasksQuerySearchMax = 120;
 
 export const ListDesignerTasksQueryParams = zod.object({
   "search": zod.coerce.string().min(1).max(listDesignerTasksQuerySearchMax).optional(),
-  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']).optional()
+  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'awaiting_customer_approval', 'under_review', 'requires_revision', 'approved']).optional()
 })
 
 export const ListDesignerTasksResponseItem = zod.object({
@@ -1046,7 +1046,7 @@ export const ListDesignerTasksResponseItem = zod.object({
   "productName": zod.string(),
   "quantity": zod.number(),
   "unit": zod.string().nullish(),
-  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']),
+  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'awaiting_customer_approval', 'under_review', 'requires_revision', 'approved']),
   "designRequired": zod.boolean(),
   "designType": zod.union([zod.enum(['new_design', 'modification', 'ready_to_print']),zod.null()]),
   "designBrief": zod.string().nullable(),
@@ -1583,7 +1583,7 @@ export const GetOrderResponse = zod.object({
 }).and(zod.object({
   "id": zod.int(),
   "status": zod.enum(['new', 'in_progress', 'ready', 'delivered', 'on_hold', 'cancelled']),
-  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']),
+  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'awaiting_customer_approval', 'under_review', 'requires_revision', 'approved']),
   "designerUserId": zod.string().nullish(),
   "designer": zod.union([zod.object({
   "id": zod.string(),
@@ -1763,7 +1763,7 @@ export const UpdateOrderResponse = zod.object({
 }).and(zod.object({
   "id": zod.int(),
   "status": zod.enum(['new', 'in_progress', 'ready', 'delivered', 'on_hold', 'cancelled']),
-  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']),
+  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'awaiting_customer_approval', 'under_review', 'requires_revision', 'approved']),
   "designerUserId": zod.string().nullish(),
   "designer": zod.union([zod.object({
   "id": zod.string(),
@@ -1955,7 +1955,7 @@ export const UpdateOrderItemBody = zod.object({
   "designInternalNotes": zod.string().max(updateOrderItemBodyDesignInternalNotesMax).nullish(),
   "requiredCapabilityIds": zod.array(zod.int().min(1)).optional(),
   "designRequired": zod.boolean().optional(),
-  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']).optional(),
+  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'awaiting_customer_approval', 'under_review', 'requires_revision', 'approved']).optional(),
   "designerUserId": zod.string().nullish(),
   "assignmentPriority": zod.enum(['low', 'normal', 'high', 'urgent']).optional(),
   "assignmentDueDate": zod.coerce.date().nullish(),
@@ -2013,7 +2013,7 @@ export const UpdateOrderItemResponse = zod.object({
 }).and(zod.object({
   "id": zod.int(),
   "status": zod.enum(['new', 'in_progress', 'ready', 'delivered', 'on_hold', 'cancelled']),
-  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'under_review', 'requires_revision', 'approved']),
+  "designStatus": zod.enum(['not_required', 'waiting', 'in_progress', 'awaiting_customer_approval', 'under_review', 'requires_revision', 'approved']),
   "designerUserId": zod.string().nullish(),
   "designer": zod.union([zod.object({
   "id": zod.string(),

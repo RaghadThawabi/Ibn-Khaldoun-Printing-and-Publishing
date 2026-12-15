@@ -41,7 +41,22 @@ test("design-required products stay in the design stage until employee actions a
 });
 
 test("approval status follows the reviewer decisions on the latest revision", () => {
-  // 1. Customer review pending (task waiting for customer approval, or legacy under_review without customer decision)
+  // 1. Customer review pending (designStatus awaiting_customer_approval, task waiting for customer approval, or legacy under_review without customer decision)
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "awaiting_customer_approval",
+    }),
+    "awaiting_customer_approval",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "awaiting_customer_approval",
+      decisions: [{ reviewerType: "customer", outcome: "approved" }],
+    }),
+    "customer_approved_awaiting_submission",
+  );
   assert.equal(
     calculateProductWorkflowStatus({
       ...base,

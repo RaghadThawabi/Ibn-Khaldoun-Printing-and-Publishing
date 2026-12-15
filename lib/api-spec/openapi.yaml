@@ -1578,7 +1578,7 @@ components:
       enum: [new, in_progress, ready, delivered, on_hold, cancelled]
     DesignStatus:
       type: string
-      enum: [not_required, waiting, in_progress, under_review, requires_revision, approved]
+      enum: [not_required, waiting, in_progress, awaiting_customer_approval, under_review, requires_revision, approved]
     DesignType:
       type: string
       enum: [new_design, modification, ready_to_print]

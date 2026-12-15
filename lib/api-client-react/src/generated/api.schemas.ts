@@ -334,6 +334,7 @@ export const DesignStatus = {
   not_required: 'not_required',
   waiting: 'waiting',
   in_progress: 'in_progress',
+  awaiting_customer_approval: 'awaiting_customer_approval',
   under_review: 'under_review',
   requires_revision: 'requires_revision',
   approved: 'approved',

@@ -1,15 +1,24 @@
 export const designStatusLabels: Record<string, string> = {
   waiting: 'لم يبدأ',
   in_progress: 'قيد التصميم',
-  under_review: 'جاهز لموافقة الإدارة',
+  awaiting_customer_approval: 'بانتظار موافقة العميل',
+  under_review: 'بانتظار موافقة الإدارة',
   requires_revision: 'يحتاج تعديلات',
   approved: 'تمت الموافقة',
   not_required: 'لا يتطلب تصميم',
 };
 
+export const designerDesignStatusKeys = [
+  'waiting',
+  'in_progress',
+  'awaiting_customer_approval',
+  'under_review',
+] as const;
+
 export const selectableDesignStatusKeys = [
   'waiting',
   'in_progress',
+  'awaiting_customer_approval',
   'under_review',
   'requires_revision',
   'approved',

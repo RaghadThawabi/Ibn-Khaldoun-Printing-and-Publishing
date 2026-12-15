@@ -12,7 +12,13 @@ import { getAppUsersByIds } from "./orderData";
 import { businessDate } from "./projectBoard";
 import { calculateDesignerCompatibilityPercent } from "./designerCompatibility";
 
-const activeDesignStatuses = ["waiting", "in_progress", "under_review", "requires_revision"];
+const activeDesignStatuses = [
+  "waiting",
+  "in_progress",
+  "awaiting_customer_approval",
+  "under_review",
+  "requires_revision",
+];
 const priorityWeights: Record<string, number> = {
   low: 1,
   normal: 2,

@@ -464,7 +464,9 @@ router.post(
       }).returning();
       if (
         currentItem &&
-        ["under_review", "requires_revision", "approved"].includes(currentItem.designStatus)
+        ["awaiting_customer_approval", "under_review", "requires_revision", "approved"].includes(
+          currentItem.designStatus,
+        )
       ) {
         await tx
           .update(orderItems)
@@ -585,13 +587,15 @@ router.post(
           .update(orderItems)
           .set({ designStatus: "approved", updatedAt: new Date() })
           .where(eq(orderItems.id, revision.itemId));
-      } else if (
-        (reviewerType === "management" && outcome === "returned") ||
-        (reviewerType === "customer" && outcome === "changes_requested")
-      ) {
+      } else if (reviewerType === "management" && outcome === "returned") {
         await tx
           .update(orderItems)
           .set({ designStatus: "requires_revision", updatedAt: new Date() })
+          .where(eq(orderItems.id, revision.itemId));
+      } else if (reviewerType === "customer" && outcome === "changes_requested") {
+        await tx
+          .update(orderItems)
+          .set({ designStatus: "in_progress", updatedAt: new Date() })
           .where(eq(orderItems.id, revision.itemId));
       } else if (
         reviewerType === "customer" &&

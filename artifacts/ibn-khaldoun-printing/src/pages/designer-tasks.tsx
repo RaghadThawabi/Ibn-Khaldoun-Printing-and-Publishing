@@ -17,10 +17,14 @@ import {
   useListDesignerTasks,
   useUpdateOrderItem,
 } from '@workspace/api-client-react';
-import { designStatusLabels, displayStageStatus, selectableDesignStatusKeys } from '@/lib/status-labels';
+import {
+  designerDesignStatusKeys,
+  designStatusLabels,
+  displayStageStatus,
+} from '@/lib/status-labels';
 import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 
-const statusOptions = [...selectableDesignStatusKeys];
+const statusOptions = [...designerDesignStatusKeys];
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : 'تعذّر تحديث الحالة. حاول مرة أخرى.';
 
@@ -302,7 +306,8 @@ export default function DesignerTasksPage() {
         {task.assignmentNotes && <div className="task-intake-copy"><span>ملاحظات الإسناد</span><p>{task.assignmentNotes}</p></div>}
         <div className="designer-task-update">
           <label htmlFor={`task-design-status-${task.itemId}`}>حالة التصميم</label>
-          <select id={`task-design-status-${task.itemId}`} className="select" value={task.designStatus}
+          <select id={`task-design-status-${task.itemId}`} className="select"
+            value={statusOptions.includes(task.designStatus as (typeof statusOptions)[number]) ? task.designStatus : 'in_progress'}
             disabled={updateItem.isPending}
             onChange={event => void updateStatus(task.itemId, task.orderId, event.target.value)}
             data-testid={`select-task-design-status-${task.itemId}`}>
@@ -310,17 +315,9 @@ export default function DesignerTasksPage() {
               <option
                 key={value}
                 value={value}
-                disabled={
-                  (value === 'approved' && task.designStatus !== 'approved') ||
-                  (value === 'under_review' && task.designStatus !== 'under_review')
-                }
+                disabled={value === 'under_review'}
               >
                 {designStatusLabels[value]}
-                {value === 'approved'
-                  ? ' (بقرار الإدارة فقط)'
-                  : value === 'under_review' && task.designStatus !== 'under_review'
-                    ? ' (بعد موافقة العميل من قسم النسخ)'
-                    : ''}
               </option>
             ))}
           </select>
