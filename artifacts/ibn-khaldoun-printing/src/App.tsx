@@ -200,6 +200,7 @@ function Shell({ children }: { children: ReactNode }) {
   const user = profile.data.user;
   const role = user?.role || '';
   const visibleNavigation = navigation.filter(([href]) =>
+    href === '/orders' || href === '/customers' ? role !== 'designer' :
     href === '/branches' ? role === 'admin' :
     href === '/team' ? ['admin', 'manager'].includes(role) :
     href === '/orders/board' ? ['admin', 'manager'].includes(role) :
@@ -210,7 +211,11 @@ function Shell({ children }: { children: ReactNode }) {
   );
   const canSeeDesignerTasks = role === 'designer';
   const canSeeProjectBoard = ['admin', 'manager'].includes(role);
-  const restrictedPage =
+  const designerGeneralDataPage = role === 'designer' && (
+    path === '/orders' || path.startsWith('/orders/') ||
+    path === '/customers' || path.startsWith('/customers/')
+  );
+  const restrictedPage = designerGeneralDataPage ||
     (path === '/branches' && role !== 'admin') ||
     (path === '/team' && !['admin', 'manager'].includes(role)) ||
     (path === '/orders/new' && !['admin', 'manager', 'order_reception'].includes(role)) ||
@@ -221,6 +226,20 @@ function Shell({ children }: { children: ReactNode }) {
     (path === '/designer-tasks' && !canSeeDesignerTasks) ||
     (path === '/designer-tasks/archive' && !['designer', 'admin', 'manager'].includes(role));
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || '';
+  const restrictedTitle = designerGeneralDataPage
+    ? 'الطلبات والعملاء غير متاحين للمصممين'
+    : path === '/designer-tasks'
+      ? 'هذه الصفحة مخصصة للمصممين'
+      : path === '/orders/board'
+        ? 'هذه اللوحة مخصصة للإدارة'
+        : 'هذه الصفحة مخصصة للإدارة';
+  const restrictedDetail = designerGeneralDataPage
+    ? 'يمكنك الاطلاع على معلومات الطلب والعميل المرتبطة بمهامك من صفحة مهامي التصميمية.'
+    : path === '/designer-tasks'
+      ? 'يمكن للمصمم عرض مهامه المسندة فقط.'
+      : path === '/orders/board'
+        ? 'يمكن لمدير النظام والمديرين متابعة الطلبات من هنا.'
+        : 'لا يملك حسابك صلاحية إدارة الفروع أو الفريق.';
   return <div className="app-shell" dir="rtl">
     <aside className="sidebar">
       <div className="brand-row"><BrandLogo size={50} /><div><strong>ابن خلدون</strong><div style={{ fontSize: 11, color: '#b9cbc5' }}>إدارة الطلبات</div></div></div>
@@ -240,7 +259,7 @@ function Shell({ children }: { children: ReactNode }) {
         <div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div>
         <div className="inline"><NotificationsInbox role={role} /><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div>
       </header>
-      <main className="page-content">{restrictedPage ? <div className="panel"><Empty title={path === '/designer-tasks' ? 'هذه الصفحة مخصصة للمصممين' : path === '/orders/board' ? 'هذه اللوحة مخصصة للإدارة' : 'هذه الصفحة مخصصة للإدارة'} detail={path === '/designer-tasks' ? 'يمكن للمصمم عرض مهامه المسندة فقط.' : path === '/orders/board' ? 'يمكن لمدير النظام والمديرين متابعة الطلبات من هنا.' : 'لا يملك حسابك صلاحية إدارة الفروع أو الفريق.'} /></div> : children}</main>
+      <main className="page-content">{restrictedPage ? <div className="panel"><Empty title={restrictedTitle} detail={restrictedDetail} /></div> : children}</main>
     </div>
     <nav className="mobile-nav">{(canSeeDesignerTasks ? [['/designer-tasks', 'مهامي التصميمية', ClipboardCheck] as const, ...visibleNavigation.slice(0, 3)] : visibleNavigation.slice(0, 5)).map(([href, label, Icon]) => <Link href={href} key={href} className={path === href ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
   </div>;

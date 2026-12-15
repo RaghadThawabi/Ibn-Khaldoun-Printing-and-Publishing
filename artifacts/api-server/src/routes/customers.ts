@@ -12,12 +12,16 @@ import {
   UpdateCustomerResponse,
 } from "@workspace/api-zod";
 import { customers, db } from "@workspace/db";
-import { requireAppUser, requireRoles } from "../lib/auth";
+import {
+  requireAppUser,
+  requireGeneralDataReadAccess,
+  requireRoles,
+} from "../lib/auth";
 import { normalizePhone, serializeCustomer } from "../lib/orderData";
 
 const router: IRouter = Router();
 
-router.get("/customers", requireAppUser, async (req, res): Promise<void> => {
+router.get("/customers", requireAppUser, requireGeneralDataReadAccess, async (req, res): Promise<void> => {
   const query = ListCustomersQueryParams.safeParse(req.query);
   if (!query.success) {
     res.status(400).json({ error: query.error.message });
@@ -60,7 +64,7 @@ router.post(
   },
 );
 
-router.get("/customers/:customerId", requireAppUser, async (req, res): Promise<void> => {
+router.get("/customers/:customerId", requireAppUser, requireGeneralDataReadAccess, async (req, res): Promise<void> => {
   const params = GetCustomerParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });

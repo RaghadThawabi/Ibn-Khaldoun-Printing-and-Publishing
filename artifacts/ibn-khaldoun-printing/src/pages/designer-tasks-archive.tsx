@@ -120,14 +120,20 @@ export default function DesignerTasksArchivePage() {
                 <div className="inline" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
                   <div>
                     <div style={{ fontSize: 12, color: "#758480" }}>الطلب</div>
-                    <Link
-                      href={`/orders/${task.orderId}`}
-                      className="designer-task-order"
-                      data-testid={`link-archive-order-${task.itemId}`}
-                    >
-                      {task.orderNumber}
-                      <ArrowUpRight size={15} />
-                    </Link>
+                    {role === "designer" ? (
+                      <span className="designer-task-order" data-testid={`text-archive-order-${task.itemId}`}>
+                        {task.orderNumber}
+                      </span>
+                    ) : (
+                      <Link
+                        href={`/orders/${task.orderId}`}
+                        className="designer-task-order"
+                        data-testid={`link-archive-order-${task.itemId}`}
+                      >
+                        {task.orderNumber}
+                        <ArrowUpRight size={15} />
+                      </Link>
+                    )}
                   </div>
                   <div className="inline" style={{ gap: 8, flexWrap: "wrap" }}>
                     <span className="badge" data-testid={`badge-archive-status-${task.itemId}`}>
@@ -184,9 +190,11 @@ export default function DesignerTasksArchivePage() {
                     {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                     {expanded ? "إخفاء سجل النسخ والمراجعات" : "عرض تفاصيل النسخ والمراجعات"}
                   </button>
-                  <Link href={`/orders/${task.orderId}`} className="btn btn-outline">
-                    فتح تفاصيل الطلب
-                  </Link>
+                  {role !== "designer" && (
+                    <Link href={`/orders/${task.orderId}`} className="btn btn-outline">
+                      فتح تفاصيل الطلب
+                    </Link>
+                  )}
                 </div>
 
                 {expanded && task.designType && (

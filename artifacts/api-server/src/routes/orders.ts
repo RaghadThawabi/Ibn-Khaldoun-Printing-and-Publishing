@@ -37,6 +37,7 @@ import {
   branchExists,
   canAccessBranch,
   requireAppUser,
+  requireGeneralDataReadAccess,
   requireRoles,
 } from "../lib/auth";
 import {
@@ -72,6 +73,7 @@ async function validAssignee(userId: string, branchId: number): Promise<boolean>
 router.get(
   "/orders/possible-duplicates",
   requireAppUser,
+  requireGeneralDataReadAccess,
   async (req, res): Promise<void> => {
     const query = FindPossibleDuplicateOrdersQueryParams.safeParse(req.query);
     if (!query.success) {
@@ -126,7 +128,7 @@ router.get(
   },
 );
 
-router.get("/orders", requireAppUser, async (req, res): Promise<void> => {
+router.get("/orders", requireAppUser, requireGeneralDataReadAccess, async (req, res): Promise<void> => {
   const query = ListOrdersQueryParams.safeParse(req.query);
   if (!query.success) {
     res.status(400).json({ error: query.error.message });
@@ -298,6 +300,7 @@ router.post(
 router.get(
   "/orders/:orderId",
   requireAppUser,
+  requireGeneralDataReadAccess,
   async (req, res): Promise<void> => {
     const params = GetOrderParams.safeParse(req.params);
     if (!params.success) {
@@ -469,6 +472,7 @@ router.post(
 router.get(
   "/orders/:orderId/activity",
   requireAppUser,
+  requireGeneralDataReadAccess,
   async (req, res): Promise<void> => {
     const params = ListOrderActivityParams.safeParse(req.params);
     if (!params.success) {

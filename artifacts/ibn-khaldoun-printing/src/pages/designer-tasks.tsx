@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, ClipboardCheck, Search } from 'lucide-react';
+import { ClipboardCheck, Search } from 'lucide-react';
 import { Link } from 'wouter';
 import {
   getGetDashboardSummaryQueryKey,
@@ -278,9 +278,9 @@ export default function DesignerTasksPage() {
         <div className="designer-task-card-head">
           <div>
             <div className="designer-task-order-label">الطلب</div>
-            <Link href={`/orders/${task.orderId}`} className="designer-task-order" data-testid={`link-task-order-${task.itemId}`}>
-              {task.orderNumber}<ArrowUpRight size={16} />
-            </Link>
+            <span className="designer-task-order" data-testid={`text-task-order-${task.itemId}`}>
+              {task.orderNumber}
+            </span>
           </div>
           <div className="inline">
             {task.taskStatus === 'paused' && <span className="paused-task-badge" data-testid={`status-lifecycle-task-${task.itemId}`}>المهمة متوقفة مؤقتاً</span>}

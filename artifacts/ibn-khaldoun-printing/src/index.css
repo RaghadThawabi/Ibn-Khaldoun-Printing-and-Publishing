@@ -179,6 +179,7 @@ tr[data-clickable="true"]{cursor:pointer}tr[data-clickable="true"]:hover{backgro
 .designer-task-order-label,.designer-task-details span,.designer-task-update label,.designer-assignment-current span{display:block;font-size:12px;color:#718080;font-weight:600}
 .designer-task-order{display:inline-flex;align-items:center;gap:7px;color:#286d64;font-weight:800;font-size:18px;text-decoration:none;margin-top:3px}
 .designer-task-order:hover{text-decoration:underline}
+span.designer-task-order:hover{text-decoration:none}
 .designer-task-details{display:grid;grid-template-columns:1fr 1fr;gap:15px 20px;padding:17px 0}
 .designer-task-details strong{display:block;margin-top:4px;color:#203b45;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .designer-task-update{display:grid;grid-template-columns:minmax(0,.6fr) minmax(170px,1fr);align-items:center;gap:12px;border-top:1px solid #ece8dd;padding-top:14px}

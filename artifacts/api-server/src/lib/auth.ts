@@ -271,6 +271,15 @@ export function requireRoles(...roles: AppRole[]) {
   };
 }
 
+export const requireGeneralDataReadAccess = requireRoles(
+  "admin",
+  "manager",
+  "order_reception",
+  "production_employee",
+  "accountant",
+  "delivery_coordinator",
+);
+
 export function canAccessBranch(user: ActiveAppUser, branchId: number): boolean {
   return user.role === "admin" || user.branchIds.includes(branchId);
 }
