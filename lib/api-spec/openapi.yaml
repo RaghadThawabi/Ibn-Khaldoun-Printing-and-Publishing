@@ -1596,10 +1596,10 @@ components:
       enum: [none, on_hold, cancelled]
     ProductWorkflowStatus:
       type: string
-      enum: [new, awaiting_design, in_design, design_paused, needs_revision, awaiting_customer_approval, awaiting_technical_approval, awaiting_management_approval, awaiting_sorting, preparing_plate, ready_for_printing, on_hold, cancelled, outside_confirmed_scope]
+      enum: [new, awaiting_design, in_design, design_paused, needs_revision, customer_changes_requested, awaiting_customer_approval, customer_approved_awaiting_submission, awaiting_technical_approval, awaiting_management_approval, management_changes_requested, awaiting_sorting, preparing_plate, ready_for_printing, on_hold, cancelled, outside_confirmed_scope]
     ProductWorkflowCounts:
       type: object
-      required: [new, awaiting_design, in_design, design_paused, needs_revision, awaiting_customer_approval, awaiting_technical_approval, awaiting_management_approval, awaiting_sorting, preparing_plate, ready_for_printing, on_hold, cancelled, outside_confirmed_scope]
+      required: [new, awaiting_design, in_design, design_paused, needs_revision, customer_changes_requested, awaiting_customer_approval, customer_approved_awaiting_submission, awaiting_technical_approval, awaiting_management_approval, management_changes_requested, awaiting_sorting, preparing_plate, ready_for_printing, on_hold, cancelled, outside_confirmed_scope]
       properties:
         new:
           type: integer
@@ -1616,13 +1616,22 @@ components:
         needs_revision:
           type: integer
           minimum: 0
+        customer_changes_requested:
+          type: integer
+          minimum: 0
         awaiting_customer_approval:
+          type: integer
+          minimum: 0
+        customer_approved_awaiting_submission:
           type: integer
           minimum: 0
         awaiting_technical_approval:
           type: integer
           minimum: 0
         awaiting_management_approval:
+          type: integer
+          minimum: 0
+        management_changes_requested:
           type: integer
           minimum: 0
         awaiting_sorting:

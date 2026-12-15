@@ -307,6 +307,7 @@ export async function fetchProductWorkflowStatuses(
           requiresSorting: item.requiresSorting,
           hasDirectFile: hasItemAttachment.has(item.id),
           pausedTask: task?.status === "paused",
+          taskStatus: task?.status ?? null,
           activePlateStatus: activePlateByItem.get(item.id)?.status ?? null,
           decisions: revision
             ? (decisionsByRevision.get(revision.id) ?? []).map(

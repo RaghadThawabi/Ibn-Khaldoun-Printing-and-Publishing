@@ -10,9 +10,12 @@ export const productWorkflowStatuses = [
   "in_design",
   "design_paused",
   "needs_revision",
+  "customer_changes_requested",
   "awaiting_customer_approval",
+  "customer_approved_awaiting_submission",
   "awaiting_technical_approval",
   "awaiting_management_approval",
+  "management_changes_requested",
   "awaiting_sorting",
   "preparing_plate",
   "ready_for_printing",
@@ -31,6 +34,7 @@ export type ProductWorkflowInput = {
   requiresSorting: boolean;
   hasDirectFile: boolean;
   pausedTask: boolean;
+  taskStatus?: string | null;
   activePlateStatus: string | null;
   decisions: ReviewerDecision[];
 };
@@ -89,11 +93,42 @@ export function calculateProductWorkflowStatus(
     ) {
       return "design_paused";
     }
-    if (input.designStatus === "requires_revision") return "needs_revision";
+    if (input.designStatus === "requires_revision") {
+      const latest = latestReviewerDecisions(input.decisions);
+      const customer = latest.get("customer");
+      const management = latest.get("management");
+      if (
+        management?.outcome === "returned" &&
+        (!customer || management.index >= customer.index)
+      ) {
+        return "management_changes_requested";
+      }
+      if (customer?.outcome === "changes_requested") {
+        return "customer_changes_requested";
+      }
+      return "needs_revision";
+    }
     if (input.designStatus === "waiting") return "awaiting_design";
-    if (input.designStatus === "in_progress") return "in_design";
+    if (input.designStatus === "in_progress") {
+      const latest = latestReviewerDecisions(input.decisions);
+      const customer = latest.get("customer");
+      if (customer?.outcome === "changes_requested") {
+        return "customer_changes_requested";
+      }
+      if (customer?.outcome === "approved") {
+        return "customer_approved_awaiting_submission";
+      }
+      if (input.taskStatus === "waiting_for_customer_approval") {
+        return "awaiting_customer_approval";
+      }
+      return "in_design";
+    }
 
     if (input.designStatus === "under_review") {
+      const latest = latestReviewerDecisions(input.decisions);
+      if (latest.get("customer")?.outcome === "changes_requested") {
+        return "customer_changes_requested";
+      }
       return nextApprovalStage(input.designType, input.decisions);
     }
 

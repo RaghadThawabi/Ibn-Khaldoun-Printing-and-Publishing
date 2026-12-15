@@ -926,6 +926,7 @@ function OrderDetail() {
                 itemId={item.id}
                 productName={item.productName}
                 designType={item.designType ?? null}
+                designStatus={item.designStatus}
                 designerUserId={item.designerUserId ?? null}
                 currentUserId={profile.data?.user?.id || ''}
                 role={role}
@@ -936,8 +937,21 @@ function OrderDetail() {
                   <label htmlFor={`select-design-status-${item.id}`}>حالة التصميم</label>
                   <select id={`select-design-status-${item.id}`} className="select" value={item.designStatus} disabled={!canUpdateThisDesign} onChange={e => void updateItemValue(item.id, 'designStatus', e.target.value)} data-testid={`select-design-status-${item.id}`}>
                     {selectableDesignStatusKeys.map(value => (
-                      <option key={value} value={value} disabled={role === 'designer' && value === 'approved' && item.designStatus !== 'approved'}>
-                        {designStatusLabels[value]}{role === 'designer' && value === 'approved' ? ' (قرار الإدارة فقط)' : ''}
+                      <option
+                        key={value}
+                        value={value}
+                        disabled={
+                          role === 'designer' &&
+                          ((value === 'approved' && item.designStatus !== 'approved') ||
+                            (value === 'under_review' && item.designStatus !== 'under_review'))
+                        }
+                      >
+                        {designStatusLabels[value]}
+                        {role === 'designer' && value === 'approved'
+                          ? ' (قرار الإدارة فقط)'
+                          : role === 'designer' && value === 'under_review' && item.designStatus !== 'under_review'
+                            ? ' (بعد موافقة العميل من قسم النسخ)'
+                            : ''}
                       </option>
                     ))}
                   </select>

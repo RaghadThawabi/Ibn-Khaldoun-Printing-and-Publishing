@@ -307,8 +307,20 @@ export default function DesignerTasksPage() {
             onChange={event => void updateStatus(task.itemId, task.orderId, event.target.value)}
             data-testid={`select-task-design-status-${task.itemId}`}>
             {statusOptions.map(value => (
-              <option key={value} value={value} disabled={value === 'approved' && task.designStatus !== 'approved'}>
-                {designStatusLabels[value]}{value === 'approved' ? ' (بقرار الإدارة فقط)' : ''}
+              <option
+                key={value}
+                value={value}
+                disabled={
+                  (value === 'approved' && task.designStatus !== 'approved') ||
+                  (value === 'under_review' && task.designStatus !== 'under_review')
+                }
+              >
+                {designStatusLabels[value]}
+                {value === 'approved'
+                  ? ' (بقرار الإدارة فقط)'
+                  : value === 'under_review' && task.designStatus !== 'under_review'
+                    ? ' (بعد موافقة العميل من قسم النسخ)'
+                    : ''}
               </option>
             ))}
           </select>
@@ -328,6 +340,7 @@ export default function DesignerTasksPage() {
           itemId={task.itemId}
           productName={task.productName}
           designType={task.designType}
+          designStatus={task.designStatus}
           designerUserId={profile.data?.user?.id || null}
           currentUserId={profile.data?.user?.id || ''}
           role="designer"

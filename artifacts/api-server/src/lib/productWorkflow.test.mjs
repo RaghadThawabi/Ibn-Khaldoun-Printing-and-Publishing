@@ -41,9 +41,57 @@ test("design-required products stay in the design stage until employee actions a
 });
 
 test("approval status follows the reviewer decisions on the latest revision", () => {
+  // 1. Customer review pending (task waiting for customer approval, or legacy under_review without customer decision)
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "in_progress",
+      taskStatus: "waiting_for_customer_approval",
+    }),
+    "awaiting_customer_approval",
+  );
   assert.equal(
     calculateProductWorkflowStatus({ ...base, designStatus: "under_review" }),
     "awaiting_customer_approval",
+  );
+  // 2. Customer changes requested
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "requires_revision",
+      decisions: [{ reviewerType: "customer", outcome: "changes_requested" }],
+    }),
+    "customer_changes_requested",
+  );
+  // 3. Customer approved, awaiting explicit designer submission to management
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "in_progress",
+      decisions: [{ reviewerType: "customer", outcome: "approved" }],
+    }),
+    "customer_approved_awaiting_submission",
+  );
+  // 4. Customer approved and designer submitted -> awaiting management approval
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "under_review",
+      decisions: [{ reviewerType: "customer", outcome: "approved" }],
+    }),
+    "awaiting_management_approval",
+  );
+  // 5. Management changes requested (returned)
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "requires_revision",
+      decisions: [
+        { reviewerType: "customer", outcome: "approved" },
+        { reviewerType: "management", outcome: "returned" },
+      ],
+    }),
+    "management_changes_requested",
   );
   assert.equal(
     calculateProductWorkflowStatus({
@@ -86,7 +134,7 @@ test("approval status follows the reviewer decisions on the latest revision", ()
         { reviewerType: "customer", outcome: "changes_requested" },
       ],
     }),
-    "awaiting_customer_approval",
+    "customer_changes_requested",
     "a customer change request supersedes the earlier approval",
   );
   assert.equal(
@@ -220,9 +268,12 @@ test("cancellation and holds stay separate from other products' progress", () =>
       in_design: 0,
       design_paused: 1,
       needs_revision: 0,
+      customer_changes_requested: 0,
       awaiting_customer_approval: 0,
+      customer_approved_awaiting_submission: 0,
       awaiting_technical_approval: 0,
       awaiting_management_approval: 0,
+      management_changes_requested: 0,
       awaiting_sorting: 0,
       preparing_plate: 0,
       ready_for_printing: 1,

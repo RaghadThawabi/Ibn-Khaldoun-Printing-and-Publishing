@@ -14,6 +14,7 @@ import {
   useRequestUploadUrl,
   useRespondToDesignerRequestInformation,
   useReviewDesignerRequest,
+  useUpdateOrderItem,
 } from '@workspace/api-client-react';
 
 type WorkflowPanelProps = {
@@ -21,6 +22,7 @@ type WorkflowPanelProps = {
   itemId: number;
   productName: string;
   designType: string | null;
+  designStatus?: string;
   designerUserId: string | null;
   currentUserId: string;
   role: string;
@@ -36,7 +38,7 @@ const feedbackText = (error: unknown) => {
 };
 
 export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
-  const { orderId, itemId, productName, designType, designerUserId, currentUserId, role, existingFiles = [] } = props;
+  const { orderId, itemId, productName, designType, designStatus, designerUserId, currentUserId, role, existingFiles = [] } = props;
   const qc = useQueryClient();
   const revisions = useListDesignRevisions(itemId, {
     query: { queryKey: getListDesignRevisionsQueryKey(itemId), enabled: Boolean(designType) },
@@ -46,6 +48,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
   });
   const createRevision = useCreateDesignRevision();
   const saveDecision = useRecordDesignRevisionDecision();
+  const updateItem = useUpdateOrderItem();
   const createRequest = useCreateDesignerRequest();
   const reviewRequest = useReviewDesignerRequest();
   const respondToRequest = useRespondToDesignerRequestInformation();
@@ -78,6 +81,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       qc.invalidateQueries({ queryKey: getListDesignerRequestsQueryKey(itemId) }),
       qc.invalidateQueries({ queryKey: getGetOrderQueryKey(orderId) }),
       qc.invalidateQueries({ queryKey: getListOrderActivityQueryKey(orderId) }),
+      qc.invalidateQueries({ queryKey: ['/api/designer-tasks'] }),
       qc.invalidateQueries({ queryKey: ['prepress-order-items-status', orderId] }),
       qc.invalidateQueries({ queryKey: ['prepress-approval-queue'] }),
       qc.invalidateQueries({ queryKey: ['prepress-library'] }),
@@ -144,12 +148,27 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       setRevisionInputKey((k) => k + 1);
       setSelectedOriginalId('');
       setRevisionNotes('');
-      setRevisionNotice('تم رفع الملف وحفظ النسخة الجديدة بنجاح. يمكنك الآن تغيير حالة التصميم إلى «بانتظار موافقة العميل».');
+      setRevisionNotice('تم رفع الملف وحفظ النسخة الجديدة بنجاح. أرسل النسخة للعميل للمراجعة، وبعد موافقته الصريحة يمكنك إرسالها لموافقة الإدارة.');
       await refresh();
     } catch (err) {
       setRevisionError(feedbackText(err));
     } finally {
       setRevisionUploadStage('idle');
+    }
+  };
+
+  const submitForManagementApproval = async () => {
+    setError('');
+    setNotice('');
+    try {
+      await updateItem.mutateAsync({
+        itemId,
+        data: { designStatus: 'under_review' },
+      });
+      setNotice('تم إرسال التصميم المعتمد من العميل لموافقة الإدارة.');
+      await refresh();
+    } catch (err) {
+      setError(feedbackText(err));
     }
   };
 
@@ -222,12 +241,28 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
           <small>{new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(revision.createdAt))} · رفعها {revision.uploadedBy}</small>
           {revision.notes && <p>{revision.notes}</p>}
           {!!revision.decisions.length && <ul className="revision-decisions">{revision.decisions.map((decision) => <li key={decision.id}>{decision.reviewerType === 'customer' ? 'العميل' : decision.reviewerType === 'management' ? 'الإدارة' : 'الفحص الفني'}: {decision.outcome}{decision.notes ? ` — ${decision.notes}` : ''}</li>)}</ul>}
-          {revision.id === revisions.data?.at(-1)?.id && <div className="inline revision-actions">
-            {canRecordCustomer && <><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'customer', 'approved')}>تسجيل موافقة العميل</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'customer', 'changes_requested')}>طلب تعديلات العميل</button></>}
-            {canRecordManagement && revision.decisions.filter(decision => decision.reviewerType === 'customer').at(-1)?.outcome === 'approved' && <><button className="btn btn-primary" type="button" onClick={() => void decide(revision.id, 'management', 'approved')}>اعتماد الإدارة</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'management', 'returned')}>إعادة للمصمم</button></>}
-            {canRecordManagement && revision.decisions.filter(decision => decision.reviewerType === 'customer').at(-1)?.outcome !== 'approved' && <small>تظهر إجراءات الإدارة بعد موافقة العميل على هذه النسخة.</small>}
-            {isAssignedDesigner && designType === 'ready_to_print' && <><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'technical', 'approved')}>اجتاز الفحص الفني</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'technical', 'needs_correction')}>يحتاج تصحيحاً فنياً</button></>}
-          </div>}
+          {revision.id === revisions.data?.at(-1)?.id && (() => {
+            const customerApproved = revision.decisions.filter(decision => decision.reviewerType === 'customer').at(-1)?.outcome === 'approved';
+            const submittedToManagement = designStatus === 'under_review';
+            return <div className="inline revision-actions">
+              {canRecordCustomer && <><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'customer', 'approved')}>تسجيل موافقة العميل</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'customer', 'changes_requested')}>طلب تعديلات العميل</button></>}
+              {isAssignedDesigner && customerApproved && !submittedToManagement && designStatus !== 'approved' && (
+                <button className="btn btn-primary" type="button" disabled={updateItem.isPending} onClick={() => void submitForManagementApproval()} data-testid={`button-submit-management-${itemId}`}>
+                  {updateItem.isPending ? 'جارٍ الإرسال للإدارة...' : 'إرسال لموافقة الإدارة'}
+                </button>
+              )}
+              {isAssignedDesigner && !customerApproved && designStatus !== 'approved' && (
+                <small>لا يمكن إرسال التصميم لموافقة الإدارة قبل تسجيل موافقة العميل على هذه النسخة.</small>
+              )}
+              {isAssignedDesigner && customerApproved && submittedToManagement && (
+                <small>تم إرسال هذه النسخة لموافقة الإدارة.</small>
+              )}
+              {canRecordManagement && customerApproved && submittedToManagement && <><button className="btn btn-primary" type="button" onClick={() => void decide(revision.id, 'management', 'approved')}>اعتماد الإدارة</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'management', 'returned')}>إعادة للمصمم</button></>}
+              {canRecordManagement && !customerApproved && designStatus !== 'approved' && <small>تظهر إجراءات الإدارة بعد موافقة العميل على هذه النسخة وإرسال المصمم لها.</small>}
+              {canRecordManagement && customerApproved && !submittedToManagement && designStatus !== 'approved' && <small>وافق العميل على هذه النسخة — بانتظار إرسال المصمم لها لموافقة الإدارة.</small>}
+              {isAssignedDesigner && designType === 'ready_to_print' && <><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'technical', 'approved')}>اجتاز الفحص الفني</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'technical', 'needs_correction')}>يحتاج تصحيحاً فنياً</button></>}
+            </div>;
+          })()}
         </article>)}</div>}
 
     {isAssignedDesigner && <form className="workflow-form" onSubmit={addRevision}>

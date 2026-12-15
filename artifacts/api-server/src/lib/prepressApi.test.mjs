@@ -197,15 +197,15 @@ async function setupFixture() {
     assert.equal(revRes.status, 201, JSON.stringify(revRes.data));
 
     if (approveManagement) {
-      const submitRes = await request(designerId, "PATCH", `/order-items/${item.id}`, {
-        designStatus: "under_review",
-      });
-      assert.equal(submitRes.status, 200, JSON.stringify(submitRes.data));
       const customerDecision = await request(users.recA.id, "POST", `/design-revisions/${revRes.data.id}/decisions`, {
         reviewerType: "customer",
         outcome: "approved",
       });
       assert.equal(customerDecision.status, 201, JSON.stringify(customerDecision.data));
+      const submitRes = await request(designerId, "PATCH", `/order-items/${item.id}`, {
+        designStatus: "under_review",
+      });
+      assert.equal(submitRes.status, 200, JSON.stringify(submitRes.data));
       const decRes = await request(users.mgrA.id, "POST", `/design-revisions/${revRes.data.id}/decisions`, {
         reviewerType: "management",
         outcome: "approved",
@@ -645,7 +645,42 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     });
     assert.equal(notReqBlocked.status, 403);
 
-    // 2. Designer submits design as "Ready for Management Approval" (under_review)
+    // 2. Designer CANNOT submit for management approval before explicit customer approval on the latest revision
+    const blockedBeforeCustomer = await request(users.des1.id, "PATCH", `/order-items/${design.item.id}`, {
+      designStatus: "under_review",
+    });
+    assert.equal(blockedBeforeCustomer.status, 409);
+
+    // Management approval is also blocked before customer approval & designer submission
+    const prematureApproval = await request(users.mgrA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
+      reviewerType: "management",
+      outcome: "approved",
+    });
+    assert.equal(prematureApproval.status, 409);
+
+    // 2b. Customer approves the latest revision -> must NOT silently submit to management or appear in queue
+    const customerApproved = await request(users.recA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
+      reviewerType: "customer",
+      outcome: "approved",
+    });
+    assert.equal(customerApproved.status, 201);
+    const queueBeforeSubmit = await request(users.mgrA.id, "GET", "/prepress/approval-queue");
+    assert.equal(queueBeforeSubmit.status, 200);
+    assert.ok(!queueBeforeSubmit.data.some((entry) => entry.itemId === design.item.id));
+    const managerNotifsBeforeSubmit = await db
+      .select()
+      .from(schema.appNotifications)
+      .where(eq(schema.appNotifications.recipientUserId, users.mgrA.id));
+    assert.ok(!managerNotifsBeforeSubmit.some((n) => n.kind === "design_submitted_for_approval" && n.itemId === design.item.id));
+
+    // Management decision before explicit designer submission is rejected (409)
+    const approvalBeforeSubmit = await request(users.mgrA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
+      reviewerType: "management",
+      outcome: "approved",
+    });
+    assert.equal(approvalBeforeSubmit.status, 409);
+
+    // 2c. Designer explicitly submits the customer-approved design to management
     const submitRes = await request(users.des1.id, "PATCH", `/order-items/${design.item.id}`, {
       designStatus: "under_review",
     });
@@ -660,31 +695,10 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(archiveWhilePending.status, 200);
     assert.ok(!archiveWhilePending.data.some((t) => t.itemId === design.item.id));
 
-    // Customer approval is required before the manager queue and notification.
-    const queueRes = await request(users.mgrA.id, "GET", "/prepress/approval-queue");
-    assert.equal(queueRes.status, 200);
-    assert.ok(!queueRes.data.some((entry) => entry.itemId === design.item.id));
-    const managerNotifsBeforeCustomer = await db
-      .select()
-      .from(schema.appNotifications)
-      .where(eq(schema.appNotifications.recipientUserId, users.mgrA.id));
-    assert.ok(!managerNotifsBeforeCustomer.some((n) => n.kind === "design_submitted_for_approval" && n.itemId === design.item.id));
-
-    const prematureApproval = await request(users.mgrA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
-      reviewerType: "management",
-      outcome: "approved",
-    });
-    assert.equal(prematureApproval.status, 409);
-
-    const customerApproved = await request(users.recA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
-      reviewerType: "customer",
-      outcome: "approved",
-    });
-    assert.equal(customerApproved.status, 201);
-    const queueAfterCustomerApproval = await request(users.mgrA.id, "GET", "/prepress/approval-queue");
-    assert.equal(queueAfterCustomerApproval.status, 200);
-    const queued = queueAfterCustomerApproval.data.find((entry) => entry.itemId === design.item.id);
-    assert.ok(queued, "Customer-approved design must appear in management approval queue");
+    const queueAfterSubmit = await request(users.mgrA.id, "GET", "/prepress/approval-queue");
+    assert.equal(queueAfterSubmit.status, 200);
+    const queued = queueAfterSubmit.data.find((entry) => entry.itemId === design.item.id);
+    assert.ok(queued, "Submitted customer-approved design must appear in management approval queue");
     assert.equal(queued.latestRevision.id, design.revision.id);
 
     const mgrNotifs = await db
@@ -717,6 +731,12 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(returned.status, 201);
     const [afterReturn] = await db.select().from(schema.orderItems).where(eq(schema.orderItems.id, design.item.id));
     assert.equal(afterReturn.designStatus, "requires_revision");
+
+    // After management returns the design, designer resubmits before management can approve
+    const resubmitAfterReturn = await request(users.des1.id, "PATCH", `/order-items/${design.item.id}`, {
+      designStatus: "under_review",
+    });
+    assert.equal(resubmitAfterReturn.status, 200);
 
     // 5. Manager approves latest revision -> designStatus becomes approved & automatically enters Ready-to-Sort Library
     const approved = await request(users.mgrA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
@@ -1045,6 +1065,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       outcome: "approved",
     });
     assert.equal(mgmtCustApprove.status, 201);
+    assert.equal((await request(users.des1.id, "PATCH", `/order-items/${mgmtRevItem.item.id}`, { designStatus: "under_review" })).status, 200);
     const mgmtReturn = await request(users.mgrA.id, "POST", `/design-revisions/${mgmtRev.id}/decisions`, {
       reviewerType: "management",
       outcome: "returned",
@@ -1095,6 +1116,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       outcome: "approved",
     });
     assert.equal(sortCustApprove.status, 201);
+    assert.equal((await request(users.des1.id, "PATCH", `/order-items/${sortingReadyItem.item.id}`, { designStatus: "under_review" })).status, 200);
     const sortApprove = await request(users.mgrA.id, "POST", `/design-revisions/${sortRev.id}/decisions`, {
       reviewerType: "management",
       outcome: "approved",
@@ -1115,6 +1137,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       reviewerType: "customer",
       outcome: "approved",
     });
+    await request(users.des1.id, "PATCH", `/order-items/${rtpMissingTech.item.id}`, { designStatus: "under_review" });
     await request(users.mgrA.id, "POST", `/design-revisions/${rtpRev.id}/decisions`, {
       reviewerType: "management",
       outcome: "approved",
@@ -1133,6 +1156,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       reviewerType: "customer",
       outcome: "approved",
     });
+    await request(users.des2.id, "PATCH", `/order-items/${otherDesignerSortItem.item.id}`, { designStatus: "under_review" });
     await request(users.mgrA.id, "POST", `/design-revisions/${otherRev.id}/decisions`, {
       reviewerType: "management",
       outcome: "approved",

@@ -427,6 +427,14 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.equal((await readItem(item.id)).status, "new");
 
       const revision = await createRevision(fixture, item.orderId, item.id);
+      // 1. No customer decision -> management submission and management decision are both blocked
+      const submitBeforeCustomer = await request(
+        fixture.users.designerA.id,
+        "PATCH",
+        `/order-items/${item.id}`,
+        { designStatus: "under_review" },
+      );
+      assert.equal(submitBeforeCustomer.status, 409);
       const prematureManagement = await recordDecision(
         fixture.users.managerA.id,
         revision.id,
@@ -434,8 +442,43 @@ test("designer workflow API authorization, isolation, and approval contracts", a
         "approved",
       );
       assert.equal(prematureManagement.status, 409);
+
+      // 2. Customer requests changes -> management submission remains blocked
+      const customerChanges = await recordDecision(
+        fixture.users.receptionA.id,
+        revision.id,
+        "customer",
+        "changes_requested",
+        "تعديل الخط",
+      );
+      assert.equal(customerChanges.status, 201);
+      const submitAfterChangesRequested = await request(
+        fixture.users.designerA.id,
+        "PATCH",
+        `/order-items/${item.id}`,
+        { designStatus: "under_review" },
+      );
+      assert.equal(submitAfterChangesRequested.status, 409);
+
+      // 4 & 7. Customer approves -> management decision still blocked until designer explicitly submits
       const customerDecision = await recordDecision(fixture.users.receptionA.id, revision.id, "customer", "approved");
       assert.equal(customerDecision.status, 201);
+      const managementBeforeSubmit = await recordDecision(
+        fixture.users.managerA.id,
+        revision.id,
+        "management",
+        "approved",
+      );
+      assert.equal(managementBeforeSubmit.status, 409);
+
+      // Explicit designer submission after customer approval succeeds
+      const submitAfterCustomer = await request(
+        fixture.users.designerA.id,
+        "PATCH",
+        `/order-items/${item.id}`,
+        { designStatus: "under_review" },
+      );
+      assert.equal(submitAfterCustomer.status, 200);
       const missingManagement = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(missingManagement.status, 409);
       const managementDecision = await recordDecision(fixture.users.managerA.id, revision.id, "management", "approved");
@@ -470,15 +513,22 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       const { item } = await fixture.createItem();
       const first = await createRevision(fixture, item.orderId, item.id);
       assert.equal((await recordDecision(fixture.users.receptionA.id, first.id, "customer", "approved")).status, 201);
+      assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
       assert.equal((await recordDecision(fixture.users.managerA.id, first.id, "management", "approved")).status, 201);
 
+      // Uploading revision 2 resets submission and requires fresh customer approval on revision 2
       const latest = await createRevision(fixture, item.orderId, item.id);
+      assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 409);
+      // Customer requests changes on revision 2 -> revision 2 still cannot be submitted to management
+      assert.equal((await recordDecision(fixture.users.receptionA.id, latest.id, "customer", "changes_requested", "تعديل المقاس")).status, 201);
+      assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 409);
       const staleDecision = await recordDecision(fixture.users.managerA.id, first.id, "management", "approved");
       assert.equal(staleDecision.status, 409);
       const blocked = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(blocked.status, 409);
 
       assert.equal((await recordDecision(fixture.users.receptionA.id, latest.id, "customer", "approved")).status, 201);
+      assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
       assert.equal((await recordDecision(fixture.users.managerA.id, latest.id, "management", "approved")).status, 201);
       const allowed = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(allowed.status, 200, JSON.stringify(allowed.data));
@@ -491,6 +541,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       const { item } = await fixture.createItem({ designType: "ready_to_print" });
       const revision = await createRevision(fixture, item.orderId, item.id);
       assert.equal((await recordDecision(fixture.users.receptionA.id, revision.id, "customer", "approved")).status, 201);
+      assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
       assert.equal((await recordDecision(fixture.users.managerA.id, revision.id, "management", "approved")).status, 201);
 
       const missingTechnical = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
@@ -564,6 +615,8 @@ test("designer workflow API authorization, isolation, and approval contracts", a
 
       const customerDecision = await recordDecision(fixture.users.receptionA.id, revision.id, "customer", "approved");
       assert.equal(customerDecision.status, 201);
+      const submitForMgmt = await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" });
+      assert.equal(submitForMgmt.status, 200);
       const adminDecision = await recordDecision(fixture.users.admin.id, revision.id, "management", "approved");
       assert.equal(adminDecision.status, 201);
     }),

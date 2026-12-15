@@ -447,7 +447,11 @@ router.post(
       task = await createTask(record.item.id, record.item.designerUserId, actor.id);
     }
     const revision = await db.transaction(async (tx) => {
-      await tx.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.id, record.item.id)).for("update");
+      const [currentItem] = await tx
+        .select({ id: orderItems.id, designStatus: orderItems.designStatus })
+        .from(orderItems)
+        .where(eq(orderItems.id, record.item.id))
+        .for("update");
       const [latest] = await tx.select({ revisionNumber: designRevisions.revisionNumber }).from(designRevisions).where(eq(designRevisions.itemId, record.item.id)).orderBy(desc(designRevisions.revisionNumber)).limit(1);
       const [created] = await tx.insert(designRevisions).values({
         itemId: record.item.id,
@@ -458,6 +462,15 @@ router.post(
         notes: body.data.notes?.trim() || null,
         uploadedBy: actor.id,
       }).returning();
+      if (
+        currentItem &&
+        ["under_review", "requires_revision", "approved"].includes(currentItem.designStatus)
+      ) {
+        await tx
+          .update(orderItems)
+          .set({ designStatus: "in_progress", updatedAt: new Date() })
+          .where(eq(orderItems.id, record.item.id));
+      }
       await tx.insert(orderActivity).values({
         orderId: record.order.id,
         actorUserId: actor.id,
@@ -533,7 +546,11 @@ router.post(
       orderNumber: orders.orderNumber,
     }).from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id)).where(eq(orderItems.id, revision.itemId)).limit(1);
     const decisionResult = await db.transaction(async (tx) => {
-      await tx.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.id, revision.itemId)).for("update");
+      const [lockedItem] = await tx
+        .select({ id: orderItems.id, designStatus: orderItems.designStatus })
+        .from(orderItems)
+        .where(eq(orderItems.id, revision.itemId))
+        .for("update");
       const [latest] = await tx.select({ id: designRevisions.id }).from(designRevisions)
         .where(eq(designRevisions.itemId, revision.itemId))
         .orderBy(desc(designRevisions.revisionNumber))
@@ -553,8 +570,9 @@ router.post(
       if (reviewerType === "management" && latestByReviewer.get("customer")?.outcome !== "approved") {
         return { kind: "customer_approval_required" as const };
       }
-      const managementWasApproved =
-        latestByReviewer.get("management")?.outcome === "approved";
+      if (reviewerType === "management" && lockedItem?.designStatus !== "under_review") {
+        return { kind: "management_submission_required" as const };
+      }
       const [decision] = await tx.insert(designRevisionDecisions).values({
         revisionId: revision.id,
         reviewerType,
@@ -567,16 +585,22 @@ router.post(
           .update(orderItems)
           .set({ designStatus: "approved", updatedAt: new Date() })
           .where(eq(orderItems.id, revision.itemId));
-      } else if (reviewerType === "management" && outcome === "returned") {
+      } else if (
+        (reviewerType === "management" && outcome === "returned") ||
+        (reviewerType === "customer" && outcome === "changes_requested")
+      ) {
         await tx
           .update(orderItems)
           .set({ designStatus: "requires_revision", updatedAt: new Date() })
           .where(eq(orderItems.id, revision.itemId));
-      }
-      if (reviewerType === "customer" && outcome === "approved" && managementWasApproved) {
+      } else if (
+        reviewerType === "customer" &&
+        outcome === "approved" &&
+        lockedItem?.designStatus === "requires_revision"
+      ) {
         await tx
           .update(orderItems)
-          .set({ designStatus: "under_review", updatedAt: new Date() })
+          .set({ designStatus: "in_progress", updatedAt: new Date() })
           .where(eq(orderItems.id, revision.itemId));
       }
       const revisionRequest =
@@ -611,10 +635,6 @@ router.post(
       return {
         kind: "saved" as const,
         decision,
-        notifyManagement:
-          reviewerType === "customer" &&
-          outcome === "approved" &&
-          (item?.designStatus === "under_review" || managementWasApproved),
       };
     });
     if (decisionResult.kind === "stale_revision") {
@@ -625,21 +645,15 @@ router.post(
       res.status(409).json({ error: "يجب تسجيل موافقة العميل على النسخة الأخيرة قبل مراجعة الإدارة." });
       return;
     }
+    if (decisionResult.kind === "management_submission_required") {
+      res.status(409).json({ error: "يجب إرسال التصميم من المصمم لموافقة الإدارة بعد موافقة العميل قبل تسجيل قرار الإدارة." });
+      return;
+    }
     const savedDecision = decisionResult.decision;
     if (reviewerType === "customer" && outcome === "changes_requested" && task) {
       await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: "customer_changes_requested", message: `طُلبت تعديلات على النسخة ${revision.revisionNumber} للمنتج «${item!.productName}».` });
     } else if (reviewerType === "customer" && outcome === "approved" && task) {
-      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: "customer_approved", message: `وافق العميل على النسخة ${revision.revisionNumber} للمنتج «${item!.productName}».` });
-      if (decisionResult.notifyManagement) {
-        await notifyManagers(
-          order.branchId,
-          actor.id,
-          item!.id,
-          task.id,
-          "design_submitted_for_approval",
-          `وافق العميل على تصميم «${item!.productName}» في الطلب ${order.orderNumber}، وهو بانتظار موافقة الإدارة.`,
-        );
-      }
+      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: "customer_approved", message: `وافق العميل على النسخة ${revision.revisionNumber} للمنتج «${item!.productName}». يمكنك الآن إرسال التصميم لموافقة الإدارة.` });
     } else if (reviewerType === "management" && task) {
       await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: outcome === "approved" ? "revision_approved" : "revision_returned", message: `تمت مراجعة النسخة ${revision.revisionNumber}: ${outcome}.` });
     } else if (reviewerType === "technical" && task) {

@@ -400,9 +400,12 @@ export const ProductWorkflowStatus = {
   in_design: 'in_design',
   design_paused: 'design_paused',
   needs_revision: 'needs_revision',
+  customer_changes_requested: 'customer_changes_requested',
   awaiting_customer_approval: 'awaiting_customer_approval',
+  customer_approved_awaiting_submission: 'customer_approved_awaiting_submission',
   awaiting_technical_approval: 'awaiting_technical_approval',
   awaiting_management_approval: 'awaiting_management_approval',
+  management_changes_requested: 'management_changes_requested',
   awaiting_sorting: 'awaiting_sorting',
   preparing_plate: 'preparing_plate',
   ready_for_printing: 'ready_for_printing',
@@ -423,11 +426,17 @@ export interface ProductWorkflowCounts {
   /** @minimum 0 */
   needs_revision: number;
   /** @minimum 0 */
+  customer_changes_requested: number;
+  /** @minimum 0 */
   awaiting_customer_approval: number;
+  /** @minimum 0 */
+  customer_approved_awaiting_submission: number;
   /** @minimum 0 */
   awaiting_technical_approval: number;
   /** @minimum 0 */
   awaiting_management_approval: number;
+  /** @minimum 0 */
+  management_changes_requested: number;
   /** @minimum 0 */
   awaiting_sorting: number;
   /** @minimum 0 */

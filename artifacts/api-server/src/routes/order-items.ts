@@ -145,7 +145,7 @@ router.patch(
       }
       if (updates.designStatus === "approved" && item.designStatus !== "approved") {
         res.status(403).json({
-          error: "لا يمكن للمصمم اعتماد التصميم بنفسه؛ اختر «بانتظار موافقة العميل» لإرساله للمراجعة.",
+          error: "لا يمكن للمصمم اعتماد التصميم بنفسه؛ أرسله لموافقة الإدارة بعد موافقة العميل على النسخة الأخيرة.",
         });
         return;
       }
@@ -317,13 +317,14 @@ router.patch(
           .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id);
         const latestSubmissionDecision = latestReviewerDecisions(submissionDecisions);
         const customer = latestSubmissionDecision.get("customer");
+        if (customer?.outcome !== "approved") {
+          return { missingReason: false, updated: false, customerApprovalRequired: true };
+        }
         const management = latestSubmissionDecision.get("management");
         const managementApprovedAfterCustomer =
           management?.outcome === "approved" &&
-          customer?.outcome === "approved" &&
           management.index > customer.index;
-        managementHandoffPending =
-          customer?.outcome === "approved" && !managementApprovedAfterCustomer;
+        managementHandoffPending = !managementApprovedAfterCustomer;
       }
       if (
         effectiveDesignRequired &&
@@ -554,6 +555,12 @@ router.patch(
     if ("missingRevisionAttachment" in transactionResult && transactionResult.missingRevisionAttachment) {
       res.status(409).json({
         error: "يرجى رفع وحفظ ملف التصميم في قسم «النسخ والمراجعات» أولاً قبل إرساله لموافقة الإدارة.",
+      });
+      return;
+    }
+    if ("customerApprovalRequired" in transactionResult && transactionResult.customerApprovalRequired) {
+      res.status(409).json({
+        error: "لا يمكن إرسال التصميم لموافقة الإدارة قبل تسجيل موافقة العميل على النسخة الأخيرة.",
       });
       return;
     }
