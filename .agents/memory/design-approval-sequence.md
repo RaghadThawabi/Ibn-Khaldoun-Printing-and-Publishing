@@ -1,0 +1,10 @@
+---
+name: Design approval sequence
+description: Confirmed printing company approval order for design revisions before prepress sorting.
+---
+
+Customer approval must be recorded on the latest design revision before management approval; only after management approves that customer-approved revision does the design enter the shared prepress library for sorting, plate preparation, and printing. No second management approval is required after sorting.
+
+**Why:** The user explicitly confirmed this is the printing company's real business workflow (designer submits to customer first, then to management after customer approval) and corrected an earlier management-first assumption.
+
+**How to apply:** Keep status calculation, decision recording, the management approval queue, and prepress eligibility aligned to customer-before-management ordering, while preserving technical approval requirements for ready-to-print items.

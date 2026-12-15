@@ -562,6 +562,8 @@ test("designer workflow API authorization, isolation, and approval contracts", a
         .where(eq(schema.designRevisionDecisions.revisionId, revision.id));
       assert.equal(decisionsAfterRejected.length, 0);
 
+      const customerDecision = await recordDecision(fixture.users.receptionA.id, revision.id, "customer", "approved");
+      assert.equal(customerDecision.status, 201);
       const adminDecision = await recordDecision(fixture.users.admin.id, revision.id, "management", "approved");
       assert.equal(adminDecision.status, 201);
     }),

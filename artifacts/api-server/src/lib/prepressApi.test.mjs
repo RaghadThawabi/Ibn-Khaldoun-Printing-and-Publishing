@@ -196,17 +196,16 @@ async function setupFixture() {
     });
     assert.equal(revRes.status, 201, JSON.stringify(revRes.data));
 
-    const submitRes = await request(designerId, "PATCH", `/order-items/${item.id}`, {
-      designStatus: "under_review",
-    });
-    assert.equal(submitRes.status, 200, JSON.stringify(submitRes.data));
-    const customerDecision = await request(users.recA.id, "POST", `/design-revisions/${revRes.data.id}/decisions`, {
-      reviewerType: "customer",
-      outcome: "approved",
-    });
-    assert.equal(customerDecision.status, 201, JSON.stringify(customerDecision.data));
-
     if (approveManagement) {
+      const submitRes = await request(designerId, "PATCH", `/order-items/${item.id}`, {
+        designStatus: "under_review",
+      });
+      assert.equal(submitRes.status, 200, JSON.stringify(submitRes.data));
+      const customerDecision = await request(users.recA.id, "POST", `/design-revisions/${revRes.data.id}/decisions`, {
+        reviewerType: "customer",
+        outcome: "approved",
+      });
+      assert.equal(customerDecision.status, 201, JSON.stringify(customerDecision.data));
       const decRes = await request(users.mgrA.id, "POST", `/design-revisions/${revRes.data.id}/decisions`, {
         reviewerType: "management",
         outcome: "approved",
@@ -1041,6 +1040,11 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       designerUserId: users.des1.id,
     });
     const mgmtRev = await attachRevision(users.des1.id, mgmtRevItem.order.id, mgmtRevItem.item.id, "mgmt.pdf");
+    const mgmtCustApprove = await request(users.recA.id, "POST", `/design-revisions/${mgmtRev.id}/decisions`, {
+      reviewerType: "customer",
+      outcome: "approved",
+    });
+    assert.equal(mgmtCustApprove.status, 201);
     const mgmtReturn = await request(users.mgrA.id, "POST", `/design-revisions/${mgmtRev.id}/decisions`, {
       reviewerType: "management",
       outcome: "returned",
@@ -1077,7 +1081,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     });
     assert.equal(techReturn.status, 201);
 
-    // 6a. des1: Approved design waiting for sorting (requiresSorting=true, management approved, NOT on plate)
+    // 6a. des1: Approved design waiting for sorting (requiresSorting=true, customer + management approved, NOT on plate)
     const sortingReadyItem = await createOrderWithItem(branchA.id, {
       productName: "علبة جاهزة للفرز",
       material: "كرتون 300 غرام",
@@ -1086,13 +1090,18 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       designerUserId: users.des1.id,
     });
     const sortRev = await attachRevision(users.des1.id, sortingReadyItem.order.id, sortingReadyItem.item.id, "sort1.pdf");
+    const sortCustApprove = await request(users.recA.id, "POST", `/design-revisions/${sortRev.id}/decisions`, {
+      reviewerType: "customer",
+      outcome: "approved",
+    });
+    assert.equal(sortCustApprove.status, 201);
     const sortApprove = await request(users.mgrA.id, "POST", `/design-revisions/${sortRev.id}/decisions`, {
       reviewerType: "management",
       outcome: "approved",
     });
     assert.equal(sortApprove.status, 201);
 
-    // 6b. des1: ready_to_print item with management approval ONLY (missing technical approval) -> must NOT count as waiting for sorting
+    // 6b. des1: ready_to_print item with customer + management approval ONLY (missing technical approval) -> must NOT count as waiting for sorting
     const rtpMissingTech = await createOrderWithItem(branchA.id, {
       productName: "ملف جاهز ينقصه فحص فني",
       material: "كرتون 300 غرام",
@@ -1102,6 +1111,10 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       designerUserId: users.des1.id,
     });
     const rtpRev = await attachRevision(users.des1.id, rtpMissingTech.order.id, rtpMissingTech.item.id, "rtp.pdf");
+    await request(users.recA.id, "POST", `/design-revisions/${rtpRev.id}/decisions`, {
+      reviewerType: "customer",
+      outcome: "approved",
+    });
     await request(users.mgrA.id, "POST", `/design-revisions/${rtpRev.id}/decisions`, {
       reviewerType: "management",
       outcome: "approved",
@@ -1116,6 +1129,10 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       designerUserId: users.des2.id,
     });
     const otherRev = await attachRevision(users.des2.id, otherDesignerSortItem.order.id, otherDesignerSortItem.item.id, "other.pdf");
+    await request(users.recA.id, "POST", `/design-revisions/${otherRev.id}/decisions`, {
+      reviewerType: "customer",
+      outcome: "approved",
+    });
     await request(users.mgrA.id, "POST", `/design-revisions/${otherRev.id}/decisions`, {
       reviewerType: "management",
       outcome: "approved",

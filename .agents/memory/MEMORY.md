@@ -1,4 +1,5 @@
 - [Item capability matching](item-capability-matching.md) — Link order items to the existing designer capability catalog; do not create a second skills list.
 - [Replit App Storage GCS client version](object-storage-gcs-version.md) — Keep @google-cloud/storage on ^7.19.0 and google-auth-library on ^9.15.1; v9 breaks Replit sidecar auth with missing Project Id.
 - [Product workflow boundary](product-workflow-boundary.md) — The confirmed per-product workflow ends at Ready for Printing; validate downstream stages with staff before adding them.
+- [Design approval sequence](design-approval-sequence.md) — Customer approval must precede management approval on the latest revision; no second management approval after sorting.
 - [Ephemeral PostgreSQL sockets](ephemeral-postgres-sockets.md) — In this environment, temporary PostgreSQL clusters must place Unix sockets in their own writable directory.
