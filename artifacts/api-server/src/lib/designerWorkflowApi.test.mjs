@@ -417,7 +417,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
     }),
   );
 
-  await t.test("blocks handoff without a revision and until the latest revision has both approvals", () =>
+  await t.test("blocks management review and handoff until customer approval comes first", () =>
     withFixture(async (fixture) => {
       const { item } = await fixture.createItem();
       const noRevision = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
@@ -427,6 +427,13 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.equal((await readItem(item.id)).status, "new");
 
       const revision = await createRevision(fixture, item.orderId, item.id);
+      const prematureManagement = await recordDecision(
+        fixture.users.managerA.id,
+        revision.id,
+        "management",
+        "approved",
+      );
+      assert.equal(prematureManagement.status, 409);
       const customerDecision = await recordDecision(fixture.users.receptionA.id, revision.id, "customer", "approved");
       assert.equal(customerDecision.status, 201);
       const missingManagement = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
@@ -446,7 +453,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       );
       assert.equal(
         (await recordDecision(fixture.users.managerA.id, managerOnlyRevision.id, "management", "approved")).status,
-        201,
+        409,
       );
       const missingCustomer = await request(
         fixture.users.managerA.id,

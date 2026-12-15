@@ -310,7 +310,12 @@ export async function fetchProductWorkflowStatuses(
           activePlateStatus: activePlateByItem.get(item.id)?.status ?? null,
           decisions: revision
             ? (decisionsByRevision.get(revision.id) ?? []).map(
-                ({ reviewerType, outcome }) => ({ reviewerType, outcome }),
+                ({ id, reviewerType, outcome, createdAt }) => ({
+                  id,
+                  reviewerType,
+                  outcome,
+                  createdAt,
+                }),
               )
             : [],
         }),

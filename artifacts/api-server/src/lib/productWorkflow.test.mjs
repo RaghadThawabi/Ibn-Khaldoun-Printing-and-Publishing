@@ -43,7 +43,7 @@ test("design-required products stay in the design stage until employee actions a
 test("approval status follows the reviewer decisions on the latest revision", () => {
   assert.equal(
     calculateProductWorkflowStatus({ ...base, designStatus: "under_review" }),
-    "awaiting_management_approval",
+    "awaiting_customer_approval",
   );
   assert.equal(
     calculateProductWorkflowStatus({
@@ -57,6 +57,43 @@ test("approval status follows the reviewer decisions on the latest revision", ()
     calculateProductWorkflowStatus({
       ...base,
       designStatus: "under_review",
+      decisions: [
+        { reviewerType: "customer", outcome: "approved" },
+        { reviewerType: "management", outcome: "request_information" },
+      ],
+    }),
+    "awaiting_management_approval",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "under_review",
+      decisions: [
+        { reviewerType: "management", outcome: "approved" },
+        { reviewerType: "customer", outcome: "approved" },
+      ],
+    }),
+    "awaiting_management_approval",
+    "management approval recorded before customer approval must be repeated",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "under_review",
+      decisions: [
+        { reviewerType: "customer", outcome: "approved" },
+        { reviewerType: "management", outcome: "approved" },
+        { reviewerType: "customer", outcome: "changes_requested" },
+      ],
+    }),
+    "awaiting_customer_approval",
+    "a customer change request supersedes the earlier approval",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "under_review",
+      designType: "ready_to_print",
       decisions: [{ reviewerType: "customer", outcome: "approved" }],
     }),
     "awaiting_management_approval",
@@ -66,18 +103,9 @@ test("approval status follows the reviewer decisions on the latest revision", ()
       ...base,
       designStatus: "under_review",
       designType: "ready_to_print",
-      decisions: [{ reviewerType: "management", outcome: "approved" }],
-    }),
-    "awaiting_customer_approval",
-  );
-  assert.equal(
-    calculateProductWorkflowStatus({
-      ...base,
-      designStatus: "under_review",
-      designType: "ready_to_print",
       decisions: [
-        { reviewerType: "management", outcome: "approved" },
         { reviewerType: "customer", outcome: "approved" },
+        { reviewerType: "management", outcome: "approved" },
       ],
     }),
     "awaiting_technical_approval",

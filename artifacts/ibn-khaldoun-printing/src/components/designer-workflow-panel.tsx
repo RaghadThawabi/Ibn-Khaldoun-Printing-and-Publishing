@@ -144,7 +144,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       setRevisionInputKey((k) => k + 1);
       setSelectedOriginalId('');
       setRevisionNotes('');
-      setRevisionNotice('تم رفع الملف وحفظ النسخة الجديدة بنجاح. يمكنك الآن تغيير حالة التصميم إلى «جاهز لموافقة الإدارة».');
+      setRevisionNotice('تم رفع الملف وحفظ النسخة الجديدة بنجاح. يمكنك الآن تغيير حالة التصميم إلى «بانتظار موافقة العميل».');
       await refresh();
     } catch (err) {
       setRevisionError(feedbackText(err));
@@ -224,7 +224,8 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
           {!!revision.decisions.length && <ul className="revision-decisions">{revision.decisions.map((decision) => <li key={decision.id}>{decision.reviewerType === 'customer' ? 'العميل' : decision.reviewerType === 'management' ? 'الإدارة' : 'الفحص الفني'}: {decision.outcome}{decision.notes ? ` — ${decision.notes}` : ''}</li>)}</ul>}
           {revision.id === revisions.data?.at(-1)?.id && <div className="inline revision-actions">
             {canRecordCustomer && <><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'customer', 'approved')}>تسجيل موافقة العميل</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'customer', 'changes_requested')}>طلب تعديلات العميل</button></>}
-            {canRecordManagement && <><button className="btn btn-primary" type="button" onClick={() => void decide(revision.id, 'management', 'approved')}>اعتماد الإدارة</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'management', 'returned')}>إعادة للمصمم</button></>}
+            {canRecordManagement && revision.decisions.filter(decision => decision.reviewerType === 'customer').at(-1)?.outcome === 'approved' && <><button className="btn btn-primary" type="button" onClick={() => void decide(revision.id, 'management', 'approved')}>اعتماد الإدارة</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'management', 'returned')}>إعادة للمصمم</button></>}
+            {canRecordManagement && revision.decisions.filter(decision => decision.reviewerType === 'customer').at(-1)?.outcome !== 'approved' && <small>تظهر إجراءات الإدارة بعد موافقة العميل على هذه النسخة.</small>}
             {isAssignedDesigner && designType === 'ready_to_print' && <><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'technical', 'approved')}>اجتاز الفحص الفني</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'technical', 'needs_correction')}>يحتاج تصحيحاً فنياً</button></>}
           </div>}
         </article>)}</div>}

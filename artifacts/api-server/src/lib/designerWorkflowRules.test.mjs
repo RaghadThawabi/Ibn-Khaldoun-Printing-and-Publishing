@@ -47,6 +47,30 @@ test("handoff approvals must be recorded on the exact latest revision", () => {
     ...latestApprovals,
     { revisionId: 5, reviewerType: "technical", outcome: "approved" },
   ], true), true);
+  assert.equal(
+    hasLatestRevisionApprovals(5, [
+      { revisionId: 5, reviewerType: "management", outcome: "approved" },
+      { revisionId: 5, reviewerType: "customer", outcome: "approved" },
+    ], false),
+    false,
+    "management approval must follow customer approval on the revision",
+  );
+  assert.equal(
+    hasLatestRevisionApprovals(5, [
+      { revisionId: 5, reviewerType: "customer", outcome: "approved" },
+      { revisionId: 5, reviewerType: "management", outcome: "approved" },
+    ], false),
+    true,
+  );
+  assert.equal(
+    hasLatestRevisionApprovals(5, [
+      { revisionId: 5, reviewerType: "customer", outcome: "approved" },
+      { revisionId: 5, reviewerType: "management", outcome: "approved" },
+      { revisionId: 5, reviewerType: "customer", outcome: "changes_requested" },
+    ], false),
+    false,
+    "a later customer change request invalidates the previous approval",
+  );
 });
 
 test("revision numbering advances and request integration is idempotent", () => {

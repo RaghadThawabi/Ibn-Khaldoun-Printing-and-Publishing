@@ -26,6 +26,7 @@ import { requireAppUser, requireRoles } from "../lib/auth";
 import { getAppUsersByIds, orderForUser, serializeOrderItem } from "../lib/orderData";
 import { recommendDesignersForItem } from "../lib/designerRecommendations";
 import { hasLatestRevisionApprovals } from "../lib/designerWorkflowRules";
+import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
 
 const router: IRouter = Router();
 const dateOnly = (value: Date | null | undefined): string | null | undefined =>
@@ -144,7 +145,7 @@ router.patch(
       }
       if (updates.designStatus === "approved" && item.designStatus !== "approved") {
         res.status(403).json({
-          error: "لا يمكن للمصمم اعتماد التصميم بنفسه؛ اختر «جاهز لموافقة الإدارة» لإرساله للمراجعة.",
+          error: "لا يمكن للمصمم اعتماد التصميم بنفسه؛ اختر «بانتظار موافقة العميل» لإرساله للمراجعة.",
         });
         return;
       }
@@ -268,6 +269,7 @@ router.patch(
     ) {
       update.designStatus = "waiting";
     }
+    let managementHandoffPending = false;
     const transactionResult = await db.transaction(async (tx) => {
       const [current] = await tx
         .select()
@@ -303,6 +305,25 @@ router.patch(
         if (!latestRevWithFile || !latestRevWithFile.objectPath) {
           return { missingReason: false, updated: false, missingRevisionAttachment: true };
         }
+        const submissionDecisions = await tx
+          .select({
+            id: designRevisionDecisions.id,
+            reviewerType: designRevisionDecisions.reviewerType,
+            outcome: designRevisionDecisions.outcome,
+            createdAt: designRevisionDecisions.createdAt,
+          })
+          .from(designRevisionDecisions)
+          .where(eq(designRevisionDecisions.revisionId, latestRevWithFile.revisionId))
+          .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id);
+        const latestSubmissionDecision = latestReviewerDecisions(submissionDecisions);
+        const customer = latestSubmissionDecision.get("customer");
+        const management = latestSubmissionDecision.get("management");
+        const managementApprovedAfterCustomer =
+          management?.outcome === "approved" &&
+          customer?.outcome === "approved" &&
+          management.index > customer.index;
+        managementHandoffPending =
+          customer?.outcome === "approved" && !managementApprovedAfterCustomer;
       }
       if (
         effectiveDesignRequired &&
@@ -486,11 +507,17 @@ router.patch(
           summary: updates.status === "cancelled"
             ? `تم إلغاء المنتج «${current.productName}». السبب: ${updates.cancellationReason?.trim()}`
             : updates.designStatus === "under_review" && current.designStatus !== "under_review"
-              ? `تم إرسال تصميم «${current.productName}» للمراجعة وطلب موافقة الإدارة`
+              ? managementHandoffPending
+                ? `تم إرسال تصميم «${current.productName}» لموافقة الإدارة بعد موافقة العميل`
+                : `تم إرسال تصميم «${current.productName}» لمراجعة العميل`
               : `تم تحديث تفاصيل المنتج أو تقدم العمل: ${current.productName}`,
         });
       }
-      if (updates.designStatus === "under_review" && current.designStatus !== "under_review") {
+      if (
+        updates.designStatus === "under_review" &&
+        current.designStatus !== "under_review" &&
+        managementHandoffPending
+      ) {
         const managerRecipients = await tx
           .select({ id: appUsers.id })
           .from(appUsers)
@@ -510,7 +537,7 @@ router.patch(
             itemId: current.id,
             taskId: null,
             kind: "design_submitted_for_approval",
-            message: `التصميم «${current.productName}» في الطلب ${order.orderNumber} جاهز لموافقة الإدارة.`,
+            message: `وافق العميل على التصميم «${current.productName}» في الطلب ${order.orderNumber}، وهو بانتظار موافقة الإدارة.`,
           });
         }
       }

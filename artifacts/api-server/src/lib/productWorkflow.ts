@@ -1,3 +1,9 @@
+import {
+  hasCustomerThenManagementApproval,
+  latestReviewerDecisions,
+  type ReviewerDecision,
+} from "./reviewDecisionRules";
+
 export const productWorkflowStatuses = [
   "new",
   "awaiting_design",
@@ -26,7 +32,7 @@ export type ProductWorkflowInput = {
   hasDirectFile: boolean;
   pausedTask: boolean;
   activePlateStatus: string | null;
-  decisions: Array<{ reviewerType: string; outcome: string }>;
+  decisions: ReviewerDecision[];
 };
 
 const approvalStageByReviewer: Record<string, ProductWorkflowStatus> = {
@@ -39,35 +45,31 @@ function nextApprovalStage(
   designType: string | null,
   decisions: ProductWorkflowInput["decisions"],
 ): ProductWorkflowStatus {
-  const latestByReviewer = new Map<string, string>();
-  for (const decision of decisions) {
-    latestByReviewer.set(decision.reviewerType, decision.outcome);
-  }
-
-  const requiredReviewers =
-    designType === "ready_to_print"
-      ? ["management", "customer", "technical"]
-      : ["management", "customer"];
-  const nextReviewer = requiredReviewers.find(
-    (reviewer) => latestByReviewer.get(reviewer) !== "approved",
-  );
+  const latest = latestReviewerDecisions(decisions);
+  const customer = latest.get("customer");
+  const management = latest.get("management");
+  const managementApprovalIsCurrent =
+    customer?.outcome === "approved" &&
+    management?.outcome === "approved" &&
+    management.index > customer.index;
+  const nextReviewer =
+    customer?.outcome !== "approved"
+      ? "customer"
+      : !managementApprovalIsCurrent
+        ? "management"
+        : designType === "ready_to_print" &&
+            latest.get("technical")?.outcome !== "approved"
+          ? "technical"
+          : undefined;
   return nextReviewer
     ? approvalStageByReviewer[nextReviewer]
     : "awaiting_management_approval";
 }
 
 function allRequiredApprovalsRecorded(input: ProductWorkflowInput): boolean {
-  const requiredReviewers =
-    input.designType === "ready_to_print"
-      ? ["customer", "technical", "management"]
-      : ["customer", "management"];
-  const latestByReviewer = new Map<string, string>();
-  for (const decision of input.decisions) {
-    latestByReviewer.set(decision.reviewerType, decision.outcome);
-  }
-  return requiredReviewers.every(
-    (reviewer) => latestByReviewer.get(reviewer) === "approved",
-  );
+  return hasCustomerThenManagementApproval(input.decisions) &&
+    (input.designType !== "ready_to_print" ||
+      latestReviewerDecisions(input.decisions).get("technical")?.outcome === "approved");
 }
 
 export function calculateProductWorkflowStatus(

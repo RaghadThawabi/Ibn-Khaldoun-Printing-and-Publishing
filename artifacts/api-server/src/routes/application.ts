@@ -24,7 +24,7 @@ import {
   getAppUsersByIds,
 } from "../lib/orderData";
 import { countProductWorkflowStatuses } from "../lib/productWorkflow";
-import { hasManagementApprovalForSorting } from "../lib/prepressRules";
+import { hasRequiredApprovalsForSorting } from "../lib/prepressRules";
 
 const router: IRouter = Router();
 
@@ -330,7 +330,7 @@ router.get(
       if (!latest) continue;
       const decisions = decisionsByRevision.get(latest.id) ?? [];
       if (
-        hasManagementApprovalForSorting(
+        hasRequiredApprovalsForSorting(
           latest.id,
           decisions,
           item.designType === "ready_to_print",

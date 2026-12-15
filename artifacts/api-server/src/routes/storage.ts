@@ -21,7 +21,7 @@ import {
 } from "@workspace/db";
 import { canAccessBranch, requireAppUser } from "../lib/auth";
 import { orderForUser, toIso } from "../lib/orderData";
-import { hasManagementApprovalForSorting } from "../lib/prepressRules";
+import { hasRequiredApprovalsForSorting } from "../lib/prepressRules";
 import {
   ObjectNotFoundError,
   ObjectStorageService,
@@ -260,14 +260,17 @@ router.get(
           if (latestRev && latestRev.attachmentId === attachment.id) {
             const decisions = await db
               .select({
+                id: designRevisionDecisions.id,
                 revisionId: designRevisionDecisions.revisionId,
                 reviewerType: designRevisionDecisions.reviewerType,
                 outcome: designRevisionDecisions.outcome,
+                createdAt: designRevisionDecisions.createdAt,
               })
               .from(designRevisionDecisions)
-              .where(eq(designRevisionDecisions.revisionId, latestRev.id));
+              .where(eq(designRevisionDecisions.revisionId, latestRev.id))
+              .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id);
             if (
-              hasManagementApprovalForSorting(
+              hasRequiredApprovalsForSorting(
                 latestRev.id,
                 decisions,
                 assignedItem.designType === "ready_to_print",

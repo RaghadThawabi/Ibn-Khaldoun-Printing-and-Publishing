@@ -1,3 +1,9 @@
+import {
+  hasCustomerThenManagementApproval,
+  latestReviewerDecisions,
+  type ReviewerDecision,
+} from "./reviewDecisionRules";
+
 export function normalizeMaterialName(value: string): string {
   return value
     .trim()
@@ -18,23 +24,18 @@ export const PLATE_STATUSES = [
 
 export type PlateStatus = (typeof PLATE_STATUSES)[number];
 
-export function hasManagementApprovalForSorting(
+export function hasRequiredApprovalsForSorting(
   latestRevisionId: number | null,
-  decisions: Array<{ revisionId: number; reviewerType: string; outcome: string }>,
+  decisions: Array<ReviewerDecision & { revisionId: number }>,
   requiresTechnicalApproval: boolean,
 ): boolean {
   if (!latestRevisionId) return false;
-  const latestByType = new Map<string, string>();
-  for (const decision of decisions) {
-    if (decision.revisionId !== latestRevisionId) continue;
-    latestByType.set(decision.reviewerType, decision.outcome);
-  }
-  const managementApproved = latestByType.get("management") === "approved";
-  if (!managementApproved) return false;
-  if (requiresTechnicalApproval) {
-    return latestByType.get("technical") === "approved";
-  }
-  return true;
+  const revisionDecisions = decisions.filter(
+    (decision) => decision.revisionId === latestRevisionId,
+  );
+  return hasCustomerThenManagementApproval(revisionDecisions) &&
+    (!requiresTechnicalApproval ||
+      latestReviewerDecisions(revisionDecisions).get("technical")?.outcome === "approved");
 }
 
 export function isCompatibleMaterial(plateMaterial: string, itemMaterial: string | null | undefined): boolean {

@@ -52,6 +52,7 @@ import {
 import { requireAppUser } from "../lib/auth";
 import { orderForUser, toIso } from "../lib/orderData";
 import { nextRevisionNumber, resolveTaskTransition, shouldIntegrateApprovedRequest } from "../lib/designerWorkflowRules";
+import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
 
 const router: IRouter = Router();
 const terminalStatuses = ["completed", "cancelled"] as const;
@@ -365,7 +366,7 @@ async function getRevisionRows(itemId: number) {
     .where(eq(designRevisions.itemId, itemId))
     .orderBy(designRevisions.revisionNumber);
   const decisions = rows.length
-    ? await db.select().from(designRevisionDecisions).where(inArray(designRevisionDecisions.revisionId, rows.map(({ revision }) => revision.id))).orderBy(designRevisionDecisions.createdAt)
+    ? await db.select().from(designRevisionDecisions).where(inArray(designRevisionDecisions.revisionId, rows.map(({ revision }) => revision.id))).orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id)
     : [];
   return rows.map(({ revision, fileName, objectPath }) => ({
     id: revision.id,
@@ -526,14 +527,34 @@ router.post(
         return;
       }
     }
-    const [order] = await db.select({ id: orders.id, branchId: orders.branchId }).from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id)).where(eq(orderItems.id, revision.itemId)).limit(1);
-    const savedDecision = await db.transaction(async (tx) => {
+    const [order] = await db.select({
+      id: orders.id,
+      branchId: orders.branchId,
+      orderNumber: orders.orderNumber,
+    }).from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id)).where(eq(orderItems.id, revision.itemId)).limit(1);
+    const decisionResult = await db.transaction(async (tx) => {
       await tx.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.id, revision.itemId)).for("update");
       const [latest] = await tx.select({ id: designRevisions.id }).from(designRevisions)
         .where(eq(designRevisions.itemId, revision.itemId))
         .orderBy(desc(designRevisions.revisionNumber))
         .limit(1);
-      if (latest?.id !== revision.id) return null;
+      if (latest?.id !== revision.id) return { kind: "stale_revision" as const };
+      const existingDecisions = await tx
+        .select({
+          id: designRevisionDecisions.id,
+          reviewerType: designRevisionDecisions.reviewerType,
+          outcome: designRevisionDecisions.outcome,
+          createdAt: designRevisionDecisions.createdAt,
+        })
+        .from(designRevisionDecisions)
+        .where(eq(designRevisionDecisions.revisionId, revision.id))
+        .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id);
+      const latestByReviewer = latestReviewerDecisions(existingDecisions);
+      if (reviewerType === "management" && latestByReviewer.get("customer")?.outcome !== "approved") {
+        return { kind: "customer_approval_required" as const };
+      }
+      const managementWasApproved =
+        latestByReviewer.get("management")?.outcome === "approved";
       const [decision] = await tx.insert(designRevisionDecisions).values({
         revisionId: revision.id,
         reviewerType,
@@ -550,6 +571,12 @@ router.post(
         await tx
           .update(orderItems)
           .set({ designStatus: "requires_revision", updatedAt: new Date() })
+          .where(eq(orderItems.id, revision.itemId));
+      }
+      if (reviewerType === "customer" && outcome === "approved" && managementWasApproved) {
+        await tx
+          .update(orderItems)
+          .set({ designStatus: "under_review", updatedAt: new Date() })
           .where(eq(orderItems.id, revision.itemId));
       }
       const revisionRequest =
@@ -581,16 +608,38 @@ router.post(
         action: "design_revision_reviewed",
         summary: `تم تسجيل مراجعة ${reviewerType} للنسخة ${revision.revisionNumber}: ${outcome}${body.data.notes ? `؛ ${body.data.notes.trim()}` : ""}.`,
       });
-      return decision;
+      return {
+        kind: "saved" as const,
+        decision,
+        notifyManagement:
+          reviewerType === "customer" &&
+          outcome === "approved" &&
+          (item?.designStatus === "under_review" || managementWasApproved),
+      };
     });
-    if (!savedDecision) {
+    if (decisionResult.kind === "stale_revision") {
       res.status(409).json({ error: "Reviews can only be recorded against the latest revision." });
       return;
     }
+    if (decisionResult.kind === "customer_approval_required") {
+      res.status(409).json({ error: "يجب تسجيل موافقة العميل على النسخة الأخيرة قبل مراجعة الإدارة." });
+      return;
+    }
+    const savedDecision = decisionResult.decision;
     if (reviewerType === "customer" && outcome === "changes_requested" && task) {
       await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: "customer_changes_requested", message: `طُلبت تعديلات على النسخة ${revision.revisionNumber} للمنتج «${item!.productName}».` });
     } else if (reviewerType === "customer" && outcome === "approved" && task) {
       await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: "customer_approved", message: `وافق العميل على النسخة ${revision.revisionNumber} للمنتج «${item!.productName}».` });
+      if (decisionResult.notifyManagement) {
+        await notifyManagers(
+          order.branchId,
+          actor.id,
+          item!.id,
+          task.id,
+          "design_submitted_for_approval",
+          `وافق العميل على تصميم «${item!.productName}» في الطلب ${order.orderNumber}، وهو بانتظار موافقة الإدارة.`,
+        );
+      }
     } else if (reviewerType === "management" && task) {
       await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: outcome === "approved" ? "revision_approved" : "revision_returned", message: `تمت مراجعة النسخة ${revision.revisionNumber}: ${outcome}.` });
     } else if (reviewerType === "technical" && task) {

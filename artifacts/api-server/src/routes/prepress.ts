@@ -23,12 +23,13 @@ import { canAccessBranch, requireAppUser, requireRoles, type ActiveAppUser } fro
 import { orderForUser, toIso } from "../lib/orderData";
 import {
   canTransitionPlateStatus,
-  hasManagementApprovalForSorting,
+  hasRequiredApprovalsForSorting,
   isCompatibleMaterial,
   normalizeMaterialName,
   PLATE_STATUSES,
   type PlateStatus,
 } from "../lib/prepressRules";
+import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
 
 const router: IRouter = Router();
 
@@ -225,7 +226,7 @@ async function getEligibleSortingItemForPlate(
       .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id);
 
     if (
-      !hasManagementApprovalForSorting(
+      !hasRequiredApprovalsForSorting(
         latestRevision.id,
         decisions,
         record.item.designType === "ready_to_print",
@@ -613,7 +614,7 @@ router.get(
         ? decisionsByRevision.get(latest.revision.id) ?? []
         : [];
       const approved = row.item.designRequired && latest
-        ? hasManagementApprovalForSorting(
+        ? hasRequiredApprovalsForSorting(
             latest.revision.id,
             decisions,
             row.item.designType === "ready_to_print",
@@ -1523,8 +1524,23 @@ router.get(
     }
     const designerMap = new Map(designers.map((u) => [u.id, u]));
 
+    const awaitingManagementRows = activeRows.filter((row) => {
+      const latest = latestByItem.get(row.item.id);
+      if (!latest) return false;
+      const latestDecisionByReviewer = latestReviewerDecisions(
+        decisionsByRev.get(latest.revision.id) ?? [],
+      );
+      const customer = latestDecisionByReviewer.get("customer");
+      const management = latestDecisionByReviewer.get("management");
+      const managementApprovedAfterCustomer =
+        management?.outcome === "approved" &&
+        customer?.outcome === "approved" &&
+        management.index > customer.index;
+      return customer?.outcome === "approved" && !managementApprovedAfterCustomer;
+    });
+
     res.json(
-      activeRows.map((row) => {
+      awaitingManagementRows.map((row) => {
         const latest = latestByItem.get(row.item.id);
         const decisions = latest ? decisionsByRev.get(latest.revision.id) ?? [] : [];
         const designer = row.item.designerUserId ? designerMap.get(row.item.designerUserId) : null;
@@ -1652,7 +1668,7 @@ router.get(
         const latest = latestByItem.get(item.id) ?? null;
         const decisions = latest ? decisionsByRev.get(latest.id) ?? [] : [];
         const managementApproved = item.designRequired
-          ? hasManagementApprovalForSorting(
+          ? hasRequiredApprovalsForSorting(
               latest?.id ?? null,
               decisions,
               item.designType === "ready_to_print",

@@ -196,6 +196,16 @@ async function setupFixture() {
     });
     assert.equal(revRes.status, 201, JSON.stringify(revRes.data));
 
+    const submitRes = await request(designerId, "PATCH", `/order-items/${item.id}`, {
+      designStatus: "under_review",
+    });
+    assert.equal(submitRes.status, 200, JSON.stringify(submitRes.data));
+    const customerDecision = await request(users.recA.id, "POST", `/design-revisions/${revRes.data.id}/decisions`, {
+      reviewerType: "customer",
+      outcome: "approved",
+    });
+    assert.equal(customerDecision.status, 201, JSON.stringify(customerDecision.data));
+
     if (approveManagement) {
       const decRes = await request(users.mgrA.id, "POST", `/design-revisions/${revRes.data.id}/decisions`, {
         reviewerType: "management",
@@ -651,11 +661,31 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(archiveWhilePending.status, 200);
     assert.ok(!archiveWhilePending.data.some((t) => t.itemId === design.item.id));
 
-    // Manager is notified and sees the item in the Management Approval Queue
+    // Customer approval is required before the manager queue and notification.
     const queueRes = await request(users.mgrA.id, "GET", "/prepress/approval-queue");
     assert.equal(queueRes.status, 200);
-    const queued = queueRes.data.find((entry) => entry.itemId === design.item.id);
-    assert.ok(queued, "Submitted design must appear in management approval queue");
+    assert.ok(!queueRes.data.some((entry) => entry.itemId === design.item.id));
+    const managerNotifsBeforeCustomer = await db
+      .select()
+      .from(schema.appNotifications)
+      .where(eq(schema.appNotifications.recipientUserId, users.mgrA.id));
+    assert.ok(!managerNotifsBeforeCustomer.some((n) => n.kind === "design_submitted_for_approval" && n.itemId === design.item.id));
+
+    const prematureApproval = await request(users.mgrA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
+      reviewerType: "management",
+      outcome: "approved",
+    });
+    assert.equal(prematureApproval.status, 409);
+
+    const customerApproved = await request(users.recA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
+      reviewerType: "customer",
+      outcome: "approved",
+    });
+    assert.equal(customerApproved.status, 201);
+    const queueAfterCustomerApproval = await request(users.mgrA.id, "GET", "/prepress/approval-queue");
+    assert.equal(queueAfterCustomerApproval.status, 200);
+    const queued = queueAfterCustomerApproval.data.find((entry) => entry.itemId === design.item.id);
+    assert.ok(queued, "Customer-approved design must appear in management approval queue");
     assert.equal(queued.latestRevision.id, design.revision.id);
 
     const mgrNotifs = await db

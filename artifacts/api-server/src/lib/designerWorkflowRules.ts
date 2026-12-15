@@ -1,3 +1,8 @@
+import {
+  hasCustomerThenManagementApproval,
+  latestReviewerDecisions,
+} from "./reviewDecisionRules";
+
 export const designerTaskStatuses = [
   "newly_assigned",
   "in_design",
@@ -59,6 +64,8 @@ export type RevisionDecision = {
   revisionId: number;
   reviewerType: string;
   outcome: string;
+  id?: number;
+  createdAt?: Date | string;
 };
 
 export function hasLatestRevisionApprovals(
@@ -68,13 +75,9 @@ export function hasLatestRevisionApprovals(
 ): boolean {
   if (latestRevisionId === null) return false;
   const exactRevisionDecisions = decisions.filter(({ revisionId }) => revisionId === latestRevisionId);
-  const latestByReviewer = new Map<string, string>();
-  for (const decision of exactRevisionDecisions) {
-    latestByReviewer.set(decision.reviewerType, decision.outcome);
-  }
-  return latestByReviewer.get("customer") === "approved" &&
-    latestByReviewer.get("management") === "approved" &&
-    (!requiresTechnicalReview || latestByReviewer.get("technical") === "approved");
+  return hasCustomerThenManagementApproval(exactRevisionDecisions) &&
+    (!requiresTechnicalReview ||
+      latestReviewerDecisions(exactRevisionDecisions).get("technical")?.outcome === "approved");
 }
 
 export function nextRevisionNumber(previousMaximum: number | null | undefined): number {
