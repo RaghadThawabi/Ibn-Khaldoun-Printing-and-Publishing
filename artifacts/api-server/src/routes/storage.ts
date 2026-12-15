@@ -31,6 +31,21 @@ const router: IRouter = Router();
 const storage = new ObjectStorageService();
 const maxUploadSize = 25 * 1024 * 1024;
 
+function describeStorageError(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message : "";
+  if (/errorcode:\s*401/i.test(message)) {
+    return "رفض التخزين الخاص تفويض إنشاء رابط الرفع (HTTP 401). يحدث هذا عادةً في المشاريع المنسوخة (Remix) عندما تشير إعدادات التخزين إلى حاوية (Bucket) تابعة للمشروع الأصلي؛ يرجى إنشاء حاوية App Storage خاصة بهذا المشروع وتحديث إعدادات التخزين.";
+  }
+  if (/PRIVATE_OBJECT_DIR not set|PUBLIC_OBJECT_SEARCH_PATHS not set/i.test(message)) {
+    return "إعدادات مجلد التخزين الخاص (PRIVATE_OBJECT_DIR) غير مهيأة في هذا المشروع.";
+  }
+  const statusMatch = message.match(/errorcode:\s*(\d{3})/i);
+  if (statusMatch) {
+    return `${fallback} (HTTP ${statusMatch[1]})`;
+  }
+  return fallback;
+}
+
 router.post(
   "/storage/uploads/request-url",
   requireAppUser,
@@ -80,7 +95,12 @@ router.post(
       );
     } catch (error) {
       req.log.error({ err: error }, "Could not create a private file upload URL");
-      res.status(503).json({ error: "Private file storage is temporarily unavailable." });
+      res.status(503).json({
+        error: describeStorageError(
+          error,
+          "تعذّر إنشاء رابط الرفع للتخزين الخاص مؤقتاً.",
+        ),
+      });
     }
   },
 );

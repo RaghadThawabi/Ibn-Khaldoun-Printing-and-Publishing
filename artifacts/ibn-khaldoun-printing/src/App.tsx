@@ -499,6 +499,7 @@ function AttachmentLink({ attachment }: { attachment: { objectPath: string; file
 function AttachmentUploader({ orderId, itemId, itemName, label, helperText, onUploaded }: { orderId: number; itemId?: number; itemName?: string; label?: string; helperText?: string; onUploaded: () => Promise<void> }) {
   const attachmentKey = itemId ? `item-${itemId}` : `order-${orderId}`;
   const [file, setFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const requestUpload = useRequestUploadUrl();
   const attach = useAddOrderAttachment();
@@ -506,6 +507,7 @@ function AttachmentUploader({ orderId, itemId, itemName, label, helperText, onUp
     e.preventDefault();
     if (!file) return;
     setError('');
+    setUploading(true);
     try {
       if (file.size > 25 * 1024 * 1024) {
         setError('يجب ألا يتجاوز حجم الملف 25 ميغابايت.');
@@ -514,15 +516,17 @@ function AttachmentUploader({ orderId, itemId, itemName, label, helperText, onUp
       const contentType = file.type || 'application/octet-stream';
       const uploaded = await requestUpload.mutateAsync({ data: { orderId, ...(itemId ? { itemId } : {}), name: file.name, size: file.size, contentType } });
       const response = await fetch(uploaded.uploadURL, { method: 'PUT', headers: { 'Content-Type': contentType }, body: file });
-      if (!response.ok) throw new Error('تعذّر رفع الملف إلى التخزين الخاص.');
+      if (!response.ok) throw new Error(`تعذّر رفع الملف إلى التخزين الخاص (HTTP ${response.status}).`);
       await attach.mutateAsync({ orderId, data: { fileName: file.name, objectPath: uploaded.objectPath, contentType, fileSize: file.size, ...(itemId ? { itemId } : {}) } });
       setFile(null);
       await onUploaded();
     } catch (err) {
       setError(errText(err));
+    } finally {
+      setUploading(false);
     }
   };
-  const busy = requestUpload.isPending || attach.isPending;
+  const busy = uploading || requestUpload.isPending || attach.isPending;
   return <form onSubmit={save} style={{ marginTop: 16 }}>
     <div className="field"><label htmlFor={`attachment-${attachmentKey}`}>{label || (itemId ? `إضافة مرجع إلى ${itemName || 'هذا المنتج'}` : 'إضافة ملف أصلي')}</label><input id={`attachment-${attachmentKey}`} type="file" className="input" onChange={e => setFile(e.target.files?.[0] || null)} data-testid={`input-attach-${attachmentKey}`} /><small style={{ color: '#718080' }}>{helperText || `ملف خاص بهذا ${itemId ? 'المنتج' : 'الطلب'}، بحد أقصى 25 ميغابايت.`}</small></div>
     {error && <p role="alert" style={{ color: '#a64434' }} data-testid={`error-attachment-${attachmentKey}`}>{error}</p>}

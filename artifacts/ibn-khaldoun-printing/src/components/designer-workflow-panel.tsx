@@ -56,9 +56,13 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
   const [revisionKind, setRevisionKind] = useState<'customer_original' | 'technical_correction' | 'appearance_change'>('appearance_change');
   const [revisionNotes, setRevisionNotes] = useState('');
   const [selectedOriginalId, setSelectedOriginalId] = useState('');
+  const [revisionUploadStage, setRevisionUploadStage] = useState<'idle' | 'requesting_url' | 'uploading_file' | 'registering_attachment' | 'saving_revision'>('idle');
+  const [revisionError, setRevisionError] = useState('');
+  const [revisionNotice, setRevisionNotice] = useState('');
   const [requestType, setRequestType] = useState<'additional_work' | 'modification'>('additional_work');
   const [requestDetails, setRequestDetails] = useState('');
   const [requestFile, setRequestFile] = useState<File | null>(null);
+  const [requestUploading, setRequestUploading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const isAssignedDesigner = role === 'designer' && designerUserId === currentUserId;
@@ -80,18 +84,26 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
     ]);
   };
 
-  const savePrivateFile = async (file: File) => {
+  const savePrivateFile = async (
+    file: File,
+    onStage?: (stage: 'requesting_url' | 'uploading_file' | 'registering_attachment') => void,
+  ) => {
     if (file.size > 25 * 1024 * 1024) throw new Error('يجب ألا يتجاوز حجم الملف 25 ميغابايت.');
     const contentType = file.type || 'application/octet-stream';
+    onStage?.('requesting_url');
     const upload = await requestUpload.mutateAsync({
       data: { orderId, itemId, name: file.name, size: file.size, contentType },
     });
+    onStage?.('uploading_file');
     const uploaded = await fetch(upload.uploadURL, {
       method: 'PUT',
       headers: { 'Content-Type': contentType },
       body: file,
     });
-    if (!uploaded.ok) throw new Error('تعذّر رفع الملف إلى التخزين الخاص.');
+    if (!uploaded.ok) {
+      throw new Error(`تعذّر رفع الملف إلى التخزين الخاص (HTTP ${uploaded.status}).`);
+    }
+    onStage?.('registering_attachment');
     return attach.mutateAsync({
       orderId,
       data: {
@@ -104,15 +116,26 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
     });
   };
 
+  const revisionStageLabel: Record<typeof revisionUploadStage, string> = {
+    idle: 'رفع وحفظ النسخة',
+    requesting_url: 'جارٍ تجهيز رابط الرفع الخاص...',
+    uploading_file: 'جارٍ رفع الملف إلى التخزين الخاص...',
+    registering_attachment: 'جارٍ التحقق من الملف وتسجيله...',
+    saving_revision: 'جارٍ حفظ النسخة في سجل المراجعات...',
+  };
+
   const addRevision = async (event: FormEvent) => {
     event.preventDefault();
     if (!revisionFile && !(revisionKind === 'customer_original' && selectedOriginalId)) return;
+    setRevisionError('');
+    setRevisionNotice('');
     setError('');
     setNotice('');
     try {
       const attachmentId = revisionKind === 'customer_original' && selectedOriginalId
         ? Number(selectedOriginalId)
-        : (await savePrivateFile(revisionFile!)).id;
+        : (await savePrivateFile(revisionFile!, (stage) => setRevisionUploadStage(stage))).id;
+      setRevisionUploadStage('saving_revision');
       await createRevision.mutateAsync({
         itemId,
         data: { attachmentId, revisionKind, notes: revisionNotes || null },
@@ -121,10 +144,12 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       setRevisionInputKey((k) => k + 1);
       setSelectedOriginalId('');
       setRevisionNotes('');
-      setNotice('تم رفع الملف وحفظ النسخة الجديدة بنجاح. يمكنك الآن تغيير حالة التصميم إلى «جاهز لموافقة الإدارة».');
+      setRevisionNotice('تم رفع الملف وحفظ النسخة الجديدة بنجاح. يمكنك الآن تغيير حالة التصميم إلى «جاهز لموافقة الإدارة».');
       await refresh();
     } catch (err) {
-      setError(feedbackText(err));
+      setRevisionError(feedbackText(err));
+    } finally {
+      setRevisionUploadStage('idle');
     }
   };
 
@@ -133,6 +158,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
     if (!requestDetails.trim()) return;
     setError('');
     setNotice('');
+    setRequestUploading(true);
     try {
       const files = requestFile ? [await savePrivateFile(requestFile)] : [];
       await createRequest.mutateAsync({
@@ -145,6 +171,8 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       await refresh();
     } catch (err) {
       setError(feedbackText(err));
+    } finally {
+      setRequestUploading(false);
     }
   };
 
@@ -210,10 +238,21 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       </select></div>
       {revisionKind === 'customer_original' && availableOriginalFiles.length > 0
         ? <div className="field"><label>الملف الأصلي المرفق</label><select className="select" value={selectedOriginalId} onChange={(event) => setSelectedOriginalId(event.target.value)}><option value="">اختر ملفاً من ملفات المنتج</option>{availableOriginalFiles.map((file) => <option value={file.id} key={file.id}>{file.fileName}</option>)}</select><small>يُربط الملف الموجود كما هو؛ لا تُستبدل النسخة الأصلية.</small></div>
-        : <div className="field"><label>ملف النسخة</label><input key={revisionInputKey} className="input" type="file" onChange={(event) => setRevisionFile(event.target.files?.[0] || null)} /></div>}
+        : <div className="field">
+          <label>ملف النسخة</label>
+          <input key={revisionInputKey} className="input" type="file" onChange={(event) => {
+            setRevisionFile(event.target.files?.[0] || null);
+            setRevisionError('');
+            setRevisionNotice('');
+          }} />
+          {revisionFile && <small>الملف المحدد: {revisionFile.name} (لم يُرفع بعد — اضغط «رفع وحفظ النسخة»)</small>}
+        </div>}
       <div className="field"><label>ملاحظات النسخة</label><textarea className="textarea" value={revisionNotes} onChange={(event) => setRevisionNotes(event.target.value)} maxLength={2000} /></div>
-      <button className="btn btn-primary" type="submit" disabled={(!revisionFile && !(revisionKind === 'customer_original' && availableOriginalFiles.some(file => String(file.id) === selectedOriginalId))) || createRevision.isPending || attach.isPending || requestUpload.isPending}>
-        {createRevision.isPending || attach.isPending || requestUpload.isPending ? 'جارٍ حفظ النسخة...' : 'رفع وحفظ النسخة'}
+      {revisionUploadStage !== 'idle' && <p role="status" className="designer-task-feedback">{revisionStageLabel[revisionUploadStage]}</p>}
+      {revisionNotice && <p role="status" className="designer-task-feedback success">{revisionNotice}</p>}
+      {revisionError && <p role="alert" className="designer-task-feedback error">{revisionError}</p>}
+      <button className="btn btn-primary" type="submit" disabled={(!revisionFile && !(revisionKind === 'customer_original' && availableOriginalFiles.some(file => String(file.id) === selectedOriginalId))) || revisionUploadStage !== 'idle' || createRevision.isPending || attach.isPending || requestUpload.isPending}>
+        {revisionStageLabel[revisionUploadStage]}
       </button>
     </form>}
 
@@ -259,7 +298,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       <div className="field"><label>نوع الطلب</label><select className="select" value={requestType} onChange={(event) => setRequestType(event.target.value as typeof requestType)}><option value="additional_work">عمل إضافي</option><option value="modification">تعديل أو توضيح</option></select></div>
       <div className="field"><label>التفاصيل</label><textarea className="textarea" value={requestDetails} onChange={(event) => setRequestDetails(event.target.value)} required maxLength={3000} /></div>
       <div className="field"><label>ملف مرجعي اختياري</label><input className="input" type="file" onChange={(event) => setRequestFile(event.target.files?.[0] || null)} /></div>
-      <button className="btn btn-outline" type="submit" disabled={!requestDetails.trim() || createRequest.isPending || attach.isPending || requestUpload.isPending}>إرسال الطلب للإدارة</button>
+      <button className="btn btn-outline" type="submit" disabled={!requestDetails.trim() || requestUploading || createRequest.isPending || attach.isPending || requestUpload.isPending}>{requestUploading ? 'جارٍ إرسال الطلب...' : 'إرسال الطلب للإدارة'}</button>
     </form>}
     {notice && <p role="status" className="designer-task-feedback success">{notice}</p>}
     {error && <p role="alert" className="designer-task-feedback error">{error}</p>}
