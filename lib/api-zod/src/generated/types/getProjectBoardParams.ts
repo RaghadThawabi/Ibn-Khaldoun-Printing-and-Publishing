@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { OrderStatus } from './orderStatus';
+import type { ProductWorkflowStatus } from './productWorkflowStatus';
 
 export type GetProjectBoardParams = {
 branchId?: number;
@@ -14,6 +15,7 @@ branchId?: number;
  */
 responsibleUserId?: string;
 status?: OrderStatus;
+workflowStatus?: ProductWorkflowStatus;
 /**
  * @pattern ^\d{4}-\d{2}-\d{2}$
  */

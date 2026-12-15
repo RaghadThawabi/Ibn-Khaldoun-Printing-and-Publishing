@@ -7,11 +7,13 @@
  */
 import type { OrderSource } from './orderSource';
 import type { OrderStatus } from './orderStatus';
+import type { ProductWorkflowStatus } from './productWorkflowStatus';
 
 export type ListOrdersParams = {
 search?: string;
 branchId?: number;
 status?: OrderStatus;
+workflowStatus?: ProductWorkflowStatus;
 source?: OrderSource;
 assignedUserId?: string;
 /**

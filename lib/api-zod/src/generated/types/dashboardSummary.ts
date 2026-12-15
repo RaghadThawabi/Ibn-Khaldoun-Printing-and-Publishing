@@ -5,6 +5,8 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
+import type { DashboardWorkflowOrder } from './dashboardWorkflowOrder';
+import type { ProductWorkflowCounts } from './productWorkflowCounts';
 
 export interface DashboardSummary {
   totalOrders: number;
@@ -13,4 +15,6 @@ export interface DashboardSummary {
   readyOrders: number;
   totalCustomers: number;
   totalBranches: number;
+  productWorkflowCounts: ProductWorkflowCounts;
+  workflowOrders: DashboardWorkflowOrder[];
 }

@@ -93,7 +93,7 @@ export function OrderItemAddToPlate({
       });
       setOpen(false);
       setSelectedPlateId("");
-      setSuccess("تمت إضافة التصميم إلى البليت بنجاح.");
+      setSuccess("تمت إضافة المنتج إلى البليت بنجاح.");
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["prepress-plates"] }),
         qc.invalidateQueries({ queryKey: ["prepress-library"] }),
@@ -126,7 +126,7 @@ export function OrderItemAddToPlate({
         }),
       });
       setOpen(false);
-      setSuccess(`تم إنشاء البليت ${created.plateCode} وإضافة التصميم إليه.`);
+      setSuccess(`تم إنشاء البليت ${created.plateCode} وإضافة المنتج إليه.`);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["prepress-plates"] }),
         qc.invalidateQueries({ queryKey: ["prepress-library"] }),
@@ -155,7 +155,7 @@ export function OrderItemAddToPlate({
           <Layers size={16} />
           إضافة إلى بليت
         </button>
-        <span style={{ fontSize: 12, color: "#286d64" }}>معتمد ومتاح في مكتبة الفرز</span>
+        <span style={{ fontSize: 12, color: "#286d64" }}>{status.designRequired ? "معتمد ومتاح في مكتبة الفرز" : "الملف المباشر جاهز للفرز"}</span>
       </div>
 
       {success && <p role="status" style={{ color: "#1f5a4f", fontSize: 13, marginTop: 6 }}>{success}</p>}

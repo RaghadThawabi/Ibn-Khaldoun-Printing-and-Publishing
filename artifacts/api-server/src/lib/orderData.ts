@@ -1,15 +1,20 @@
-import { and, desc, eq, inArray, ilike, or } from "drizzle-orm";
+import { and, desc, eq, inArray, ilike, isNotNull, isNull, ne, or } from "drizzle-orm";
 import {
   appUsers,
   branches,
   customers,
   db,
+  designRevisionDecisions,
+  designRevisions,
+  designerTasks,
   incomingReferences,
   orderActivity,
   orderAttachments,
   orderItemRequiredCapabilities,
   orderItems,
   orders,
+  plateItems,
+  plates,
   designerCapabilities,
   staffDepartments,
   userBranches,
@@ -17,6 +22,10 @@ import {
   userDesignerCapabilities,
 } from "@workspace/db";
 import type { ActiveAppUser } from "./auth";
+import {
+  calculateProductWorkflowStatus,
+  type ProductWorkflowStatus,
+} from "./productWorkflow";
 
 export const toIso = (value: Date | string): string =>
   value instanceof Date ? value.toISOString() : value;
@@ -195,6 +204,121 @@ export function serializeOrderItem(
   };
 }
 
+export async function fetchProductWorkflowStatuses(
+  items: Array<typeof orderItems.$inferSelect>,
+): Promise<Map<number, ProductWorkflowStatus>> {
+  if (!items.length) return new Map();
+  const itemIds = items.map((item) => item.id);
+  const [tasks, revisions, activePlates, itemAttachments] = await Promise.all([
+    db
+      .select({
+        id: designerTasks.id,
+        itemId: designerTasks.itemId,
+        status: designerTasks.status,
+      })
+      .from(designerTasks)
+      .where(inArray(designerTasks.itemId, itemIds))
+      .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id)),
+    db
+      .select({
+        id: designRevisions.id,
+        itemId: designRevisions.itemId,
+        revisionNumber: designRevisions.revisionNumber,
+      })
+      .from(designRevisions)
+      .where(inArray(designRevisions.itemId, itemIds))
+      .orderBy(desc(designRevisions.revisionNumber), desc(designRevisions.id)),
+    db
+      .select({
+        itemId: plateItems.orderItemId,
+        status: plates.status,
+      })
+      .from(plateItems)
+      .innerJoin(plates, eq(plateItems.plateId, plates.id))
+      .where(
+        and(
+          inArray(plateItems.orderItemId, itemIds),
+          isNull(plateItems.removedAt),
+          ne(plates.status, "cancelled"),
+        ),
+      )
+      .orderBy(desc(plateItems.addedAt), desc(plateItems.id)),
+    db
+      .select({ itemId: orderAttachments.itemId })
+      .from(orderAttachments)
+      .where(
+        and(
+          inArray(orderAttachments.itemId, itemIds),
+          isNotNull(orderAttachments.itemId),
+          ne(orderAttachments.objectPath, ""),
+        ),
+      ),
+  ]);
+
+  const activeTaskByItem = new Map<number, (typeof tasks)[number]>();
+  for (const task of tasks) {
+    if (!activeTaskByItem.has(task.itemId)) activeTaskByItem.set(task.itemId, task);
+  }
+  const latestRevisionByItem = new Map<number, (typeof revisions)[number]>();
+  for (const revision of revisions) {
+    if (!latestRevisionByItem.has(revision.itemId)) {
+      latestRevisionByItem.set(revision.itemId, revision);
+    }
+  }
+  const activePlateByItem = new Map<number, (typeof activePlates)[number]>();
+  for (const plate of activePlates) {
+    if (!activePlateByItem.has(plate.itemId)) activePlateByItem.set(plate.itemId, plate);
+  }
+  const hasItemAttachment = new Set(
+    itemAttachments.flatMap(({ itemId }) => (itemId === null ? [] : [itemId])),
+  );
+  const revisionIds = [...latestRevisionByItem.values()].map(({ id }) => id);
+  const decisions = revisionIds.length
+    ? await db
+        .select({
+          revisionId: designRevisionDecisions.revisionId,
+          reviewerType: designRevisionDecisions.reviewerType,
+          outcome: designRevisionDecisions.outcome,
+          createdAt: designRevisionDecisions.createdAt,
+          id: designRevisionDecisions.id,
+        })
+        .from(designRevisionDecisions)
+        .where(inArray(designRevisionDecisions.revisionId, revisionIds))
+        .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id)
+    : [];
+  const decisionsByRevision = new Map<number, typeof decisions>();
+  for (const decision of decisions) {
+    const list = decisionsByRevision.get(decision.revisionId) ?? [];
+    list.push(decision);
+    decisionsByRevision.set(decision.revisionId, list);
+  }
+
+  return new Map(
+    items.map((item) => {
+      const revision = latestRevisionByItem.get(item.id);
+      const task = activeTaskByItem.get(item.id);
+      return [
+        item.id,
+        calculateProductWorkflowStatus({
+          itemStatus: item.status,
+          designRequired: item.designRequired,
+          designStatus: item.designStatus,
+          designType: item.designType,
+          requiresSorting: item.requiresSorting,
+          hasDirectFile: hasItemAttachment.has(item.id),
+          pausedTask: task?.status === "paused",
+          activePlateStatus: activePlateByItem.get(item.id)?.status ?? null,
+          decisions: revision
+            ? (decisionsByRevision.get(revision.id) ?? []).map(
+                ({ reviewerType, outcome }) => ({ reviewerType, outcome }),
+              )
+            : [],
+        }),
+      ];
+    }),
+  );
+}
+
 export async function fetchOrderDetail(orderId: number) {
   const [record] = await db
     .select({ order: orders, customer: customers, branch: branches })
@@ -225,6 +349,7 @@ export async function fetchOrderDetail(orderId: number) {
       .innerJoin(orderItems, eq(orderItemRequiredCapabilities.itemId, orderItems.id))
       .where(eq(orderItems.orderId, orderId)),
   ]);
+  const workflowStatuses = await fetchProductWorkflowStatuses(items);
   const users = await getAppUsersByIds([
     record.order.responsibleUserId,
     ...items.map((item) => item.designerUserId),
@@ -237,6 +362,7 @@ export async function fetchOrderDetail(orderId: number) {
       : undefined;
     return {
       ...serializeOrderItem(item),
+      workflowStatus: workflowStatuses.get(item.id) ?? "new",
       requiredCapabilities: itemCapabilities
         .filter((capability) => capability.itemId === item.id)
         .map(({ id, name, category }) => ({ id, name, category })),
@@ -259,11 +385,17 @@ export async function fetchOrderDetail(orderId: number) {
     source: record.order.source,
     sourceDetails: record.order.sourceDetails,
     status: derivedOrderStatus(record.order.statusOverride, serializedItems),
+    orderExceptionStatus: record.order.statusOverride,
     responsibleUser: record.order.responsibleUserId
       ? users.get(record.order.responsibleUserId) ?? null
       : null,
     requestedDeliveryDate: record.order.requestedDeliveryDate,
     itemCount: serializedItems.length,
+    workflowItems: serializedItems.map((item) => ({
+      id: item.id,
+      productName: item.productName,
+      workflowStatus: item.workflowStatus,
+    })),
     createdAt: toIso(record.order.createdAt),
     notes: record.order.notes,
     items: serializedItems,
@@ -299,6 +431,7 @@ export async function fetchOrderSummaries({
   search,
   branchId,
   status,
+  workflowStatus,
   source,
   assignedUserId,
   limit,
@@ -307,6 +440,7 @@ export async function fetchOrderSummaries({
   search?: string;
   branchId?: number;
   status?: string;
+  workflowStatus?: string;
   source?: string;
   assignedUserId?: string;
   limit: number;
@@ -346,6 +480,7 @@ export async function fetchOrderSummaries({
     itemsByOrder.set(item.orderId, list);
   }
   const users = await getAppUsersByIds(records.map(({ order }) => order.responsibleUserId));
+  const workflowStatuses = await fetchProductWorkflowStatuses(items);
   const mapped = records.map(({ order, customer, branch }) => {
     const orderItems = itemsByOrder.get(order.id) ?? [];
     return {
@@ -355,16 +490,29 @@ export async function fetchOrderSummaries({
       branch: serializeBranch(branch),
       source: order.source,
       status: derivedOrderStatus(order.statusOverride, orderItems),
+      orderExceptionStatus: order.statusOverride,
       responsibleUser: order.responsibleUserId
         ? users.get(order.responsibleUserId) ?? null
         : null,
       requestedDeliveryDate: order.requestedDeliveryDate,
       itemCount: orderItems.length,
+      workflowItems: orderItems.map((item) => ({
+        id: item.id,
+        productName: item.productName,
+        workflowStatus: workflowStatuses.get(item.id) ?? "new",
+      })),
       createdAt: toIso(order.createdAt),
     };
   });
   return mapped
     .filter((item) => !status || item.status === status)
+    .filter(
+      (item) =>
+        !workflowStatus ||
+        item.workflowItems.some(
+          (product) => product.workflowStatus === workflowStatus,
+        ),
+    )
     .slice(0, limit);
 }
 

@@ -51,6 +51,7 @@ export type LibraryDesignItem = {
   designType: string | null;
   originalDesignerId: string | null;
   originalDesignerName: string;
+  sourceKind: "design_revision" | "direct_attachment";
   approvalStatus: string;
   sortingStatus?: "available" | "assigned_to_plate";
   activePlate?: {
@@ -67,7 +68,14 @@ export type LibraryDesignItem = {
     objectPath: string;
     contentType: string;
     fileSize: number;
-  };
+  } | null;
+  sourceAttachment: {
+    id: number;
+    fileName: string;
+    objectPath: string;
+    contentType: string;
+    fileSize: number;
+  } | null;
 };
 
 export type LibraryResponse = {
@@ -134,8 +142,8 @@ export type PlateDetail = Omit<PlateSummary, "itemCount"> & {
     templateType: string | null;
     originalDesignerId: string | null;
     originalDesignerName: string;
-    revisionId: number;
-    revisionNumber: number;
+    revisionId: number | null;
+    revisionNumber: number | null;
     attachmentId: number;
     fileName: string;
     objectPath: string;
@@ -207,6 +215,8 @@ export type OrderItemPrepressStatus = {
   itemId: number;
   branchId: number;
   requiresSorting: boolean;
+  designRequired: boolean;
+  hasDirectFile: boolean;
   material: string | null;
   materialId: number | null;
   printerType: string | null;

@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  calculateProductWorkflowStatus,
+  countProductWorkflowStatuses,
+} from "./productWorkflow.ts";
+
+const base = {
+  itemStatus: "new",
+  designRequired: true,
+  designStatus: "waiting",
+  designType: "new_design",
+  requiresSorting: false,
+  hasDirectFile: false,
+  pausedTask: false,
+  activePlateStatus: null,
+  decisions: [],
+};
+
+test("design-required products stay in the design stage until employee actions advance them", () => {
+  assert.equal(calculateProductWorkflowStatus(base), "awaiting_design");
+  assert.equal(
+    calculateProductWorkflowStatus({ ...base, designStatus: "in_progress" }),
+    "in_design",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "requires_revision",
+    }),
+    "needs_revision",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "requires_revision",
+      pausedTask: true,
+    }),
+    "design_paused",
+  );
+});
+
+test("approval status follows the reviewer decisions on the latest revision", () => {
+  assert.equal(
+    calculateProductWorkflowStatus({ ...base, designStatus: "under_review" }),
+    "awaiting_customer_approval",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "under_review",
+      designType: "ready_to_print",
+      decisions: [{ reviewerType: "customer", outcome: "approved" }],
+    }),
+    "awaiting_technical_approval",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "under_review",
+      designType: "ready_to_print",
+      decisions: [
+        { reviewerType: "customer", outcome: "approved" },
+        { reviewerType: "technical", outcome: "approved" },
+      ],
+    }),
+    "awaiting_management_approval",
+  );
+});
+
+test("approved design without sorting stops at Ready for Printing", () => {
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      designStatus: "approved",
+      decisions: [
+        { reviewerType: "customer", outcome: "approved" },
+        { reviewerType: "management", outcome: "approved" },
+      ],
+    }),
+    "ready_for_printing",
+  );
+});
+
+test("sorting products progress through plate preparation and stop at print readiness", () => {
+  const sortingProduct = {
+    ...base,
+    designStatus: "approved",
+    requiresSorting: true,
+    decisions: [
+      { reviewerType: "customer", outcome: "approved" },
+      { reviewerType: "management", outcome: "approved" },
+    ],
+  };
+  assert.equal(calculateProductWorkflowStatus(sortingProduct), "awaiting_sorting");
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...sortingProduct,
+      activePlateStatus: "preparing",
+    }),
+    "preparing_plate",
+  );
+  for (const activePlateStatus of [
+    "ready_for_printing",
+    "printing_in_progress",
+    "printing_completed",
+  ]) {
+    assert.equal(
+      calculateProductWorkflowStatus({ ...sortingProduct, activePlateStatus }),
+      "ready_for_printing",
+    );
+  }
+});
+
+test("no-design direct printing requires an item-specific source file", () => {
+  const directProduct = {
+    ...base,
+    designRequired: false,
+    designStatus: "not_required",
+    designType: null,
+  };
+  assert.equal(calculateProductWorkflowStatus(directProduct), "new");
+  assert.equal(
+    calculateProductWorkflowStatus({ ...directProduct, hasDirectFile: true }),
+    "ready_for_printing",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...directProduct,
+      requiresSorting: true,
+      hasDirectFile: true,
+    }),
+    "awaiting_sorting",
+  );
+});
+
+test("cancellation and holds stay separate from other products' progress", () => {
+  assert.equal(
+    calculateProductWorkflowStatus({ ...base, itemStatus: "cancelled" }),
+    "cancelled",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({ ...base, itemStatus: "on_hold" }),
+    "on_hold",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...base,
+      itemStatus: "delivered",
+      designStatus: "approved",
+    }),
+    "outside_confirmed_scope",
+  );
+  assert.deepEqual(
+    countProductWorkflowStatuses([
+      "ready_for_printing",
+      "cancelled",
+      "design_paused",
+      "outside_confirmed_scope",
+    ]),
+    {
+      new: 0,
+      awaiting_design: 0,
+      in_design: 0,
+      design_paused: 1,
+      needs_revision: 0,
+      awaiting_customer_approval: 0,
+      awaiting_technical_approval: 0,
+      awaiting_management_approval: 0,
+      awaiting_sorting: 0,
+      preparing_plate: 0,
+      ready_for_printing: 1,
+      on_hold: 0,
+      cancelled: 1,
+      outside_confirmed_scope: 1,
+    },
+  );
+});

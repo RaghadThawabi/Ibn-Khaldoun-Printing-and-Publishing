@@ -13,6 +13,7 @@ import type { DesignType } from './designType';
 import type { OrderItemInput } from './orderItemInput';
 import type { OrderItemStatus } from './orderItemStatus';
 import type { ProductionStatus } from './productionStatus';
+import type { ProductWorkflowStatus } from './productWorkflowStatus';
 
 export type OrderItem = OrderItemInput & ({
   id: number;
@@ -35,6 +36,7 @@ export type OrderItem = OrderItemInput & ({
   /** @nullable */
   assignmentNotes: string | null;
   productionStatus: ProductionStatus;
+  workflowStatus?: ProductWorkflowStatus;
   /** @nullable */
   notes?: string | null;
   createdAt: Date;

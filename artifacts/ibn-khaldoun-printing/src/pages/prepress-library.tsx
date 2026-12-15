@@ -104,9 +104,9 @@ export default function PrepressLibraryPage() {
         qc.invalidateQueries({ queryKey: ["prepress-library"] }),
         qc.invalidateQueries({ queryKey: ["prepress-plates"] }),
       ]);
-      setFeedback({ kind: "success", text: "تمت إضافة التصاميم المختارة إلى البليت بنجاح." });
+      setFeedback({ kind: "success", text: "تمت إضافة المنتجات المختارة إلى البليت بنجاح." });
     } catch (err) {
-      setFeedback({ kind: "error", text: err instanceof Error ? err.message : "تعذّرت إضافة التصاميم." });
+      setFeedback({ kind: "error", text: err instanceof Error ? err.message : "تعذّرت إضافة المنتجات." });
     } finally {
       setBusyAction(false);
     }
@@ -118,7 +118,7 @@ export default function PrepressLibraryPage() {
     const branchId = first.branchId || branches.data?.[0]?.id;
     const materialName = first.material?.trim();
     if (!branchId || !materialName) {
-      setFeedback({ kind: "error", text: "يجب أن يحتوي التصميم المختار على خامة محددة قبل إنشاء البليت." });
+      setFeedback({ kind: "error", text: "يجب أن يحتوي المنتج المختار على خامة محددة قبل إنشاء البليت." });
       return;
     }
     setBusyAction(true);
@@ -154,9 +154,9 @@ export default function PrepressLibraryPage() {
     <div dir="rtl">
       <div className="page-heading">
         <div>
-          <h1>مكتبة التصاميم الجاهزة للفرز</h1>
+          <h1>مكتبة المنتجات والملفات الجاهزة للفرز</h1>
           <p>
-            مستودع مشترك للتصاميم المعتمدة إدارياً للفرز والطباعة. اختر الخامة لترى التصاميم المتوافقة وأضفها مباشرة إلى بليت دون الحاجة لموافقة ثانية.
+            تعرض التصاميم التي استوفت الموافقات، وكذلك الملفات المباشرة للمنتجات التي لا تتطلب تصميماً. اختر الخامة لإضافة المنتجات المتوافقة إلى بليت.
           </p>
         </div>
         <div className="inline">
@@ -313,7 +313,7 @@ export default function PrepressLibraryPage() {
           }}
           data-testid="library-selection-bar"
         >
-          <strong>تم تحديد {selectedIds.length} تصميم للفرز</strong>
+          <strong>تم تحديد {selectedIds.length} منتج للفرز</strong>
           <div className="inline" style={{ flexWrap: "wrap", gap: 10 }}>
             <select
               className="select"
@@ -357,13 +357,13 @@ export default function PrepressLibraryPage() {
       {library.isLoading ? (
         <div className="panel"><div className="skeleton" /></div>
       ) : library.isError ? (
-        <div className="panel">تعذّر تحميل مكتبة التصاميم الجاهزة للفرز.</div>
+        <div className="panel">تعذّر تحميل مكتبة المنتجات والملفات الجاهزة للفرز.</div>
       ) : !items.length ? (
         <div className="panel empty-state">
           <div className="empty-mark"><Layers size={25} /></div>
           <h3>لا توجد تصاميم جاهزة للفرز حالياً</h3>
           <p>
-            تظهر هنا تلقائياً التصاميم المحددة كـ «يتطلب فرز» بعد اكتمال التصميم وحصوله على موافقة الإدارة للفرز والطباعة.
+            تظهر هنا المنتجات التي تتطلب فرزاً بعد اكتمال الموافقات، أو بعد إرفاق ملف مباشر خاص بالمنتج الذي لا يتطلب تصميماً.
           </p>
         </div>
       ) : (
@@ -408,18 +408,24 @@ export default function PrepressLibraryPage() {
                         مضاف إلى البليت {entry.activePlate.plateCode}
                       </Link>
                     ) : (
-                      <span className="badge">معتمد ومتاح للفرز</span>
+                      <span className="badge">{entry.sourceKind === "direct_attachment" ? "ملف مباشر متاح للفرز" : "معتمد ومتاح للفرز"}</span>
                     )}
+                    {(() => {
+                      const sourceFile = entry.sourceAttachment ?? entry.latestRevision;
+                      if (!sourceFile) return null;
+                      return (
                     <a
-                      href={storageDownloadUrl(entry.latestRevision.objectPath)}
+                      href={storageDownloadUrl(sourceFile.objectPath)}
                       target="_blank"
                       rel="noreferrer"
                       className="btn btn-outline"
                       data-testid={`link-library-download-${entry.itemId}`}
                     >
                       <ArrowDownToLine size={15} />
-                      ملف التصميم ({entry.latestRevision.fileName})
+                      {entry.sourceKind === "direct_attachment" ? "ملف المنتج" : "ملف التصميم"} ({sourceFile.fileName})
                     </a>
+                      );
+                    })()}
                   </div>
                 </div>
 

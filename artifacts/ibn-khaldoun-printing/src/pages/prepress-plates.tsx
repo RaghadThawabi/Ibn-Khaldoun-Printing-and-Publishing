@@ -412,7 +412,7 @@ export default function PrepressPlatesPage() {
                     <span className={plateStatusBadgeClass(p.status)}>{plateStatusLabels[p.status] || p.status}</span>
                   </div>
                   <div style={{ fontSize: 13, color: "#526360" }}>
-                    {p.materialName} · {p.itemCount} تصاميم
+                    {p.materialName} · {p.itemCount} منتجات
                   </div>
                   <div style={{ fontSize: 12, color: "#7a8986", marginTop: 2 }}>
                     المسؤول: {p.responsibleDesignerName}
@@ -434,7 +434,7 @@ export default function PrepressPlatesPage() {
             <div className="panel empty-state">
               <div className="empty-mark"><Layers size={25} /></div>
               <h3>اختر بليتاً لعرض تفاصيله</h3>
-              <p>أو أنشئ بليتاً جديداً وأضف إليه تصاميم متوافقة من مكتبة التصاميم الجاهزة للفرز.</p>
+              <p>أو أنشئ بليتاً جديداً وأضف إليه منتجات متوافقة من مكتبة المنتجات والملفات الجاهزة للفرز.</p>
             </div>
           ) : (
             <div style={{ display: "grid", gap: 16 }}>
@@ -570,16 +570,16 @@ export default function PrepressPlatesPage() {
               {/* Included Designs with Full Traceability */}
               <div className="panel">
                 <div className="inline" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-                  <h3 style={{ margin: 0 }}>التصاميم المجمّعة في البليت ({plate.items.length})</h3>
+                  <h3 style={{ margin: 0 }}>المنتجات المجمّعة في البليت ({plate.items.length})</h3>
                   {plate.status === "preparing" && canEditCurrentPlate && (
                     <Link href="/prepress/library" className="btn btn-outline">
-                      + إضافة تصاميم من المكتبة
+                      + إضافة منتجات من المكتبة
                     </Link>
                   )}
                 </div>
                 {!plate.items.length ? (
                   <p style={{ color: "#718080", fontSize: 13 }}>
-                    لم تُضف أي تصاميم بعد. انتقل إلى مكتبة التصاميم الجاهزة للفرز لاختيار تصاميم متوافقة بنفس الخامة ({plate.materialName}).
+                    لم تُضف أي منتجات بعد. انتقل إلى مكتبة المنتجات والملفات الجاهزة للفرز لاختيار منتجات متوافقة بنفس الخامة ({plate.materialName}).
                   </p>
                 ) : (
                   <div className="table-wrap">
@@ -590,7 +590,7 @@ export default function PrepressPlatesPage() {
                           <th>الطلب / العميل</th>
                           <th>المصمم الأصلي</th>
                           <th>الكمية والخامة</th>
-                          <th>ملف التصميم</th>
+                          <th>ملف المصدر</th>
                           {plate.status === "preparing" && canEditCurrentPlate && <th>إجراء</th>}
                         </tr>
                       </thead>

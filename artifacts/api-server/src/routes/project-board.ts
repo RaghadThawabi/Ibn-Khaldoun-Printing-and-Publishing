@@ -23,25 +23,23 @@ import {
   orders,
 } from "@workspace/db";
 import { requireAppUser, requireRoles } from "../lib/auth";
-import {
-  businessDate,
-  getProjectBoardProgress,
-  getProjectBoardStage,
-} from "../lib/projectBoard";
+import { businessDate } from "../lib/projectBoard";
 import {
   derivedOrderStatus,
+  fetchProductWorkflowStatuses,
   getAppUsersByIds,
   toIso,
 } from "../lib/orderData";
+import { countProductWorkflowStatuses } from "../lib/productWorkflow";
 
 const router: IRouter = Router();
 
 const emptySummary = {
   totalActiveOrders: 0,
-  productionOrders: 0,
-  readyForDeliveryOrders: 0,
-  deliveredOrders: 0,
+  onHoldOrders: 0,
+  cancelledOrders: 0,
   overdueOrders: 0,
+  productWorkflowCounts: countProductWorkflowStatuses([]),
 };
 
 router.get(
@@ -134,6 +132,7 @@ router.get(
       db.select().from(orderItems).where(inArray(orderItems.orderId, orderIds)),
       getAppUsersByIds(records.map(({ order }) => order.responsibleUserId)),
     ]);
+    const workflowStatuses = await fetchProductWorkflowStatuses(items);
     const itemsByOrder = new Map<number, typeof items>();
     for (const item of items) {
       const group = itemsByOrder.get(item.orderId) ?? [];
@@ -144,18 +143,25 @@ router.get(
     const today = businessDate();
     const boardOrders = records.flatMap(({ order, customerName, branchName }) => {
       const productItems = itemsByOrder.get(order.id) ?? [];
-      const status = derivedOrderStatus(order.statusOverride, productItems);
-      if (query.status && status !== query.status) return [];
-
-      const stage = getProjectBoardStage(status, productItems);
+      if (query.status && derivedOrderStatus(order.statusOverride, productItems) !== query.status) return [];
+      const workflowItems = productItems.map((item) => ({
+        id: item.id,
+        productName: item.productName,
+        workflowStatus: workflowStatuses.get(item.id) ?? "new",
+      }));
+      if (
+        query.workflowStatus &&
+        !workflowItems.some((item) => item.workflowStatus === query.workflowStatus)
+      ) {
+        return [];
+      }
       const responsible = order.responsibleUserId
         ? users.get(order.responsibleUserId)
         : undefined;
       const isOverdue =
         order.requestedDeliveryDate !== null &&
         order.requestedDeliveryDate < today &&
-        stage !== "delivered" &&
-        stage !== "cancelled";
+        order.statusOverride === "none";
 
       return [{
         id: order.id,
@@ -171,23 +177,28 @@ router.get(
         itemCount: productItems.length,
         createdAt: toIso(order.createdAt),
         requestedDeliveryDate: order.requestedDeliveryDate,
-        status,
-        stage,
-        progress: getProjectBoardProgress(productItems),
+        orderExceptionStatus: order.statusOverride,
+        workflowItems,
         isOverdue,
       }];
     });
 
     const summary = {
       totalActiveOrders: boardOrders.filter(
-        ({ stage }) => !["delivered", "on_hold", "cancelled"].includes(stage),
+        ({ orderExceptionStatus }) => orderExceptionStatus === "none",
       ).length,
-      productionOrders: boardOrders.filter(({ stage }) => stage === "in_production").length,
-      readyForDeliveryOrders: boardOrders.filter(
-        ({ stage }) => stage === "ready_for_delivery",
+      onHoldOrders: boardOrders.filter(
+        ({ orderExceptionStatus }) => orderExceptionStatus === "on_hold",
       ).length,
-      deliveredOrders: boardOrders.filter(({ stage }) => stage === "delivered").length,
+      cancelledOrders: boardOrders.filter(
+        ({ orderExceptionStatus }) => orderExceptionStatus === "cancelled",
+      ).length,
       overdueOrders: boardOrders.filter(({ isOverdue }) => isOverdue).length,
+      productWorkflowCounts: countProductWorkflowStatuses(
+        boardOrders
+          .filter(({ orderExceptionStatus }) => orderExceptionStatus === "none")
+          .flatMap(({ workflowItems }) => workflowItems.map(({ workflowStatus }) => workflowStatus)),
+      ),
     };
 
     res.json(GetProjectBoardResponse.parse({ orders: boardOrders, summary }));

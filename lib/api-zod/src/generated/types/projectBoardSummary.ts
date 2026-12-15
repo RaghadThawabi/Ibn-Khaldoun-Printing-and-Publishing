@@ -5,16 +5,16 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
+import type { ProductWorkflowCounts } from './productWorkflowCounts';
 
 export interface ProjectBoardSummary {
   /** @minimum 0 */
   totalActiveOrders: number;
   /** @minimum 0 */
-  productionOrders: number;
+  onHoldOrders: number;
   /** @minimum 0 */
-  readyForDeliveryOrders: number;
-  /** @minimum 0 */
-  deliveredOrders: number;
+  cancelledOrders: number;
   /** @minimum 0 */
   overdueOrders: number;
+  productWorkflowCounts: ProductWorkflowCounts;
 }

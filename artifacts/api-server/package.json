@@ -7,7 +7,7 @@
     "dev": "export NODE_ENV=development && pnpm run build && pnpm run start",
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
-    "test:workflow": "node --experimental-strip-types --test src/lib/designerWorkflowRules.test.mjs",
+    "test:workflow": "node --experimental-strip-types --test src/lib/designerWorkflowRules.test.mjs src/lib/productWorkflow.test.mjs",
     "test:api": "node --import tsx --experimental-test-module-mocks --test src/lib/designerWorkflowApi.test.mjs",
     "test:prepress": "node --import tsx --experimental-test-module-mocks --test src/lib/prepressApi.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"

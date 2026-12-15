@@ -1,0 +1,127 @@
+export const productWorkflowStatuses = [
+  "new",
+  "awaiting_design",
+  "in_design",
+  "design_paused",
+  "needs_revision",
+  "awaiting_customer_approval",
+  "awaiting_technical_approval",
+  "awaiting_management_approval",
+  "awaiting_sorting",
+  "preparing_plate",
+  "ready_for_printing",
+  "on_hold",
+  "cancelled",
+  "outside_confirmed_scope",
+] as const;
+
+export type ProductWorkflowStatus = (typeof productWorkflowStatuses)[number];
+
+export type ProductWorkflowInput = {
+  itemStatus: string;
+  designRequired: boolean;
+  designStatus: string;
+  designType: string | null;
+  requiresSorting: boolean;
+  hasDirectFile: boolean;
+  pausedTask: boolean;
+  activePlateStatus: string | null;
+  decisions: Array<{ reviewerType: string; outcome: string }>;
+};
+
+const approvalStageByReviewer: Record<string, ProductWorkflowStatus> = {
+  customer: "awaiting_customer_approval",
+  technical: "awaiting_technical_approval",
+  management: "awaiting_management_approval",
+};
+
+function nextApprovalStage(
+  designType: string | null,
+  decisions: ProductWorkflowInput["decisions"],
+): ProductWorkflowStatus {
+  const latestByReviewer = new Map<string, string>();
+  for (const decision of decisions) {
+    latestByReviewer.set(decision.reviewerType, decision.outcome);
+  }
+
+  const requiredReviewers =
+    designType === "ready_to_print"
+      ? ["customer", "technical", "management"]
+      : ["customer", "management"];
+  const nextReviewer = requiredReviewers.find(
+    (reviewer) => latestByReviewer.get(reviewer) !== "approved",
+  );
+  return nextReviewer
+    ? approvalStageByReviewer[nextReviewer]
+    : "awaiting_management_approval";
+}
+
+function allRequiredApprovalsRecorded(input: ProductWorkflowInput): boolean {
+  const requiredReviewers =
+    input.designType === "ready_to_print"
+      ? ["customer", "technical", "management"]
+      : ["customer", "management"];
+  const latestByReviewer = new Map<string, string>();
+  for (const decision of input.decisions) {
+    latestByReviewer.set(decision.reviewerType, decision.outcome);
+  }
+  return requiredReviewers.every(
+    (reviewer) => latestByReviewer.get(reviewer) === "approved",
+  );
+}
+
+export function calculateProductWorkflowStatus(
+  input: ProductWorkflowInput,
+): ProductWorkflowStatus {
+  if (input.itemStatus === "cancelled") return "cancelled";
+  if (input.itemStatus === "on_hold") return "on_hold";
+  // Preserve explicit legacy terminal records without inventing any downstream stage.
+  if (input.itemStatus === "delivered") return "outside_confirmed_scope";
+
+  if (input.designRequired) {
+    if (
+      input.pausedTask &&
+      ["waiting", "in_progress", "under_review", "requires_revision"].includes(
+        input.designStatus,
+      )
+    ) {
+      return "design_paused";
+    }
+    if (input.designStatus === "requires_revision") return "needs_revision";
+    if (input.designStatus === "waiting") return "awaiting_design";
+    if (input.designStatus === "in_progress") return "in_design";
+
+    if (input.designStatus === "under_review") {
+      return nextApprovalStage(input.designType, input.decisions);
+    }
+
+    if (input.designStatus !== "approved") return "awaiting_design";
+    if (!allRequiredApprovalsRecorded(input)) {
+      return nextApprovalStage(input.designType, input.decisions);
+    }
+  }
+
+  if (input.requiresSorting) {
+    if (!input.activePlateStatus) return "awaiting_sorting";
+    if (input.activePlateStatus === "preparing") return "preparing_plate";
+    // Printing events are intentionally capped at the last confirmed prepress stage.
+    return "ready_for_printing";
+  }
+
+  if (input.designRequired || input.hasDirectFile) {
+    return "ready_for_printing";
+  }
+  return "new";
+}
+
+export type ProductWorkflowCounts = Record<ProductWorkflowStatus, number>;
+
+export function countProductWorkflowStatuses(
+  statuses: Iterable<ProductWorkflowStatus>,
+): ProductWorkflowCounts {
+  const counts = Object.fromEntries(
+    productWorkflowStatuses.map((status) => [status, 0]),
+  ) as ProductWorkflowCounts;
+  for (const status of statuses) counts[status] += 1;
+  return counts;
+}

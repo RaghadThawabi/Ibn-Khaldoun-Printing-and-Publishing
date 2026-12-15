@@ -474,6 +474,11 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/OrderStatus"
+        - name: workflowStatus
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ProductWorkflowStatus"
         - name: createdFrom
           in: query
           required: false
@@ -550,6 +555,11 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/OrderStatus"
+        - name: workflowStatus
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ProductWorkflowStatus"
         - name: source
           in: query
           required: false
@@ -1563,6 +1573,68 @@ components:
     OrderStatus:
       type: string
       enum: [new, in_progress, partially_ready, ready, partially_delivered, completed, on_hold, cancelled]
+    OrderExceptionStatus:
+      type: string
+      enum: [none, on_hold, cancelled]
+    ProductWorkflowStatus:
+      type: string
+      enum: [new, awaiting_design, in_design, design_paused, needs_revision, awaiting_customer_approval, awaiting_technical_approval, awaiting_management_approval, awaiting_sorting, preparing_plate, ready_for_printing, on_hold, cancelled, outside_confirmed_scope]
+    ProductWorkflowCounts:
+      type: object
+      required: [new, awaiting_design, in_design, design_paused, needs_revision, awaiting_customer_approval, awaiting_technical_approval, awaiting_management_approval, awaiting_sorting, preparing_plate, ready_for_printing, on_hold, cancelled, outside_confirmed_scope]
+      properties:
+        new:
+          type: integer
+          minimum: 0
+        awaiting_design:
+          type: integer
+          minimum: 0
+        in_design:
+          type: integer
+          minimum: 0
+        design_paused:
+          type: integer
+          minimum: 0
+        needs_revision:
+          type: integer
+          minimum: 0
+        awaiting_customer_approval:
+          type: integer
+          minimum: 0
+        awaiting_technical_approval:
+          type: integer
+          minimum: 0
+        awaiting_management_approval:
+          type: integer
+          minimum: 0
+        awaiting_sorting:
+          type: integer
+          minimum: 0
+        preparing_plate:
+          type: integer
+          minimum: 0
+        ready_for_printing:
+          type: integer
+          minimum: 0
+        on_hold:
+          type: integer
+          minimum: 0
+        cancelled:
+          type: integer
+          minimum: 0
+        outside_confirmed_scope:
+          type: integer
+          minimum: 0
+    WorkflowItemSummary:
+      type: object
+      required: [id, productName, workflowStatus]
+      properties:
+        id:
+          type: integer
+        productName:
+          type: string
+        workflowStatus:
+          $ref: "#/components/schemas/ProductWorkflowStatus"
     OrderItemInput:
       type: object
       required: [productName, quantity]
@@ -1660,6 +1732,8 @@ components:
               type: [string, "null"]
             productionStatus:
               $ref: "#/components/schemas/ProductionStatus"
+            workflowStatus:
+              $ref: "#/components/schemas/ProductWorkflowStatus"
             notes:
               type: [string, "null"]
             createdAt:
@@ -2184,7 +2258,7 @@ components:
           type: [integer, "null"]
     OrderListItem:
       type: object
-      required: [id, orderNumber, customer, branch, source, status, itemCount, createdAt]
+      required: [id, orderNumber, customer, branch, source, status, orderExceptionStatus, itemCount, workflowItems, createdAt]
       properties:
         id:
           type: integer
@@ -2198,6 +2272,8 @@ components:
           $ref: "#/components/schemas/OrderSource"
         status:
           $ref: "#/components/schemas/OrderStatus"
+        orderExceptionStatus:
+          $ref: "#/components/schemas/OrderExceptionStatus"
         responsibleUser:
           anyOf:
             - $ref: "#/components/schemas/AppUser"
@@ -2207,43 +2283,16 @@ components:
           format: date
         itemCount:
           type: integer
+        workflowItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowItemSummary"
         createdAt:
           type: string
           format: date-time
-    ProjectBoardStage:
-      type: string
-      enum: [new, in_design, awaiting_approval, in_production, ready_for_delivery, delivered, on_hold, cancelled]
-    ProjectBoardProgress:
-      type: object
-      required: [newCount, designCount, awaitingApprovalCount, productionCount, readyCount, deliveredCount, onHoldCount, cancelledCount]
-      properties:
-        newCount:
-          type: integer
-          minimum: 0
-        designCount:
-          type: integer
-          minimum: 0
-        awaitingApprovalCount:
-          type: integer
-          minimum: 0
-        productionCount:
-          type: integer
-          minimum: 0
-        readyCount:
-          type: integer
-          minimum: 0
-        deliveredCount:
-          type: integer
-          minimum: 0
-        onHoldCount:
-          type: integer
-          minimum: 0
-        cancelledCount:
-          type: integer
-          minimum: 0
     ProjectBoardOrder:
       type: object
-      required: [id, orderNumber, customerName, branchId, branchName, itemCount, createdAt, status, stage, progress, isOverdue]
+      required: [id, orderNumber, customerName, branchId, branchName, itemCount, createdAt, orderExceptionStatus, workflowItems, isOverdue]
       properties:
         id:
           type: integer
@@ -2268,33 +2317,32 @@ components:
         requestedDeliveryDate:
           type: [string, "null"]
           format: date
-        status:
-          $ref: "#/components/schemas/OrderStatus"
-        stage:
-          $ref: "#/components/schemas/ProjectBoardStage"
-        progress:
-          $ref: "#/components/schemas/ProjectBoardProgress"
+        orderExceptionStatus:
+          $ref: "#/components/schemas/OrderExceptionStatus"
+        workflowItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowItemSummary"
         isOverdue:
           type: boolean
     ProjectBoardSummary:
       type: object
-      required: [totalActiveOrders, productionOrders, readyForDeliveryOrders, deliveredOrders, overdueOrders]
+      required: [totalActiveOrders, onHoldOrders, cancelledOrders, overdueOrders, productWorkflowCounts]
       properties:
         totalActiveOrders:
           type: integer
           minimum: 0
-        productionOrders:
+        onHoldOrders:
           type: integer
           minimum: 0
-        readyForDeliveryOrders:
-          type: integer
-          minimum: 0
-        deliveredOrders:
+        cancelledOrders:
           type: integer
           minimum: 0
         overdueOrders:
           type: integer
           minimum: 0
+        productWorkflowCounts:
+          $ref: "#/components/schemas/ProductWorkflowCounts"
     ProjectBoardResponse:
       type: object
       required: [orders, summary]
@@ -2363,7 +2411,7 @@ components:
           type: string
     DashboardSummary:
       type: object
-      required: [totalOrders, activeOrders, ordersAwaitingAssignment, readyOrders, totalCustomers, totalBranches]
+      required: [totalOrders, activeOrders, ordersAwaitingAssignment, readyOrders, totalCustomers, totalBranches, productWorkflowCounts, workflowOrders]
       properties:
         totalOrders:
           type: integer
@@ -2377,6 +2425,28 @@ components:
           type: integer
         totalBranches:
           type: integer
+        productWorkflowCounts:
+          $ref: "#/components/schemas/ProductWorkflowCounts"
+        workflowOrders:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardWorkflowOrder"
+    DashboardWorkflowOrder:
+      type: object
+      required: [id, orderNumber, customerName, orderExceptionStatus, workflowItems]
+      properties:
+        id:
+          type: integer
+        orderNumber:
+          type: string
+        customerName:
+          type: string
+        orderExceptionStatus:
+          $ref: "#/components/schemas/OrderExceptionStatus"
+        workflowItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowItemSummary"
     UploadUrlRequest:
       type: object
       required: [orderId, name, size, contentType]

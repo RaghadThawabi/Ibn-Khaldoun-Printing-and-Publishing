@@ -54,13 +54,70 @@ export const GetMyAppProfileResponse = zod.object({
 /**
  * @summary Get real order and workload counts for the user's authorized branches
  */
+export const getDashboardSummaryResponseProductWorkflowCountsNewMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsAwaitingDesignMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsInDesignMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsDesignPausedMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsNeedsRevisionMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsAwaitingCustomerApprovalMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsAwaitingTechnicalApprovalMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsAwaitingManagementApprovalMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsAwaitingSortingMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsPreparingPlateMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsReadyForPrintingMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsOnHoldMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsCancelledMin = 0;
+
+export const getDashboardSummaryResponseProductWorkflowCountsOutsideConfirmedScopeMin = 0;
+
+
+
 export const GetDashboardSummaryResponse = zod.object({
   "totalOrders": zod.int(),
   "activeOrders": zod.int(),
   "ordersAwaitingAssignment": zod.int(),
   "readyOrders": zod.int(),
   "totalCustomers": zod.int(),
-  "totalBranches": zod.int()
+  "totalBranches": zod.int(),
+  "productWorkflowCounts": zod.object({
+  "new": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsNewMin),
+  "awaiting_design": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsAwaitingDesignMin),
+  "in_design": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsInDesignMin),
+  "design_paused": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsDesignPausedMin),
+  "needs_revision": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsNeedsRevisionMin),
+  "awaiting_customer_approval": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsAwaitingCustomerApprovalMin),
+  "awaiting_technical_approval": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsAwaitingTechnicalApprovalMin),
+  "awaiting_management_approval": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsAwaitingManagementApprovalMin),
+  "awaiting_sorting": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsAwaitingSortingMin),
+  "preparing_plate": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsPreparingPlateMin),
+  "ready_for_printing": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsReadyForPrintingMin),
+  "on_hold": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsOnHoldMin),
+  "cancelled": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsCancelledMin),
+  "outside_confirmed_scope": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsOutsideConfirmedScopeMin)
+}),
+  "workflowOrders": zod.array(zod.object({
+  "id": zod.int(),
+  "orderNumber": zod.string(),
+  "customerName": zod.string(),
+  "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
+  "workflowItems": zod.array(zod.object({
+  "id": zod.int(),
+  "productName": zod.string(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+}))
+}))
 })
 
 
@@ -486,6 +543,7 @@ export const GetProjectBoardQueryParams = zod.object({
   "branchId": zod.coerce.number().int().optional(),
   "responsibleUserId": zod.coerce.string().optional().describe('Use "unassigned" to show orders without a responsible employee.'),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']).optional(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "createdFrom": zod.coerce.string().regex(getProjectBoardQueryCreatedFromRegExp).optional(),
   "createdTo": zod.coerce.string().regex(getProjectBoardQueryCreatedToRegExp).optional(),
   "deliveryFrom": zod.coerce.string().regex(getProjectBoardQueryDeliveryFromRegExp).optional(),
@@ -496,31 +554,41 @@ export const GetProjectBoardQueryParams = zod.object({
 
 export const getProjectBoardResponseOrdersItemItemCountMin = 0;
 
-export const getProjectBoardResponseOrdersItemProgressNewCountMin = 0;
-
-export const getProjectBoardResponseOrdersItemProgressDesignCountMin = 0;
-
-export const getProjectBoardResponseOrdersItemProgressAwaitingApprovalCountMin = 0;
-
-export const getProjectBoardResponseOrdersItemProgressProductionCountMin = 0;
-
-export const getProjectBoardResponseOrdersItemProgressReadyCountMin = 0;
-
-export const getProjectBoardResponseOrdersItemProgressDeliveredCountMin = 0;
-
-export const getProjectBoardResponseOrdersItemProgressOnHoldCountMin = 0;
-
-export const getProjectBoardResponseOrdersItemProgressCancelledCountMin = 0;
-
 export const getProjectBoardResponseSummaryTotalActiveOrdersMin = 0;
 
-export const getProjectBoardResponseSummaryProductionOrdersMin = 0;
+export const getProjectBoardResponseSummaryOnHoldOrdersMin = 0;
 
-export const getProjectBoardResponseSummaryReadyForDeliveryOrdersMin = 0;
-
-export const getProjectBoardResponseSummaryDeliveredOrdersMin = 0;
+export const getProjectBoardResponseSummaryCancelledOrdersMin = 0;
 
 export const getProjectBoardResponseSummaryOverdueOrdersMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsNewMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsAwaitingDesignMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsInDesignMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsDesignPausedMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsNeedsRevisionMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsAwaitingCustomerApprovalMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsAwaitingTechnicalApprovalMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsAwaitingManagementApprovalMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsAwaitingSortingMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsPreparingPlateMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsReadyForPrintingMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsOnHoldMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsCancelledMin = 0;
+
+export const getProjectBoardResponseSummaryProductWorkflowCountsOutsideConfirmedScopeMin = 0;
 
 
 
@@ -536,26 +604,35 @@ export const GetProjectBoardResponse = zod.object({
   "itemCount": zod.int().min(getProjectBoardResponseOrdersItemItemCountMin),
   "createdAt": zod.coerce.date(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),
-  "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
-  "stage": zod.enum(['new', 'in_design', 'awaiting_approval', 'in_production', 'ready_for_delivery', 'delivered', 'on_hold', 'cancelled']),
-  "progress": zod.object({
-  "newCount": zod.int().min(getProjectBoardResponseOrdersItemProgressNewCountMin),
-  "designCount": zod.int().min(getProjectBoardResponseOrdersItemProgressDesignCountMin),
-  "awaitingApprovalCount": zod.int().min(getProjectBoardResponseOrdersItemProgressAwaitingApprovalCountMin),
-  "productionCount": zod.int().min(getProjectBoardResponseOrdersItemProgressProductionCountMin),
-  "readyCount": zod.int().min(getProjectBoardResponseOrdersItemProgressReadyCountMin),
-  "deliveredCount": zod.int().min(getProjectBoardResponseOrdersItemProgressDeliveredCountMin),
-  "onHoldCount": zod.int().min(getProjectBoardResponseOrdersItemProgressOnHoldCountMin),
-  "cancelledCount": zod.int().min(getProjectBoardResponseOrdersItemProgressCancelledCountMin)
-}),
+  "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
+  "workflowItems": zod.array(zod.object({
+  "id": zod.int(),
+  "productName": zod.string(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+})),
   "isOverdue": zod.boolean()
 })),
   "summary": zod.object({
   "totalActiveOrders": zod.int().min(getProjectBoardResponseSummaryTotalActiveOrdersMin),
-  "productionOrders": zod.int().min(getProjectBoardResponseSummaryProductionOrdersMin),
-  "readyForDeliveryOrders": zod.int().min(getProjectBoardResponseSummaryReadyForDeliveryOrdersMin),
-  "deliveredOrders": zod.int().min(getProjectBoardResponseSummaryDeliveredOrdersMin),
-  "overdueOrders": zod.int().min(getProjectBoardResponseSummaryOverdueOrdersMin)
+  "onHoldOrders": zod.int().min(getProjectBoardResponseSummaryOnHoldOrdersMin),
+  "cancelledOrders": zod.int().min(getProjectBoardResponseSummaryCancelledOrdersMin),
+  "overdueOrders": zod.int().min(getProjectBoardResponseSummaryOverdueOrdersMin),
+  "productWorkflowCounts": zod.object({
+  "new": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsNewMin),
+  "awaiting_design": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsAwaitingDesignMin),
+  "in_design": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsInDesignMin),
+  "design_paused": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsDesignPausedMin),
+  "needs_revision": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsNeedsRevisionMin),
+  "awaiting_customer_approval": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsAwaitingCustomerApprovalMin),
+  "awaiting_technical_approval": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsAwaitingTechnicalApprovalMin),
+  "awaiting_management_approval": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsAwaitingManagementApprovalMin),
+  "awaiting_sorting": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsAwaitingSortingMin),
+  "preparing_plate": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsPreparingPlateMin),
+  "ready_for_printing": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsReadyForPrintingMin),
+  "on_hold": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsOnHoldMin),
+  "cancelled": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsCancelledMin),
+  "outside_confirmed_scope": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsOutsideConfirmedScopeMin)
+})
 })
 })
 
@@ -572,6 +649,7 @@ export const ListOrdersQueryParams = zod.object({
   "search": zod.coerce.string().optional(),
   "branchId": zod.coerce.number().int().optional(),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']).optional(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']).optional(),
   "assignedUserId": zod.coerce.string().optional(),
   "limit": zod.coerce.number().int().min(1).max(listOrdersQueryLimitMax).default(listOrdersQueryLimitDefault)
@@ -597,6 +675,7 @@ export const ListOrdersResponseItem = zod.object({
 }),
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
+  "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
   "responsibleUser": zod.union([zod.object({
   "id": zod.string(),
   "email": zod.email(),
@@ -624,6 +703,11 @@ export const ListOrdersResponseItem = zod.object({
 }),zod.null()]).optional(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),
   "itemCount": zod.int(),
+  "workflowItems": zod.array(zod.object({
+  "id": zod.int(),
+  "productName": zod.string(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+})),
   "createdAt": zod.coerce.date()
 })
 export const ListOrdersResponse = zod.array(ListOrdersResponseItem)
@@ -737,6 +821,7 @@ export const CreateOrderResponse = zod.object({
 }),
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
+  "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
   "responsibleUser": zod.union([zod.object({
   "id": zod.string(),
   "email": zod.email(),
@@ -764,6 +849,11 @@ export const CreateOrderResponse = zod.object({
 }),zod.null()]).optional(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),
   "itemCount": zod.int(),
+  "workflowItems": zod.array(zod.object({
+  "id": zod.int(),
+  "productName": zod.string(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+})),
   "createdAt": zod.coerce.date()
 }).and(zod.object({
   "sourceDetails": zod.string().nullish(),
@@ -809,6 +899,7 @@ export const CreateOrderResponse = zod.object({
   "assignmentDueDate": zod.coerce.date().nullable(),
   "assignmentNotes": zod.string().nullable(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -875,6 +966,7 @@ export const FindPossibleDuplicateOrdersResponseItem = zod.object({
 }),
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
+  "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
   "responsibleUser": zod.union([zod.object({
   "id": zod.string(),
   "email": zod.email(),
@@ -902,6 +994,11 @@ export const FindPossibleDuplicateOrdersResponseItem = zod.object({
 }),zod.null()]).optional(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),
   "itemCount": zod.int(),
+  "workflowItems": zod.array(zod.object({
+  "id": zod.int(),
+  "productName": zod.string(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+})),
   "createdAt": zod.coerce.date()
 }),
   "matchReason": zod.string()
@@ -1411,6 +1508,7 @@ export const GetOrderResponse = zod.object({
 }),
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
+  "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
   "responsibleUser": zod.union([zod.object({
   "id": zod.string(),
   "email": zod.email(),
@@ -1438,6 +1536,11 @@ export const GetOrderResponse = zod.object({
 }),zod.null()]).optional(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),
   "itemCount": zod.int(),
+  "workflowItems": zod.array(zod.object({
+  "id": zod.int(),
+  "productName": zod.string(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+})),
   "createdAt": zod.coerce.date()
 }).and(zod.object({
   "sourceDetails": zod.string().nullish(),
@@ -1483,6 +1586,7 @@ export const GetOrderResponse = zod.object({
   "assignmentDueDate": zod.coerce.date().nullable(),
   "assignmentNotes": zod.string().nullable(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -1584,6 +1688,7 @@ export const UpdateOrderResponse = zod.object({
 }),
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
+  "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
   "responsibleUser": zod.union([zod.object({
   "id": zod.string(),
   "email": zod.email(),
@@ -1611,6 +1716,11 @@ export const UpdateOrderResponse = zod.object({
 }),zod.null()]).optional(),
   "requestedDeliveryDate": zod.coerce.date().nullish(),
   "itemCount": zod.int(),
+  "workflowItems": zod.array(zod.object({
+  "id": zod.int(),
+  "productName": zod.string(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+})),
   "createdAt": zod.coerce.date()
 }).and(zod.object({
   "sourceDetails": zod.string().nullish(),
@@ -1656,6 +1766,7 @@ export const UpdateOrderResponse = zod.object({
   "assignmentDueDate": zod.coerce.date().nullable(),
   "assignmentNotes": zod.string().nullable(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -1905,6 +2016,7 @@ export const UpdateOrderItemResponse = zod.object({
   "assignmentDueDate": zod.coerce.date().nullable(),
   "assignmentNotes": zod.string().nullable(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'awaiting_customer_approval', 'awaiting_technical_approval', 'awaiting_management_approval', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()

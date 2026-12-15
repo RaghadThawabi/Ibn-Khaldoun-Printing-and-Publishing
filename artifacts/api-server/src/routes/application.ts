@@ -19,10 +19,11 @@ import {
 } from "@workspace/api-zod";
 import { loadAppProfile, requireAppUser, requireRoles } from "../lib/auth";
 import {
-  derivedOrderStatus,
+  fetchProductWorkflowStatuses,
   findOrderIdsForBranches,
   getAppUsersByIds,
 } from "../lib/orderData";
+import { countProductWorkflowStatuses } from "../lib/productWorkflow";
 import { hasManagementApprovalForSorting } from "../lib/prepressRules";
 
 const router: IRouter = Router();
@@ -56,15 +57,46 @@ router.get("/dashboard/summary", requireAppUser, async (req, res): Promise<void>
   const itemRows = ids.length
     ? await db.select().from(orderItems).where(inArray(orderItems.orderId, ids))
     : [];
+  const workflowStatuses = await fetchProductWorkflowStatuses(itemRows);
   const itemsByOrder = new Map<number, typeof itemRows>();
   for (const item of itemRows) {
     const list = itemsByOrder.get(item.orderId) ?? [];
     list.push(item);
     itemsByOrder.set(item.orderId, list);
   }
-  const statuses = orderRows.map((order) => ({
-    order,
-    status: derivedOrderStatus(order.statusOverride, itemsByOrder.get(order.id) ?? []),
+  const dashboardOrders = ids.length
+    ? await db
+        .select({
+          id: orders.id,
+          orderNumber: orders.orderNumber,
+          customerName: customers.name,
+          statusOverride: orders.statusOverride,
+        })
+        .from(orders)
+        .innerJoin(customers, eq(orders.customerId, customers.id))
+        .where(inArray(orders.id, ids))
+        .orderBy(desc(orders.createdAt), desc(orders.id))
+    : [];
+  const exceptionByOrder = new Map(
+    orderRows.map((order) => [order.id, order.statusOverride]),
+  );
+  const productWorkflowCounts = countProductWorkflowStatuses(
+    itemRows.flatMap((item) =>
+      exceptionByOrder.get(item.orderId) === "none"
+        ? [workflowStatuses.get(item.id) ?? "new"]
+        : [],
+    ),
+  );
+  const workflowOrders = dashboardOrders.map((order) => ({
+    id: order.id,
+    orderNumber: order.orderNumber,
+    customerName: order.customerName,
+    orderExceptionStatus: order.statusOverride,
+    workflowItems: (itemsByOrder.get(order.id) ?? []).map((item) => ({
+      id: item.id,
+      productName: item.productName,
+      workflowStatus: workflowStatuses.get(item.id) ?? "new",
+    })),
   }));
 
   let totalCustomers = 0;
@@ -94,17 +126,21 @@ router.get("/dashboard/summary", requireAppUser, async (req, res): Promise<void>
   res.json(
     GetDashboardSummaryResponse.parse({
       totalOrders: orderRows.length,
-      activeOrders: statuses.filter(
-        ({ status }) => !["completed", "cancelled", "on_hold"].includes(status),
-      ).length,
+      activeOrders: orderRows.filter(({ statusOverride }) => statusOverride === "none").length,
       ordersAwaitingAssignment: orderRows.filter(
         (order) => !order.responsibleUserId,
       ).length,
-      readyOrders: statuses.filter(({ status }) =>
-        ["ready", "partially_ready"].includes(status),
+      readyOrders: dashboardOrders.filter(
+        (order) =>
+          order.statusOverride === "none" &&
+          (itemsByOrder.get(order.id) ?? []).some(
+            (item) => workflowStatuses.get(item.id) === "ready_for_printing",
+          ),
       ).length,
       totalCustomers,
       totalBranches: Number(branchCount?.value ?? 0),
+      productWorkflowCounts,
+      workflowOrders,
     }),
   );
 });

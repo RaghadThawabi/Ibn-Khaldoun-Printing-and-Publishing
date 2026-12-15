@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import {
@@ -202,36 +202,56 @@ async function getEligibleSortingItemForPlate(
     return { error: "هذا التصميم مضاف بالفعل إلى بليت نشط آخر.", status: 409 as const };
   }
 
-  const [latestRevision] = await tx
-    .select()
-    .from(designRevisions)
-    .where(eq(designRevisions.itemId, orderItemId))
-    .orderBy(desc(designRevisions.revisionNumber))
-    .limit(1);
-  if (!latestRevision) {
-    return { error: "لا يوجد ملف تصميم مرفوع ومعتمد لهذا المنتج بعد.", status: 409 as const };
-  }
-  const decisions = await tx
-    .select({
-      revisionId: designRevisionDecisions.revisionId,
-      reviewerType: designRevisionDecisions.reviewerType,
-      outcome: designRevisionDecisions.outcome,
-    })
-    .from(designRevisionDecisions)
-    .where(eq(designRevisionDecisions.revisionId, latestRevision.id))
-    .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id);
+  let latestRevision: typeof designRevisions.$inferSelect | undefined;
+  let directAttachment: typeof orderAttachments.$inferSelect | undefined;
+  if (record.item.designRequired) {
+    [latestRevision] = await tx
+      .select()
+      .from(designRevisions)
+      .where(eq(designRevisions.itemId, orderItemId))
+      .orderBy(desc(designRevisions.revisionNumber))
+      .limit(1);
+    if (!latestRevision) {
+      return { error: "لا يوجد ملف تصميم مرفوع ومعتمد لهذا المنتج بعد.", status: 409 as const };
+    }
+    const decisions = await tx
+      .select({
+        revisionId: designRevisionDecisions.revisionId,
+        reviewerType: designRevisionDecisions.reviewerType,
+        outcome: designRevisionDecisions.outcome,
+      })
+      .from(designRevisionDecisions)
+      .where(eq(designRevisionDecisions.revisionId, latestRevision.id))
+      .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id);
 
-  if (
-    !hasManagementApprovalForSorting(
-      latestRevision.id,
-      decisions,
-      record.item.designType === "ready_to_print",
-    )
-  ) {
-    return { error: "لم يحصل التصميم بعد على موافقة الإدارة المطلوبة للفرز والطباعة.", status: 409 as const };
+    if (
+      !hasManagementApprovalForSorting(
+        latestRevision.id,
+        decisions,
+        record.item.designType === "ready_to_print",
+      )
+    ) {
+      return { error: "لم يحصل التصميم بعد على موافقة الإدارة المطلوبة للفرز والطباعة.", status: 409 as const };
+    }
+  } else {
+    [directAttachment] = await tx
+      .select()
+      .from(orderAttachments)
+      .where(
+        and(
+          eq(orderAttachments.orderId, record.order.id),
+          eq(orderAttachments.itemId, orderItemId),
+          ne(orderAttachments.objectPath, ""),
+        ),
+      )
+      .orderBy(desc(orderAttachments.createdAt), desc(orderAttachments.id))
+      .limit(1);
+    if (!directAttachment) {
+      return { error: "أرفق ملفاً خاصاً بهذا المنتج قبل إضافته إلى البليت.", status: 409 as const };
+    }
   }
 
-  return { record, latestRevision };
+  return { record, latestRevision, directAttachment };
 }
 
 async function fetchPlateDetail(plateId: number) {
@@ -257,7 +277,7 @@ async function fetchPlateDetail(plateId: number) {
       .innerJoin(orderItems, eq(plateItems.orderItemId, orderItems.id))
       .innerJoin(orders, eq(orderItems.orderId, orders.id))
       .innerJoin(customers, eq(orders.customerId, customers.id))
-      .innerJoin(designRevisions, eq(plateItems.revisionId, designRevisions.id))
+      .leftJoin(designRevisions, eq(plateItems.revisionId, designRevisions.id))
       .innerJoin(orderAttachments, eq(plateItems.attachmentId, orderAttachments.id))
       .where(and(eq(plateItems.plateId, plateId), isNull(plateItems.removedAt)))
       .orderBy(plateItems.addedAt, plateItems.id),
@@ -338,9 +358,11 @@ async function fetchPlateDetail(plateId: number) {
       originalDesignerId: row.item.designerUserId,
       originalDesignerName: row.item.designerUserId
         ? displayUserName(userMap.get(row.item.designerUserId))
-        : "غير معيّن",
-      revisionId: row.revision.id,
-      revisionNumber: row.revision.revisionNumber,
+        : row.item.designRequired
+          ? "غير معيّن"
+          : "لا يتطلب تصميماً",
+      revisionId: row.revision?.id ?? null,
+      revisionNumber: row.revision?.revisionNumber ?? null,
       attachmentId: row.attachment.id,
       fileName: row.attachment.fileName,
       objectPath: row.attachment.objectPath,
@@ -508,7 +530,7 @@ router.get(
     }
 
     const itemIds = activeRows.map((row) => row.item.id);
-    const [revisions, activePlateLinks, designerUsers] = await Promise.all([
+    const [revisions, activePlateLinks, designerUsers, itemAttachments] = await Promise.all([
       db
         .select({
           revision: designRevisions,
@@ -539,6 +561,11 @@ router.get(
             ),
           ),
         ),
+      db
+        .select()
+        .from(orderAttachments)
+        .where(inArray(orderAttachments.itemId, itemIds))
+        .orderBy(desc(orderAttachments.createdAt), desc(orderAttachments.id)),
     ]);
 
     const latestRevisionByItem = new Map<
@@ -548,6 +575,12 @@ router.get(
     for (const row of revisions) {
       if (!latestRevisionByItem.has(row.revision.itemId)) {
         latestRevisionByItem.set(row.revision.itemId, row);
+      }
+    }
+    const directAttachmentByItem = new Map<number, typeof orderAttachments.$inferSelect>();
+    for (const attachment of itemAttachments) {
+      if (attachment.itemId !== null && !directAttachmentByItem.has(attachment.itemId)) {
+        directAttachmentByItem.set(attachment.itemId, attachment);
       }
     }
 
@@ -571,13 +604,21 @@ router.get(
 
     const eligible = activeRows.flatMap((row) => {
       const latest = latestRevisionByItem.get(row.item.id);
-      if (!latest) return [];
-      const decisions = decisionsByRevision.get(latest.revision.id) ?? [];
-      const approved = hasManagementApprovalForSorting(
-        latest.revision.id,
-        decisions,
-        row.item.designType === "ready_to_print",
-      );
+      const directAttachment = row.item.designRequired
+        ? undefined
+        : directAttachmentByItem.get(row.item.id);
+      if (row.item.designRequired && !latest) return [];
+      if (!row.item.designRequired && !directAttachment) return [];
+      const decisions = latest
+        ? decisionsByRevision.get(latest.revision.id) ?? []
+        : [];
+      const approved = row.item.designRequired && latest
+        ? hasManagementApprovalForSorting(
+            latest.revision.id,
+            decisions,
+            row.item.designType === "ready_to_print",
+          )
+        : !row.item.designRequired;
       if (!approved) return [];
       const activePlate = activePlateByItem.get(row.item.id);
       const isAssignedToActivePlate = Boolean(activePlate && activePlate.plateStatus !== "cancelled");
@@ -588,6 +629,8 @@ router.get(
         .reverse()
         .find((d) => d.reviewerType === "management" && d.outcome === "approved");
       const designer = row.item.designerUserId ? designerMap.get(row.item.designerUserId) : null;
+      const sourceAttachment = latest?.attachment ?? directAttachment;
+      if (!sourceAttachment) return [];
 
       return [
         {
@@ -608,9 +651,16 @@ router.get(
           printerType: row.item.printerType,
           templateType: row.item.templateType,
           designType: row.item.designType,
+          sourceKind: latest ? "design_revision" : "direct_attachment",
           originalDesignerId: row.item.designerUserId,
-          originalDesignerName: designer ? displayUserName(designer) : "غير معيّن",
-          approvalStatus: "approved_for_sorting_and_printing",
+          originalDesignerName: designer
+            ? displayUserName(designer)
+            : row.item.designRequired
+              ? "غير معيّن"
+              : "لا يتطلب تصميماً",
+          approvalStatus: latest
+            ? "approved_for_sorting_and_printing"
+            : "direct_file_for_sorting",
           sortingStatus: isAssignedToActivePlate ? "assigned_to_plate" : "available",
           activePlate: isAssignedToActivePlate && activePlate
             ? {
@@ -621,16 +671,29 @@ router.get(
             : null,
           addedToLibraryAt: managementDecision
             ? toIso(managementDecision.createdAt)
-            : toIso(latest.revision.createdAt),
-          latestRevision: {
-            id: latest.revision.id,
-            revisionNumber: latest.revision.revisionNumber,
-            attachmentId: latest.attachment.id,
-            fileName: latest.attachment.fileName,
-            objectPath: latest.attachment.objectPath,
-            contentType: latest.attachment.contentType,
-            fileSize: latest.attachment.fileSize,
-          },
+            : latest
+              ? toIso(latest.revision.createdAt)
+              : toIso(sourceAttachment.createdAt),
+          latestRevision: latest
+            ? {
+                id: latest.revision.id,
+                revisionNumber: latest.revision.revisionNumber,
+                attachmentId: latest.attachment.id,
+                fileName: latest.attachment.fileName,
+                objectPath: latest.attachment.objectPath,
+                contentType: latest.attachment.contentType,
+                fileSize: latest.attachment.fileSize,
+              }
+            : null,
+          sourceAttachment: latest
+            ? null
+            : {
+                id: sourceAttachment.id,
+                fileName: sourceAttachment.fileName,
+                objectPath: sourceAttachment.objectPath,
+                contentType: sourceAttachment.contentType,
+                fileSize: sourceAttachment.fileSize,
+              },
         },
       ];
     });
@@ -864,8 +927,8 @@ router.post(
           await tx.insert(plateItems).values({
             plateId: plate.id,
             orderItemId: itemId,
-            revisionId: eligibility.latestRevision.id,
-            attachmentId: eligibility.latestRevision.attachmentId,
+            revisionId: eligibility.latestRevision?.id ?? null,
+            attachmentId: eligibility.latestRevision?.attachmentId ?? eligibility.directAttachment!.id,
             addedBy: user.id,
           });
           await tx.insert(plateEvents).values({
@@ -1019,8 +1082,8 @@ router.post(
           await tx.insert(plateItems).values({
             plateId: plate.id,
             orderItemId: itemId,
-            revisionId: eligibility.latestRevision.id,
-            attachmentId: eligibility.latestRevision.attachmentId,
+            revisionId: eligibility.latestRevision?.id ?? null,
+            attachmentId: eligibility.latestRevision?.attachmentId ?? eligibility.directAttachment!.id,
             addedBy: user.id,
           });
           await tx.insert(plateEvents).values({
@@ -1535,7 +1598,7 @@ router.get(
       return;
     }
     const itemIds = items.map((i) => i.id);
-    const [revisions, activeLinks] = await Promise.all([
+    const [revisions, activeLinks, itemAttachments] = await Promise.all([
       db
         .select()
         .from(designRevisions)
@@ -1551,6 +1614,10 @@ router.get(
         .from(plateItems)
         .innerJoin(plates, eq(plateItems.plateId, plates.id))
         .where(and(inArray(plateItems.orderItemId, itemIds), isNull(plateItems.removedAt))),
+      db
+        .select({ itemId: orderAttachments.itemId })
+        .from(orderAttachments)
+        .where(and(inArray(orderAttachments.itemId, itemIds), ne(orderAttachments.objectPath, ""))),
     ]);
 
     const latestByItem = new Map<number, typeof designRevisions.$inferSelect>();
@@ -1576,31 +1643,40 @@ router.get(
         .filter((link) => link.plateStatus !== "cancelled")
         .map((link) => [link.orderItemId, link]),
     );
+    const directFileItemIds = new Set(
+      itemAttachments.flatMap(({ itemId }) => itemId === null ? [] : [itemId]),
+    );
 
     res.json(
       items.map((item) => {
         const latest = latestByItem.get(item.id) ?? null;
         const decisions = latest ? decisionsByRev.get(latest.id) ?? [] : [];
-        const managementApproved = hasManagementApprovalForSorting(
-          latest?.id ?? null,
-          decisions,
-          item.designType === "ready_to_print",
-        );
+        const managementApproved = item.designRequired
+          ? hasManagementApprovalForSorting(
+              latest?.id ?? null,
+              decisions,
+              item.designType === "ready_to_print",
+            )
+          : true;
+        const hasDirectFile = directFileItemIds.has(item.id);
         const managementDecision = [...decisions]
           .reverse()
           .find((d) => d.reviewerType === "management" && d.outcome === "approved");
         const activePlate = activePlateByItem.get(item.id) ?? null;
         const eligibleForSorting =
           item.requiresSorting &&
-          !["cancelled", "completed"].includes(item.status) &&
+          !["cancelled", "completed", "delivered"].includes(item.status) &&
           order.statusOverride !== "cancelled" &&
           managementApproved &&
+          (item.designRequired || hasDirectFile) &&
           !activePlate;
 
         return {
           itemId: item.id,
           branchId: order.branchId,
           requiresSorting: item.requiresSorting,
+          designRequired: item.designRequired,
+          hasDirectFile,
           material: item.material,
           materialId: item.materialId,
           printerType: item.printerType,

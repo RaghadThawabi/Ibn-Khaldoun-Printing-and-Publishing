@@ -8,8 +8,10 @@
 import type { AppUser } from './appUser';
 import type { Branch } from './branch';
 import type { Customer } from './customer';
+import type { OrderExceptionStatus } from './orderExceptionStatus';
 import type { OrderSource } from './orderSource';
 import type { OrderStatus } from './orderStatus';
+import type { WorkflowItemSummary } from './workflowItemSummary';
 
 export interface OrderListItem {
   id: number;
@@ -18,9 +20,11 @@ export interface OrderListItem {
   branch: Branch;
   source: OrderSource;
   status: OrderStatus;
+  orderExceptionStatus: OrderExceptionStatus;
   responsibleUser?: AppUser | null;
   /** @nullable */
   requestedDeliveryDate?: Date | null;
   itemCount: number;
+  workflowItems: WorkflowItemSummary[];
   createdAt: Date;
 }

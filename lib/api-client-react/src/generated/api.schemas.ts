@@ -365,6 +365,72 @@ export const OrderStatus = {
   cancelled: 'cancelled',
 } as const;
 
+export type OrderExceptionStatus = typeof OrderExceptionStatus[keyof typeof OrderExceptionStatus];
+
+
+export const OrderExceptionStatus = {
+  none: 'none',
+  on_hold: 'on_hold',
+  cancelled: 'cancelled',
+} as const;
+
+export type ProductWorkflowStatus = typeof ProductWorkflowStatus[keyof typeof ProductWorkflowStatus];
+
+
+export const ProductWorkflowStatus = {
+  new: 'new',
+  awaiting_design: 'awaiting_design',
+  in_design: 'in_design',
+  design_paused: 'design_paused',
+  needs_revision: 'needs_revision',
+  awaiting_customer_approval: 'awaiting_customer_approval',
+  awaiting_technical_approval: 'awaiting_technical_approval',
+  awaiting_management_approval: 'awaiting_management_approval',
+  awaiting_sorting: 'awaiting_sorting',
+  preparing_plate: 'preparing_plate',
+  ready_for_printing: 'ready_for_printing',
+  on_hold: 'on_hold',
+  cancelled: 'cancelled',
+  outside_confirmed_scope: 'outside_confirmed_scope',
+} as const;
+
+export interface ProductWorkflowCounts {
+  /** @minimum 0 */
+  new: number;
+  /** @minimum 0 */
+  awaiting_design: number;
+  /** @minimum 0 */
+  in_design: number;
+  /** @minimum 0 */
+  design_paused: number;
+  /** @minimum 0 */
+  needs_revision: number;
+  /** @minimum 0 */
+  awaiting_customer_approval: number;
+  /** @minimum 0 */
+  awaiting_technical_approval: number;
+  /** @minimum 0 */
+  awaiting_management_approval: number;
+  /** @minimum 0 */
+  awaiting_sorting: number;
+  /** @minimum 0 */
+  preparing_plate: number;
+  /** @minimum 0 */
+  ready_for_printing: number;
+  /** @minimum 0 */
+  on_hold: number;
+  /** @minimum 0 */
+  cancelled: number;
+  /** @minimum 0 */
+  outside_confirmed_scope: number;
+}
+
+export interface WorkflowItemSummary {
+  id: number;
+  productName: string;
+  workflowStatus: ProductWorkflowStatus;
+}
+
 export interface OrderItemInput {
   /**
      * @minLength 1
@@ -448,6 +514,7 @@ export type OrderItem = OrderItemInput & ({
   /** @nullable */
   assignmentNotes: string | null;
   productionStatus: ProductionStatus;
+  workflowStatus?: ProductWorkflowStatus;
   /** @nullable */
   notes?: string | null;
   createdAt: string;
@@ -949,44 +1016,13 @@ export interface OrderListItem {
   branch: Branch;
   source: OrderSource;
   status: OrderStatus;
+  orderExceptionStatus: OrderExceptionStatus;
   responsibleUser?: AppUser | null;
   /** @nullable */
   requestedDeliveryDate?: string | null;
   itemCount: number;
+  workflowItems: WorkflowItemSummary[];
   createdAt: string;
-}
-
-export type ProjectBoardStage = typeof ProjectBoardStage[keyof typeof ProjectBoardStage];
-
-
-export const ProjectBoardStage = {
-  new: 'new',
-  in_design: 'in_design',
-  awaiting_approval: 'awaiting_approval',
-  in_production: 'in_production',
-  ready_for_delivery: 'ready_for_delivery',
-  delivered: 'delivered',
-  on_hold: 'on_hold',
-  cancelled: 'cancelled',
-} as const;
-
-export interface ProjectBoardProgress {
-  /** @minimum 0 */
-  newCount: number;
-  /** @minimum 0 */
-  designCount: number;
-  /** @minimum 0 */
-  awaitingApprovalCount: number;
-  /** @minimum 0 */
-  productionCount: number;
-  /** @minimum 0 */
-  readyCount: number;
-  /** @minimum 0 */
-  deliveredCount: number;
-  /** @minimum 0 */
-  onHoldCount: number;
-  /** @minimum 0 */
-  cancelledCount: number;
 }
 
 export interface ProjectBoardOrder {
@@ -1004,9 +1040,8 @@ export interface ProjectBoardOrder {
   createdAt: string;
   /** @nullable */
   requestedDeliveryDate?: string | null;
-  status: OrderStatus;
-  stage: ProjectBoardStage;
-  progress: ProjectBoardProgress;
+  orderExceptionStatus: OrderExceptionStatus;
+  workflowItems: WorkflowItemSummary[];
   isOverdue: boolean;
 }
 
@@ -1014,13 +1049,12 @@ export interface ProjectBoardSummary {
   /** @minimum 0 */
   totalActiveOrders: number;
   /** @minimum 0 */
-  productionOrders: number;
+  onHoldOrders: number;
   /** @minimum 0 */
-  readyForDeliveryOrders: number;
-  /** @minimum 0 */
-  deliveredOrders: number;
+  cancelledOrders: number;
   /** @minimum 0 */
   overdueOrders: number;
+  productWorkflowCounts: ProductWorkflowCounts;
 }
 
 export interface ProjectBoardResponse {
@@ -1073,6 +1107,14 @@ export interface PossibleDuplicate {
   matchReason: string;
 }
 
+export interface DashboardWorkflowOrder {
+  id: number;
+  orderNumber: string;
+  customerName: string;
+  orderExceptionStatus: OrderExceptionStatus;
+  workflowItems: WorkflowItemSummary[];
+}
+
 export interface DashboardSummary {
   totalOrders: number;
   activeOrders: number;
@@ -1080,6 +1122,8 @@ export interface DashboardSummary {
   readyOrders: number;
   totalCustomers: number;
   totalBranches: number;
+  productWorkflowCounts: ProductWorkflowCounts;
+  workflowOrders: DashboardWorkflowOrder[];
 }
 
 export interface UploadUrlRequest {
@@ -1126,6 +1170,7 @@ branchId?: number;
  */
 responsibleUserId?: string;
 status?: OrderStatus;
+workflowStatus?: ProductWorkflowStatus;
 /**
  * @pattern ^\d{4}-\d{2}-\d{2}$
  */
@@ -1156,6 +1201,7 @@ export type ListOrdersParams = {
 search?: string;
 branchId?: number;
 status?: OrderStatus;
+workflowStatus?: ProductWorkflowStatus;
 source?: OrderSource;
 assignedUserId?: string;
 /**

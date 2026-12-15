@@ -573,7 +573,6 @@ export const plateItems = pgTable(
       .notNull()
       .references(() => orderItems.id, { onDelete: "restrict" }),
     revisionId: integer("revision_id")
-      .notNull()
       .references(() => designRevisions.id, { onDelete: "restrict" }),
     attachmentId: integer("attachment_id")
       .notNull()

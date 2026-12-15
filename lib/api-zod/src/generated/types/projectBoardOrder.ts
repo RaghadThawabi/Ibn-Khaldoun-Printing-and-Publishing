@@ -5,9 +5,8 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
-import type { OrderStatus } from './orderStatus';
-import type { ProjectBoardProgress } from './projectBoardProgress';
-import type { ProjectBoardStage } from './projectBoardStage';
+import type { OrderExceptionStatus } from './orderExceptionStatus';
+import type { WorkflowItemSummary } from './workflowItemSummary';
 
 export interface ProjectBoardOrder {
   id: number;
@@ -24,8 +23,7 @@ export interface ProjectBoardOrder {
   createdAt: Date;
   /** @nullable */
   requestedDeliveryDate?: Date | null;
-  status: OrderStatus;
-  stage: ProjectBoardStage;
-  progress: ProjectBoardProgress;
+  orderExceptionStatus: OrderExceptionStatus;
+  workflowItems: WorkflowItemSummary[];
   isOverdue: boolean;
 }

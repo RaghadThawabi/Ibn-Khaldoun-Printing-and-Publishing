@@ -40,6 +40,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { StaffMultiSelect, type StaffMultiSelectOption } from '@/components/team/staff-multi-select';
 import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
+import { productWorkflowLabels, ProductWorkflowBadge } from '@/lib/product-workflow';
 import { designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus, selectableDesignStatusKeys } from '@/lib/status-labels';
 import '@/index.css';
 
@@ -337,28 +338,33 @@ function GeneralDashboard({ role }: { role: string }) {
   const data = q.data;
   const metrics = [
     ['إجمالي الطلبات', data?.totalOrders, ClipboardList], ['طلبات قيد التنفيذ', data?.activeOrders, Activity],
-    ['بانتظار مسؤول', data?.ordersAwaitingAssignment, UsersRound], ['طلبات جاهزة', data?.readyOrders, PackageCheck],
+    ['بانتظار مسؤول', data?.ordersAwaitingAssignment, UsersRound], ['منتجات جاهزة للطباعة', data?.productWorkflowCounts.ready_for_printing, PackageCheck],
   ] as const;
+  const workflowCounts = data
+    ? (Object.entries(data.productWorkflowCounts) as Array<[keyof typeof data.productWorkflowCounts, number]>)
+        .filter(([, count]) => count > 0)
+    : [];
   return <><PageTitle title="الرئيسية" subtitle="ملخص الطلبات وسير العمل في الفروع." action={canCreateOrder ? <Link href="/orders/new" className="btn btn-primary" data-testid="button-new-order"><Plus size={18} />طلب جديد</Link> : undefined} />
     {q.isLoading ? <div className="metric-grid">{metrics.map(([label]) => <div className="skeleton" key={label} />)}</div> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : <div className="metric-grid">{metrics.map(([label, value, Icon]) => <div className="metric" key={label}><div className="metric-label">{label}<span className="metric-icon"><Icon size={18} /></span></div><div className="metric-value" data-testid={`metric-${label}`}>{value ?? 0}</div></div>)}</div>}
     {!q.isLoading && !q.isError && data && data.totalOrders === 0 && <div className="panel"><Empty title="لا توجد طلبات مسجلة" detail="ستظهر مؤشرات الطلبات هنا بعد تسجيل أول طلب للشركة." action={canCreateOrder ? <Link href="/orders/new" className="btn btn-primary">تسجيل أول طلب</Link> : undefined} /></div>}
     {!q.isLoading && !q.isError && data && <div className="panel" style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}><div style={{ flex: 1, minWidth: 170 }}><div className="metric-label">العملاء المسجلون</div><strong style={{ fontSize: 24 }}>{data.totalCustomers}</strong></div><div style={{ flex: 1, minWidth: 170 }}><div className="metric-label">الفروع النشطة</div><strong style={{ fontSize: 24 }}>{data.totalBranches}</strong></div><Link href="/orders" className="btn btn-quiet">عرض الطلبات <ArrowUpRight size={17} /></Link></div>}
+    {!q.isLoading && !q.isError && data && <section className="panel workflow-count-panel" aria-label="أعداد المنتجات حسب الحالة"><div className="board-section-caption"><div><span className="board-section-mark"><Activity size={16} /></span><div><h2>حالات المنتجات</h2><p>الأعداد تخص المنتجات في الطلبات غير المعلّقة أو الملغاة.</p></div></div></div><div className="workflow-count-grid">{workflowCounts.map(([status, count]) => <div className="workflow-count-item" key={status}><ProductWorkflowBadge status={status as keyof typeof productWorkflowLabels} /><strong>{count}</strong></div>)}{!workflowCounts.length && <span className="board-no-products">لا توجد منتجات في الطلبات النشطة.</span>}</div></section>}
+    {!q.isLoading && !q.isError && data && data.workflowOrders.length > 0 && <section className="panel workflow-order-panel"><div className="board-section-caption"><div><span className="board-section-mark"><ClipboardList size={16} /></span><div><h2>حالة كل منتج حسب الطلب</h2><p>تظهر المنتجات بحالاتها الفردية دون دمجها في حالة واحدة للطلب.</p></div></div><span className="board-count">{data.workflowOrders.length} طلب</span></div><div className="workflow-order-list">{data.workflowOrders.map(order => <div className="workflow-order-row" key={order.id}><div className="workflow-order-head"><Link href={`/orders/${order.id}`} className="workflow-order-number">{order.orderNumber}</Link><strong>{order.customerName}</strong>{order.orderExceptionStatus !== 'none' && <span className={`badge ${order.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{order.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span>}</div><div className="workflow-product-list">{order.workflowItems.map(item => <div className="workflow-product-row" key={item.id}><span>{item.productName}</span><ProductWorkflowBadge status={item.workflowStatus} /></div>)}{!order.workflowItems.length && <span className="board-no-products">لا توجد منتجات مسجلة.</span>}</div></div>)}</div></section>}
   </>;
 }
 function Orders() {
   const [search, setSearch] = useState('');
   const [, setLocation] = useLocation();
-  const [status, setStatus] = useState('');
+  const [workflowStatus, setWorkflowStatus] = useState('');
   const profile = useGetMyAppProfile();
   const canCreateOrder = ['admin', 'manager', 'order_reception'].includes(profile.data?.user?.role || '');
   const canUseBoard = ['admin', 'manager'].includes(profile.data?.user?.role || '');
-  const params = useMemo(() => ({ search: search || undefined, status: status ? status as never : undefined, limit: 100 }), [search, status]);
+  const params = useMemo(() => ({ search: search || undefined, workflowStatus: workflowStatus ? workflowStatus as never : undefined, limit: 100 }), [search, workflowStatus]);
   const q = useListOrders(params);
-  const statusOptions = ['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled'];
-  return <><PageTitle title="الطلبات" subtitle="ابحث عن طلب وتابع حالته والمسؤول عنه." action={<div className="inline">{canUseBoard && <Link href="/orders/board" className="btn btn-outline" data-testid="link-orders-board">لوحة متابعة الطلبات</Link>}{canCreateOrder ? <Link href="/orders/new" className="btn btn-primary" data-testid="button-new-order"><Plus size={18} />طلب جديد</Link> : undefined}</div>} />
-    <div className="toolbar"><div style={{ position: 'relative', flex: 1 }}><Search size={18} style={{ position: 'absolute', right: 13, top: 14, color: '#758480' }} /><input className="input" style={{ paddingRight: 40 }} placeholder="رقم الطلب أو اسم العميل" value={search} onChange={e => setSearch(e.target.value)} data-testid="input-search-orders" /></div><select className="select" style={{ maxWidth: 230 }} value={status} onChange={e => setStatus(e.target.value)} data-testid="select-order-status"><option value="">كل الحالات</option>{statusOptions.map(s => <option value={s} key={s}>{displayStatus(s)}</option>)}</select></div>
-    {q.isLoading ? <Busy /> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : !q.data?.length ? <div className="panel"><Empty title={search || status ? 'لا توجد نتائج مطابقة' : 'لا توجد طلبات حتى الآن'} detail={search || status ? 'جرّب تغيير كلمات البحث أو حالة الطلب.' : 'سيظهر هنا كل طلب جديد يتم تسجيله في النظام.'} action={canCreateOrder && !search && !status ? <Link href="/orders/new" className="btn btn-primary">إنشاء طلب</Link> : undefined} /></div> :
-      <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>الحالة</th><th>المسؤول</th><th>موعد التسليم</th></tr></thead><tbody>{q.data.map(o => <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><span className={statusClass(o.status)}>{displayStatus(o.status)}</span></td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td></tr>)}</tbody></table></div>}
+  return <><PageTitle title="الطلبات" subtitle="تابع حالة كل منتج داخل الطلب، مع بقاء تعليق الطلب أو إلغائه كاستثناء منفصل." action={<div className="inline">{canUseBoard && <Link href="/orders/board" className="btn btn-outline" data-testid="link-orders-board">لوحة متابعة الطلبات</Link>}{canCreateOrder ? <Link href="/orders/new" className="btn btn-primary" data-testid="button-new-order"><Plus size={18} />طلب جديد</Link> : undefined}</div>} />
+    <div className="toolbar"><div style={{ position: 'relative', flex: 1 }}><Search size={18} style={{ position: 'absolute', right: 13, top: 14, color: '#758480' }} /><input className="input" style={{ paddingRight: 40 }} placeholder="رقم الطلب أو اسم العميل" value={search} onChange={e => setSearch(e.target.value)} data-testid="input-search-orders" /></div><select className="select" style={{ maxWidth: 280 }} value={workflowStatus} onChange={e => setWorkflowStatus(e.target.value)} data-testid="select-order-status"><option value="">كل حالات المنتجات</option>{Object.entries(productWorkflowLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div>
+    {q.isLoading ? <Busy /> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : !q.data?.length ? <div className="panel"><Empty title={search || workflowStatus ? 'لا توجد نتائج مطابقة' : 'لا توجد طلبات حتى الآن'} detail={search || workflowStatus ? 'جرّب تغيير كلمات البحث أو حالة المنتج.' : 'سيظهر هنا كل طلب جديد يتم تسجيله في النظام.'} action={canCreateOrder && !search && !workflowStatus ? <Link href="/orders/new" className="btn btn-primary">إنشاء طلب</Link> : undefined} /></div> :
+      <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>حالة المنتجات</th><th>المسؤول</th><th>الموعد المطلوب</th></tr></thead><tbody>{q.data.map(o => <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}{o.orderExceptionStatus !== 'none' && <div><span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span></div>}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><div className="workflow-product-list">{o.workflowItems.map(item => <div className="workflow-product-row" key={item.id}><span>{item.productName}</span><ProductWorkflowBadge status={item.workflowStatus} /></div>)}{!o.workflowItems.length && <span className="board-no-products">لا توجد منتجات.</span>}</div></td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td></tr>)}</tbody></table></div>}
   </>;
 }
 type ItemDraft = { productName: string; quantity: string; unit: string; specifications: string; dimensions: string; material: string; requiresSorting: boolean; printerType: string; templateType: string; designType: 'new_design' | 'modification' | 'ready_to_print' | ''; designBrief: string; customerRequirements: string; designInternalNotes: string; requiredCapabilityIds: number[]; files: File[] };
@@ -447,15 +453,21 @@ function NewOrder() {
         <div className="field"><label htmlFor={`select-design-type-${i}`}>نوع التصميم</label><select id={`select-design-type-${i}`} className="select" value={it.designType} onChange={e => setItems(items.map((x, n) => {
           if (n !== i) return x;
           const designType = e.target.value as ItemDraft['designType'];
-          return designType ? { ...x, designType } : { ...x, designType, requiredCapabilityIds: [], files: [] };
+          const changedDesignRequirement = Boolean(x.designType) !== Boolean(designType);
+          return {
+            ...x,
+            designType,
+            requiredCapabilityIds: designType ? x.requiredCapabilityIds : [],
+            ...(changedDesignRequirement ? { files: [] } : {}),
+          };
         }))} data-testid={`select-item-design-type-${i}`}><option value="">لا يتطلب تصميماً</option><option value="new_design">تصميم جديد</option><option value="modification">تعديل تصميم</option><option value="ready_to_print">جاهز للطباعة</option></select></div>
         {it.designType && <div className="field"><label htmlFor={`select-item-capabilities-${i}`}>المهارات المطلوبة (اختياري)</label><select id={`select-item-capabilities-${i}`} multiple className="select capability-select" value={it.requiredCapabilityIds.map(String)} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, requiredCapabilityIds: Array.from(e.target.selectedOptions, option => Number(option.value)) } : x))} data-testid={`select-item-capabilities-${i}`}>{(capabilities.data || []).filter(capability => capability.isActive).map(capability => <option value={capability.id} key={capability.id}>{capability.name} · {capability.category === 'skill' ? 'مهارة' : 'تخصص'}</option>)}</select><small>يمكن اختيار أكثر من مهارة بالضغط المطوّل أو باستخدام Ctrl/⌘.</small></div>}
         {it.designType && <>
           <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor={`input-item-design-brief-${i}`}>ملخص التصميم والتعليمات</label><textarea id={`input-item-design-brief-${i}`} className="textarea" value={it.designBrief} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, designBrief: e.target.value } : x))} data-testid={`input-item-design-brief-${i}`} /></div>
           <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor={`input-item-customer-requirements-${i}`}>متطلبات العميل</label><textarea id={`input-item-customer-requirements-${i}`} className="textarea" value={it.customerRequirements} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, customerRequirements: e.target.value } : x))} data-testid={`input-item-customer-requirements-${i}`} /></div>
           <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor={`input-item-internal-notes-${i}`}>ملاحظات داخلية للتصميم</label><textarea id={`input-item-internal-notes-${i}`} className="textarea" value={it.designInternalNotes} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, designInternalNotes: e.target.value } : x))} data-testid={`input-item-internal-notes-${i}`} /></div>
-          <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor={`input-item-reference-files-${i}`}>مراجع هذا المنتج</label><input id={`input-item-reference-files-${i}`} type="file" multiple className="input" onChange={e => setItems(items.map((x, n) => n === i ? { ...x, files: Array.from(e.target.files || []) } : x))} data-testid={`input-item-reference-files-${i}`} /><small>تُربط الملفات بهذا المنتج بعد حفظ الطلب.</small>{it.files.length > 0 && <div className="item-file-list">{it.files.map((file, index) => <span key={`${file.name}-${index}`}>{file.name}</span>)}</div>}</div>
         </>}
+        <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor={`input-item-reference-files-${i}`}>{it.designType ? 'مراجع هذا المنتج' : it.requiresSorting ? 'ملف جاهز للفرز والطباعة' : 'ملف جاهز للطباعة المباشرة'}</label><input id={`input-item-reference-files-${i}`} type="file" multiple className="input" onChange={e => setItems(items.map((x, n) => n === i ? { ...x, files: Array.from(e.target.files || []) } : x))} data-testid={`input-item-reference-files-${i}`} /><small>{it.designType ? 'تُربط الملفات بهذا المنتج بعد حفظ الطلب.' : 'أرفق الملف النهائي الخاص بهذا المنتج؛ لا تُستخدم ملفات الطلب العامة لإثبات جاهزيته للطباعة.'}</small>{it.files.length > 0 && <div className="item-file-list">{it.files.map((file, index) => <span key={`${file.name}-${index}`}>{file.name}</span>)}</div>}</div>
       </div></div>)}
       <div className="field"><label>ملاحظات عامة</label><textarea className="textarea" value={notes} onChange={e => setNotes(e.target.value)} /></div>
       <div className="field"><label>الملفات الأصلية</label><input type="file" multiple className="input" onChange={e => setFiles(Array.from(e.target.files || []))} data-testid="input-order-files" /><small style={{ color: '#718080' }}>تُرفع الملفات إلى التخزين الخاص ثم تُربط بالطلب بعد حفظه.</small></div>
@@ -482,7 +494,7 @@ function AttachmentLink({ attachment }: { attachment: { objectPath: string; file
   };
   return <button className="btn btn-outline" onClick={download} disabled={q.isLoading} data-testid={`button-file-${attachment.fileName}`}>{q.isLoading ? <LoaderCircle size={16} /> : <ArrowDownToLine size={16} />}{attachment.fileName}</button>;
 }
-function AttachmentUploader({ orderId, itemId, itemName, onUploaded }: { orderId: number; itemId?: number; itemName?: string; onUploaded: () => Promise<void> }) {
+function AttachmentUploader({ orderId, itemId, itemName, label, helperText, onUploaded }: { orderId: number; itemId?: number; itemName?: string; label?: string; helperText?: string; onUploaded: () => Promise<void> }) {
   const attachmentKey = itemId ? `item-${itemId}` : `order-${orderId}`;
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState('');
@@ -510,7 +522,7 @@ function AttachmentUploader({ orderId, itemId, itemName, onUploaded }: { orderId
   };
   const busy = requestUpload.isPending || attach.isPending;
   return <form onSubmit={save} style={{ marginTop: 16 }}>
-    <div className="field"><label htmlFor={`attachment-${attachmentKey}`}>{itemId ? `إضافة مرجع إلى ${itemName || 'هذا المنتج'}` : 'إضافة ملف أصلي'}</label><input id={`attachment-${attachmentKey}`} type="file" className="input" onChange={e => setFile(e.target.files?.[0] || null)} data-testid={`input-attach-${attachmentKey}`} /><small style={{ color: '#718080' }}>ملف خاص بهذا {itemId ? 'المنتج' : 'الطلب'}، بحد أقصى 25 ميغابايت.</small></div>
+    <div className="field"><label htmlFor={`attachment-${attachmentKey}`}>{label || (itemId ? `إضافة مرجع إلى ${itemName || 'هذا المنتج'}` : 'إضافة ملف أصلي')}</label><input id={`attachment-${attachmentKey}`} type="file" className="input" onChange={e => setFile(e.target.files?.[0] || null)} data-testid={`input-attach-${attachmentKey}`} /><small style={{ color: '#718080' }}>{helperText || `ملف خاص بهذا ${itemId ? 'المنتج' : 'الطلب'}، بحد أقصى 25 ميغابايت.`}</small></div>
     {error && <p role="alert" style={{ color: '#a64434' }} data-testid={`error-attachment-${attachmentKey}`}>{error}</p>}
     <button className="btn btn-quiet" type="submit" disabled={!file || busy} data-testid={`button-attach-${attachmentKey}`}>{busy ? <LoaderCircle size={17} className="animate-spin" /> : <Upload size={17} />}رفع الملف وإرفاقه</button>
   </form>;
@@ -702,11 +714,12 @@ function OrderDetail() {
         <section className="panel">
           <div className="inline" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
             <h2 style={{ margin: 0, fontSize: 20 }}>ملخص الطلب</h2>
-            <span className={statusClass(o.status)}>{displayStatus(o.status)}</span>
+            {o.orderExceptionStatus !== 'none' && <span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span>}
           </div>
           <div className="meta-row"><span>العميل</span><strong>{o.customer.name}</strong></div>
           <div className="meta-row"><span>الفرع</span><strong>{o.branch.name}</strong></div>
           <div className="meta-row"><span>مصدر الطلب</span><strong>{displayStatus(o.source)} {o.sourceDetails || ''}</strong></div>
+          <div className="workflow-count-grid order-workflow-counts">{Object.entries(o.items.reduce((counts, item) => { const status = item.workflowStatus || 'new'; counts[status] = (counts[status] || 0) + 1; return counts; }, {} as Record<string, number>)).map(([status, count]) => <div className="workflow-count-item" key={status}><ProductWorkflowBadge status={status as keyof typeof productWorkflowLabels} /><strong>{count}</strong></div>)}</div>
           <div className="form-grid" style={{ marginTop: 12 }}>
             {canAssignOrder ? <div className="field">
               <label htmlFor="select-order-owner">المسؤول عن الطلب</label>
@@ -783,7 +796,7 @@ function OrderDetail() {
             const itemAttachments = o.attachments.filter(attachment => attachment.itemId === item.id);
             return <div className="item-form" key={item.id}>
               <div className="inline" style={{ justifyContent: 'space-between' }}>
-                <strong>{item.productName}</strong><span className={statusClass(item.status)}>{displayStageStatus(productStatusLabels, item.status)}</span>
+                <strong>{item.productName}</strong><ProductWorkflowBadge status={item.workflowStatus || 'new'} testId={`workflow-status-item-${item.id}`} />
               </div>
               <div className="meta-row"><span>الكمية</span><strong>{item.quantity} {item.unit || ''}</strong></div>
               {item.dimensions && <div className="meta-row"><span>المقاس</span><strong>{item.dimensions}</strong></div>}
@@ -802,7 +815,8 @@ function OrderDetail() {
                 <div className="design-copy"><span>مراجع مرتبطة بهذا المنتج</span>{itemAttachments.length ? <div className="inline">{itemAttachments.map(attachment => <AttachmentLink key={attachment.id} attachment={attachment} />)}</div> : <small>لا توجد مراجع خاصة بهذا المنتج.</small>}</div>
                 <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} onUploaded={invalidate} />
                 </>}
-                {!item.designType && itemAttachments.length > 0 && <div className="design-copy"><span>ملفات مرتبطة بهذا المنتج</span><div className="inline">{itemAttachments.map(attachment => <AttachmentLink key={attachment.id} attachment={attachment} />)}</div></div>}
+                {!item.designType && itemAttachments.length > 0 && <div className="design-copy"><span>{item.requiresSorting ? 'ملف المصدر المرتبط بالفرز' : 'ملفات مرتبطة بهذا المنتج'}</span><div className="inline">{itemAttachments.map(attachment => <AttachmentLink key={attachment.id} attachment={attachment} />)}</div></div>}
+                {!item.designType && <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} label={item.requiresSorting ? 'إرفاق ملف جاهز للفرز والطباعة' : 'إرفاق ملف جاهز للطباعة المباشرة'} helperText="يجب أن يكون الملف خاصاً بهذا المنتج؛ لا تستخدم مرفقاً عاماً للطلب." onUploaded={invalidate} />}
               </div>
               <div className="meta-row"><span>أولوية الإسناد</span><strong>{({ low: 'منخفضة', normal: 'عادية', high: 'عالية', urgent: 'عاجلة' } as Record<string, string>)[item.assignmentPriority] || item.assignmentPriority}</strong></div>
               <div className="meta-row"><span>موعد إنجاز التصميم</span><strong>{niceDate(item.assignmentDueDate)}</strong></div>
