@@ -35,6 +35,7 @@ export const appUsers = pgTable(
   "app_users",
   {
     id: text("id").primaryKey(),
+    clerkUserId: text("clerk_user_id"),
     email: varchar("email", { length: 320 }).notNull(),
     firstName: varchar("first_name", { length: 120 }),
     lastName: varchar("last_name", { length: 120 }),
@@ -43,7 +44,10 @@ export const appUsers = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (table) => [uniqueIndex("app_users_email_lower_uq").on(sql`lower(${table.email})`)],
+  (table) => [
+    uniqueIndex("app_users_email_lower_uq").on(sql`lower(${table.email})`),
+    uniqueIndex("app_users_clerk_user_id_uq").on(table.clerkUserId),
+  ],
 );
 
 export const userBranches = pgTable(

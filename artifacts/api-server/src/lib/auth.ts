@@ -1,6 +1,6 @@
 import { clerkClient, getAuth } from "@clerk/express";
 import type { NextFunction, Request, Response } from "express";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   appUsers,
   branches,
@@ -9,6 +9,10 @@ import {
   userBranches,
   userInvitations,
 } from "@workspace/db";
+import {
+  resolveAuthenticatedStaffIdentity,
+  type ClerkIdentityProfile,
+} from "./authIdentityLinking";
 
 export type AppRole =
   | "admin"
@@ -44,8 +48,6 @@ declare global {
   }
 }
 
-const normaliseEmail = (email: string) => email.trim().toLocaleLowerCase("en-US");
-
 async function getBranchIds(userId: string): Promise<number[]> {
   const rows = await db
     .select({ branchId: userBranches.branchId })
@@ -58,10 +60,14 @@ async function readAppUser(userId: string): Promise<ActiveAppUser | null> {
   const [profile] = await db.select().from(appUsers).where(eq(appUsers.id, userId)).limit(1);
   if (!profile) return null;
   return {
-    ...profile,
+    id: profile.id,
+    email: profile.email,
+    firstName: profile.firstName,
+    lastName: profile.lastName,
     role: profile.role as AppRole,
     status: profile.status as ActiveAppUser["status"],
     branchIds: await getBranchIds(userId),
+    createdAt: profile.createdAt,
   };
 }
 
@@ -76,64 +82,53 @@ async function hasAdministrator(): Promise<boolean> {
 
 async function clerkIdentity(userId: string) {
   const user = await clerkClient.users.getUser(userId);
-  const email =
-    user.emailAddresses.find((entry) => entry.id === user.primaryEmailAddressId)
-      ?.emailAddress ?? user.emailAddresses[0]?.emailAddress;
-  if (!email) {
-    throw new Error("The signed-in account does not have an email address.");
-  }
   return {
-    email: normaliseEmail(email),
+    emailAddresses: user.emailAddresses.map((entry) => ({
+      emailAddress: entry.emailAddress,
+      verification: { status: entry.verification?.status ?? "unverified" },
+    })),
     firstName: user.firstName,
     lastName: user.lastName,
   };
 }
 
-async function provisionFromInvite(
-  userId: string,
-  identity: Awaited<ReturnType<typeof clerkIdentity>>,
-): Promise<void> {
-  const configuredAdminEmail = process.env.INITIAL_ADMIN_EMAIL
-    ? normaliseEmail(process.env.INITIAL_ADMIN_EMAIL)
-    : "";
+async function provisionFromInvitation(
+  clerkUserId: string,
+  verifiedEmails: string[],
+  identity: ClerkIdentityProfile,
+): Promise<typeof appUsers.$inferSelect | null> {
+  const invitationRows = (
+    await Promise.all(
+      verifiedEmails.map((email) =>
+        db
+          .select()
+          .from(userInvitations)
+          .where(sql`lower(${userInvitations.email}) = ${email}`)
+          .limit(1),
+      ),
+    )
+  ).flat();
+  const invitationsById = new Map(invitationRows.map((invite) => [invite.id, invite]));
+  if (invitationsById.size !== 1) return null;
 
-  if (configuredAdminEmail && identity.email === configuredAdminEmail) {
-    await db
-      .insert(appUsers)
-      .values({
-        id: userId,
-        email: identity.email,
-        firstName: identity.firstName,
-        lastName: identity.lastName,
-        role: "admin",
-        status: "active",
-      })
-      .onConflictDoNothing();
-    return;
-  }
-
-  const [invite] = await db
-    .select()
-    .from(userInvitations)
-    .where(sql`lower(${userInvitations.email}) = ${identity.email}`)
-    .limit(1);
-  if (!invite) return;
-
-  await db.transaction(async (tx) => {
+  const invite = invitationsById.values().next().value;
+  if (!invite) return null;
+  return db.transaction(async (tx) => {
     const [created] = await tx
       .insert(appUsers)
       .values({
-        id: userId,
-        email: identity.email,
+        id: clerkUserId,
+        clerkUserId,
+        email: invite.email,
         firstName: identity.firstName,
         lastName: identity.lastName,
         role: invite.role,
         status: "active",
       })
       .onConflictDoNothing()
-      .returning({ id: appUsers.id });
+      .returning();
 
-    if (!created) return;
+    if (!created) return null;
     const assignedBranches = await tx
       .select({ branchId: invitationBranches.branchId })
       .from(invitationBranches)
@@ -141,11 +136,36 @@ async function provisionFromInvite(
     if (assignedBranches.length) {
       await tx
         .insert(userBranches)
-        .values(assignedBranches.map(({ branchId }) => ({ userId, branchId })))
+        .values(assignedBranches.map(({ branchId }) => ({ userId: clerkUserId, branchId })))
         .onConflictDoNothing();
     }
     await tx.delete(userInvitations).where(eq(userInvitations.id, invite.id));
+    return created;
   });
+}
+
+async function claimClerkUserId(
+  staffUserId: string,
+  clerkUserId: string,
+): Promise<typeof appUsers.$inferSelect | null> {
+  try {
+    const [claimed] = await db
+      .update(appUsers)
+      .set({ clerkUserId, updatedAt: new Date() })
+      .where(and(eq(appUsers.id, staffUserId), isNull(appUsers.clerkUserId)))
+      .returning();
+    if (claimed) return claimed;
+
+    const [current] = await db
+      .select()
+      .from(appUsers)
+      .where(eq(appUsers.id, staffUserId))
+      .limit(1);
+    return current?.clerkUserId === clerkUserId ? current : null;
+  } catch (error) {
+    if ((error as { code?: string }).code === "23505") return null;
+    throw error;
+  }
 }
 
 export async function loadAppProfile(
@@ -154,13 +174,47 @@ export async function loadAppProfile(
   const userId = getAuth(req).userId;
   if (!userId) throw new Error("AUTH_REQUIRED");
 
-  let profile = await readAppUser(userId);
-  if (!profile) {
-    const identity = await clerkIdentity(userId);
-    await provisionFromInvite(userId, identity);
-    profile = await readAppUser(userId);
+  const resolution = await resolveAuthenticatedStaffIdentity(
+    userId,
+    () => clerkIdentity(userId),
+    {
+      findByClerkUserId: async (clerkUserId) => {
+        const [user] = await db
+          .select()
+          .from(appUsers)
+          .where(eq(appUsers.clerkUserId, clerkUserId))
+          .limit(1);
+        return user ?? null;
+      },
+      findByLegacyId: async (clerkUserId) => {
+        const [user] = await db
+          .select()
+          .from(appUsers)
+          .where(eq(appUsers.id, clerkUserId))
+          .limit(1);
+        return user ?? null;
+      },
+      findByEmail: async (email) =>
+        db
+          .select()
+          .from(appUsers)
+          .where(sql`lower(${appUsers.email}) = ${email}`),
+      claimClerkUserId,
+      provisionFromInvitation,
+    },
+  );
+  if (
+    resolution.kind !== "matched" &&
+    resolution.kind !== "not_found"
+  ) {
+    req.log.warn(
+      { identityResolution: resolution.kind },
+      "Could not safely link the signed-in identity to a staff record",
+    );
   }
 
+  const profile =
+    resolution.kind === "matched" ? await readAppUser(resolution.user.id) : null;
   const administratorExists = await hasAdministrator();
   if (!profile) {
     return {
