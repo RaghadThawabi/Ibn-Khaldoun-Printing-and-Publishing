@@ -38,6 +38,18 @@ export class ObjectNotFoundError extends Error {
   }
 }
 
+function qualifyBucketPath(rawPath: string): string {
+  const trimmed = rawPath.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  const segments = normalized.slice(1).split('/').filter(Boolean);
+  const defaultBucketId = (process.env.DEFAULT_OBJECT_STORAGE_BUCKET_ID || '').trim();
+  if (segments.length === 1 && defaultBucketId && segments[0] !== defaultBucketId) {
+    return `/${defaultBucketId}/${segments[0]}`;
+  }
+  return normalized;
+}
+
 export class ObjectStorageService {
   constructor() {}
 
@@ -47,7 +59,7 @@ export class ObjectStorageService {
       new Set(
         pathsStr
           .split(',')
-          .map((path) => path.trim())
+          .map((path) => qualifyBucketPath(path))
           .filter((path) => path.length > 0),
       ),
     );
@@ -61,7 +73,7 @@ export class ObjectStorageService {
   }
 
   getPrivateObjectDir(): string {
-    const dir = process.env.PRIVATE_OBJECT_DIR || '';
+    const dir = qualifyBucketPath(process.env.PRIVATE_OBJECT_DIR || '');
     if (!dir) {
       throw new Error(
         "PRIVATE_OBJECT_DIR not set. Create a bucket in 'Object Storage' " +
