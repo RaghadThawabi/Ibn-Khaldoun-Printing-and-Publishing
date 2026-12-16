@@ -3,6 +3,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownToLine, CheckCircle2, ClipboardCheck, RotateCcw } from "lucide-react";
 import { Link } from "wouter";
 import {
+  getGetDashboardSummaryQueryKey,
+  getGetOrderQueryKey,
+  getListOrdersQueryKey,
+} from "@workspace/api-client-react";
+import { DESIGNER_DASHBOARD_QUERY_KEY } from "@/components/designer-dashboard";
+import {
   prepressFetch,
   storageDownloadUrl,
   type ApprovalQueueItem,
@@ -53,6 +59,11 @@ export default function PrepressApprovalsPage() {
         qc.invalidateQueries({ queryKey: ["prepress-approval-queue"] }),
         qc.invalidateQueries({ queryKey: ["prepress-library"] }),
         qc.invalidateQueries({ queryKey: ["designer-tasks-archive"] }),
+        qc.invalidateQueries({ queryKey: ["prepress-order-items-status", item.orderId] }),
+        qc.invalidateQueries({ queryKey: getGetOrderQueryKey(item.orderId) }),
+        qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+        qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
+        qc.invalidateQueries({ queryKey: DESIGNER_DASHBOARD_QUERY_KEY }),
       ]);
       setFeedback({
         kind: "success",

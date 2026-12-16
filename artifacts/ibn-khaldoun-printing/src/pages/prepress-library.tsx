@@ -2,7 +2,14 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownToLine, Check, Layers, Plus, Search, Sparkles } from "lucide-react";
 import { Link, useLocation } from "wouter";
-import { useGetMyAppProfile, useListBranches } from "@workspace/api-client-react";
+import {
+  getGetDashboardSummaryQueryKey,
+  getGetOrderQueryKey,
+  getListOrdersQueryKey,
+  useGetMyAppProfile,
+  useListBranches,
+} from "@workspace/api-client-react";
+import { DESIGNER_DASHBOARD_QUERY_KEY } from "@/components/designer-dashboard";
 import {
   prepressFetch,
   storageDownloadUrl,
@@ -99,10 +106,18 @@ export default function PrepressLibraryPage() {
         method: "POST",
         body: JSON.stringify({ itemIds: selectedIds }),
       });
+      const affectedOrderIds = [...new Set(selectedItems.map((entry) => entry.orderId))];
       setSelectedIds([]);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["prepress-library"] }),
         qc.invalidateQueries({ queryKey: ["prepress-plates"] }),
+        qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+        qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
+        qc.invalidateQueries({ queryKey: DESIGNER_DASHBOARD_QUERY_KEY }),
+        ...affectedOrderIds.flatMap((orderId) => [
+          qc.invalidateQueries({ queryKey: getGetOrderQueryKey(orderId) }),
+          qc.invalidateQueries({ queryKey: ["prepress-order-items-status", orderId] }),
+        ]),
       ]);
       setFeedback({ kind: "success", text: "تمت إضافة المنتجات المختارة إلى البليت بنجاح." });
     } catch (err) {
@@ -135,10 +150,18 @@ export default function PrepressLibraryPage() {
           itemIds: selectedIds,
         }),
       });
+      const affectedOrderIds = [...new Set(selectedItems.map((entry) => entry.orderId))];
       setSelectedIds([]);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["prepress-library"] }),
         qc.invalidateQueries({ queryKey: ["prepress-plates"] }),
+        qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+        qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
+        qc.invalidateQueries({ queryKey: DESIGNER_DASHBOARD_QUERY_KEY }),
+        ...affectedOrderIds.flatMap((orderId) => [
+          qc.invalidateQueries({ queryKey: getGetOrderQueryKey(orderId) }),
+          qc.invalidateQueries({ queryKey: ["prepress-order-items-status", orderId] }),
+        ]),
       ]);
       setLocation(`/prepress/plates?plateId=${created.id}`);
     } catch (err) {

@@ -233,6 +233,53 @@ test("sorting products progress through plate preparation and stop at print read
   }
 });
 
+test("active plate status takes precedence over historical approval gaps without allowing unplated items to skip approvals", () => {
+  const prePolicyHistoricalPlatedItem = {
+    ...base,
+    itemStatus: "in_progress",
+    designStatus: "approved",
+    requiresSorting: true,
+    decisions: [
+      { reviewerType: "management", outcome: "approved" },
+      { reviewerType: "technical", outcome: "approved" },
+    ],
+  };
+
+  // Without an active plate, missing customer approval still cannot skip ahead to awaiting_sorting.
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...prePolicyHistoricalPlatedItem,
+      activePlateStatus: null,
+    }),
+    "awaiting_customer_approval",
+  );
+
+  // Once actively linked to a plate, the product reflects the plate's stage rather than reverting to awaiting_customer_approval.
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...prePolicyHistoricalPlatedItem,
+      activePlateStatus: "preparing",
+    }),
+    "preparing_plate",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...prePolicyHistoricalPlatedItem,
+      activePlateStatus: "ready_for_printing",
+    }),
+    "ready_for_printing",
+  );
+  // Terminal/hold item statuses still take precedence even when linked to a plate.
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...prePolicyHistoricalPlatedItem,
+      itemStatus: "cancelled",
+      activePlateStatus: "ready_for_printing",
+    }),
+    "cancelled",
+  );
+});
+
 test("no-design direct printing requires an item-specific source file", () => {
   const directProduct = {
     ...base,

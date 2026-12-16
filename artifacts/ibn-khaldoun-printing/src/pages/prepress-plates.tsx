@@ -11,7 +11,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { Link } from "wouter";
-import { useGetMyAppProfile, useListBranches } from "@workspace/api-client-react";
+import {
+  getGetDashboardSummaryQueryKey,
+  getGetOrderQueryKey,
+  getListOrdersQueryKey,
+  useGetMyAppProfile,
+  useListBranches,
+} from "@workspace/api-client-react";
+import { DESIGNER_DASHBOARD_QUERY_KEY } from "@/components/designer-dashboard";
 import {
   plateStatusBadgeClass,
   plateStatusLabels,
@@ -118,11 +125,19 @@ export default function PrepressPlatesPage() {
   }, [plate]);
 
   const refreshAll = async () => {
+    const affectedOrderIds = [...new Set((plate?.items ?? []).map((item) => item.orderId))];
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["prepress-plates"] }),
       qc.invalidateQueries({ queryKey: ["prepress-plate-detail", selectedPlateId] }),
       qc.invalidateQueries({ queryKey: ["prepress-library"] }),
       qc.invalidateQueries({ queryKey: ["prepress-materials"] }),
+      qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+      qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
+      qc.invalidateQueries({ queryKey: DESIGNER_DASHBOARD_QUERY_KEY }),
+      ...affectedOrderIds.flatMap((orderId) => [
+        qc.invalidateQueries({ queryKey: getGetOrderQueryKey(orderId) }),
+        qc.invalidateQueries({ queryKey: ["prepress-order-items-status", orderId] }),
+      ]),
     ]);
   };
 

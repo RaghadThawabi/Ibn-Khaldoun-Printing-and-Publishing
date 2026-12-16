@@ -77,6 +77,14 @@ export function calculateProductWorkflowStatus(
   // Preserve explicit legacy terminal records without inventing any downstream stage.
   if (input.itemStatus === "delivered") return "outside_confirmed_scope";
 
+  // An active non-cancelled plate link is authoritative proof that a sorting
+  // product has already passed sorting-library entry into plate preparation or readiness.
+  if (input.requiresSorting && input.activePlateStatus) {
+    if (input.activePlateStatus === "preparing") return "preparing_plate";
+    // Printing events are intentionally capped at the last confirmed prepress stage.
+    return "ready_for_printing";
+  }
+
   if (input.designRequired) {
     if (
       input.pausedTask &&

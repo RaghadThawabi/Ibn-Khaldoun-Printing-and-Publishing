@@ -1315,4 +1315,246 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(legacyMgrSummary.data.totalBranches, adminSummary.data.totalBranches);
     assert.equal(legacyMgrSummary.data.totalOrders, adminSummary.data.totalOrders);
   });
+
+  await t.test("synchronizes authoritative product workflow status across orders, details, and dashboards through sorting library and plate readiness", async () => {
+    await cleanupAll();
+    const fixture = await setupFixture();
+    const { users, branchA, customer1 } = fixture;
+
+    const assertSyncedStatus = async (orderId, itemId, expectedStatus, label) => {
+      const [orderDetailRes, orderListRes, dashboardRes] = await Promise.all([
+        request(users.admin.id, "GET", `/orders/${orderId}`),
+        request(users.admin.id, "GET", "/orders"),
+        request(users.admin.id, "GET", "/dashboard/summary"),
+      ]);
+      assert.equal(orderDetailRes.status, 200);
+      assert.equal(orderListRes.status, 200);
+      assert.equal(dashboardRes.status, 200);
+
+      const detailItem = orderDetailRes.data.items.find((entry) => entry.id === itemId);
+      const listOrder = orderListRes.data.find((entry) => entry.id === orderId);
+      const listItem = listOrder?.workflowItems.find((entry) => entry.id === itemId);
+      const dashOrder = dashboardRes.data.workflowOrders.find((entry) => entry.id === orderId);
+      const dashItem = dashOrder?.workflowItems.find((entry) => entry.id === itemId);
+
+      assert.equal(detailItem?.workflowStatus, expectedStatus, `order detail mismatch: ${label}`);
+      assert.equal(listItem?.workflowStatus, expectedStatus, `order list mismatch: ${label}`);
+      assert.equal(dashItem?.workflowStatus, expectedStatus, `dashboard mismatch: ${label}`);
+    };
+
+    // 1. Product awaiting customer approval must NOT appear as awaiting_sorting before entering library
+    const [order] = await db
+      .insert(schema.orders)
+      .values({
+        orderNumber: "IK-SYNC-0001",
+        branchId: branchA.id,
+        customerId: customer1.id,
+        source: "whatsapp",
+        createdBy: users.recA.id,
+        responsibleUserId: users.recA.id,
+      })
+      .returning();
+    const [item] = await db
+      .insert(schema.orderItems)
+      .values({
+        orderId: order.id,
+        productName: "علبة فرز متزامنة",
+        quantity: "500",
+        material: "كرتون 350",
+        designRequired: true,
+        designType: "new_design",
+        designStatus: "awaiting_customer_approval",
+        designerUserId: users.des1.id,
+        requiresSorting: true,
+        status: "in_progress",
+      })
+      .returning();
+    const [attachment] = await db
+      .insert(schema.orderAttachments)
+      .values({
+        orderId: order.id,
+        itemId: item.id,
+        fileName: "sync-design.pdf",
+        objectPath: `/objects/uploads/${randomUUID()}`,
+        contentType: "application/pdf",
+        fileSize: 2048,
+        uploadedBy: users.des1.id,
+      })
+      .returning();
+    const [task] = await db
+      .insert(schema.designerTasks)
+      .values({
+        itemId: item.id,
+        designerUserId: users.des1.id,
+        createdBy: users.admin.id,
+        status: "waiting_for_customer_approval",
+      })
+      .returning();
+    const [revision] = await db
+      .insert(schema.designRevisions)
+      .values({
+        itemId: item.id,
+        taskId: task.id,
+        revisionNumber: 1,
+        attachmentId: attachment.id,
+        revisionKind: "appearance_change",
+        uploadedBy: users.des1.id,
+      })
+      .returning();
+
+    await assertSyncedStatus(order.id, item.id, "awaiting_customer_approval", "before approvals");
+    const libBefore = await request(users.des1.id, "GET", "/prepress/library");
+    assert.equal(libBefore.status, 200);
+    assert.ok(!libBefore.data.items.some((entry) => entry.itemId === item.id));
+
+    // 2. Customer approves -> Designer submits -> Admin approves -> enters sorting library as awaiting_sorting
+    assert.equal(
+      (await request(users.recA.id, "POST", `/design-revisions/${revision.id}/decisions`, {
+        reviewerType: "customer",
+        outcome: "approved",
+      })).status,
+      201,
+    );
+    assert.equal(
+      (await request(users.des1.id, "PATCH", `/order-items/${item.id}`, {
+        designStatus: "under_review",
+      })).status,
+      200,
+    );
+    assert.equal(
+      (await request(users.admin.id, "POST", `/design-revisions/${revision.id}/decisions`, {
+        reviewerType: "management",
+        outcome: "approved",
+      })).status,
+      201,
+    );
+    const libAfterApprove = await request(users.des1.id, "GET", "/prepress/library");
+    assert.equal(libAfterApprove.status, 200);
+    assert.ok(libAfterApprove.data.items.some((entry) => entry.itemId === item.id));
+    await assertSyncedStatus(order.id, item.id, "awaiting_sorting", "after entering sorting library");
+
+    // 3 & 4. Designer adds product to a preparing plate -> transitions to preparing_plate (NOT ready_for_printing yet)
+    const createdPlate = await request(users.des1.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كرتون 350",
+      dimensions: "70 × 100 سم",
+      itemIds: [item.id],
+    });
+    assert.equal(createdPlate.status, 201);
+    assert.equal(createdPlate.data.status, "preparing");
+    await assertSyncedStatus(order.id, item.id, "preparing_plate", "while plate is preparing");
+
+    // 5. Plate becomes ready_for_printing ONLY after Designer explicitly confirms readiness
+    const markReady = await request(users.des1.id, "POST", `/prepress/plates/${createdPlate.data.id}/mark-ready`, {});
+    assert.equal(markReady.status, 200);
+    assert.equal(markReady.data.status, "ready_for_printing");
+    await assertSyncedStatus(order.id, item.id, "ready_for_printing", "after designer confirms plate readiness");
+
+    // 6 & 7. Historical plated product with management+technical decisions (no customer row, like IK-2026-000010)
+    // must show ready_for_printing across all views while leaving historical decisions untouched
+    const [legacyOrder] = await db
+      .insert(schema.orders)
+      .values({
+        orderNumber: "IK-LEGACY-0010",
+        branchId: branchA.id,
+        customerId: customer1.id,
+        source: "in_person",
+        createdBy: users.admin.id,
+        responsibleUserId: users.admin.id,
+      })
+      .returning();
+    const [legacyItem] = await db
+      .insert(schema.orderItems)
+      .values({
+        orderId: legacyOrder.id,
+        productName: "كرت عرس تاريخي",
+        quantity: "200",
+        material: "كرتون 350",
+        designRequired: true,
+        designType: "new_design",
+        designStatus: "approved",
+        designerUserId: users.des1.id,
+        requiresSorting: true,
+        status: "in_progress",
+      })
+      .returning();
+    const [legacyAtt] = await db
+      .insert(schema.orderAttachments)
+      .values({
+        orderId: legacyOrder.id,
+        itemId: legacyItem.id,
+        fileName: "legacy-card.pdf",
+        objectPath: `/objects/uploads/${randomUUID()}`,
+        contentType: "application/pdf",
+        fileSize: 1024,
+        uploadedBy: users.des1.id,
+      })
+      .returning();
+    const [legacyTask] = await db
+      .insert(schema.designerTasks)
+      .values({
+        itemId: legacyItem.id,
+        designerUserId: users.des1.id,
+        createdBy: users.admin.id,
+        status: "completed",
+      })
+      .returning();
+    const [legacyRev] = await db
+      .insert(schema.designRevisions)
+      .values({
+        itemId: legacyItem.id,
+        taskId: legacyTask.id,
+        revisionNumber: 1,
+        attachmentId: legacyAtt.id,
+        revisionKind: "appearance_change",
+        uploadedBy: users.des1.id,
+      })
+      .returning();
+    await db.insert(schema.designRevisionDecisions).values([
+      {
+        revisionId: legacyRev.id,
+        reviewerType: "management",
+        outcome: "approved",
+        actorUserId: users.admin.id,
+      },
+      {
+        revisionId: legacyRev.id,
+        reviewerType: "technical",
+        outcome: "approved",
+        actorUserId: users.des1.id,
+      },
+    ]);
+    const [legacyPlate] = await db
+      .insert(schema.plates)
+      .values({
+        plateCode: "PLT-LEGACY-0001",
+        branchId: branchA.id,
+        materialName: "كرتون 350",
+        dimensions: "70 × 100 سم",
+        status: "ready_for_printing",
+        responsibleDesignerId: users.des1.id,
+        createdBy: users.des1.id,
+      })
+      .returning();
+    await db.insert(schema.plateItems).values({
+      plateId: legacyPlate.id,
+      orderItemId: legacyItem.id,
+      revisionId: legacyRev.id,
+      attachmentId: legacyAtt.id,
+      addedBy: users.des1.id,
+    });
+
+    await assertSyncedStatus(legacyOrder.id, legacyItem.id, "ready_for_printing", "legacy plated item");
+
+    // Verify historical decisions were NOT modified or rewritten
+    const preservedDecisions = await db
+      .select()
+      .from(schema.designRevisionDecisions)
+      .where(eq(schema.designRevisionDecisions.revisionId, legacyRev.id));
+    assert.deepEqual(
+      preservedDecisions.map((d) => `${d.reviewerType}:${d.outcome}`).sort(),
+      ["management:approved", "technical:approved"],
+      "historical technical and management decisions must remain intact",
+    );
+  });
 });
