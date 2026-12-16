@@ -19,6 +19,8 @@ import {
 } from '@workspace/api-client-react';
 import {
   designerDesignStatusKeys,
+  designerTaskActionLabels,
+  designerTaskStatusLabels,
   designStatusLabels,
   displayStageStatus,
 } from '@/lib/status-labels';
@@ -124,7 +126,7 @@ function TaskLifecycleControls({
     {events.data?.length ? <details className="task-event-history">
       <summary>سجل الإيقاف والاستئناف</summary>
       {events.data.map((event) => <div className="task-event-row" key={event.id}>
-        <span>{event.previousStatus || '—'} ← {event.nextStatus || '—'} · {event.action}</span>
+        <span>{event.previousStatus ? displayStageStatus(designerTaskStatusLabels, event.previousStatus) : '—'} ← {event.nextStatus ? displayStageStatus(designerTaskStatusLabels, event.nextStatus) : '—'} · {displayStageStatus(designerTaskActionLabels, event.action)}</span>
         <small>{new Intl.DateTimeFormat('ar', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(event.occurredAt))} · بواسطة {event.actorUserId}{event.reason ? ` · السبب: ${event.reason}` : ''}{event.interruptionSourceNote ? ` · مصدر المقاطعة: ${event.interruptionSourceNote}` : ''}</small>
       </div>)}
     </details> : null}

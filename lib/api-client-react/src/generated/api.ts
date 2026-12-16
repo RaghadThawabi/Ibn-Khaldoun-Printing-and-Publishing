@@ -45,6 +45,7 @@ import type {
   DesignerCapability,
   DesignerCapabilityInput,
   DesignerCapabilityUpdate,
+  DesignerDashboardSummary,
   DesignerRecommendations,
   DesignerRequest,
   DesignerRequestInformationInput,
@@ -401,6 +402,107 @@ export function useGetDashboardSummary<TData = Awaited<ReturnType<typeof getDash
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetDashboardSummaryQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetDesignerDashboardSummaryUrl = () => {
+
+
+
+
+  return `/api/dashboard/designer-summary`
+}
+
+/**
+ * @summary Get status counts for the signed-in designer
+ */
+export const getDesignerDashboardSummary = async ( options?: Parameters<typeof customFetch>[1]): Promise<DesignerDashboardSummary> => {
+
+  return customFetch<DesignerDashboardSummary>(getGetDesignerDashboardSummaryUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDesignerDashboardSummaryQueryKey = () => {
+    return [
+    `/api/dashboard/designer-summary`
+    ] as const;
+    }
+
+
+export const getGetDesignerDashboardSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDesignerDashboardSummaryQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDesignerDashboardSummary>>> = ({ signal }) => getDesignerDashboardSummary({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetDesignerDashboardSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getDesignerDashboardSummary>>>
+export type GetDesignerDashboardSummaryQueryError = ErrorType<unknown>
+
+
+export function useGetDesignerDashboardSummary<TData = Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDesignerDashboardSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getDesignerDashboardSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetDesignerDashboardSummary<TData = Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDesignerDashboardSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getDesignerDashboardSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetDesignerDashboardSummary<TData = Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get status counts for the signed-in designer
+ */
+
+export function useGetDesignerDashboardSummary<TData = Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDesignerDashboardSummary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetDesignerDashboardSummaryQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

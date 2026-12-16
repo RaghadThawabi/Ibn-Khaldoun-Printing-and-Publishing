@@ -9,7 +9,6 @@ export const productWorkflowLabels: Record<ProductWorkflowStatus, string> = {
   customer_changes_requested: "مطلوب تعديلات من العميل",
   awaiting_customer_approval: "بانتظار موافقة العميل",
   customer_approved_awaiting_submission: "وافق العميل — بانتظار الإرسال للإدارة",
-  awaiting_technical_approval: "بانتظار الاعتماد الفني",
   awaiting_management_approval: "بانتظار موافقة الإدارة",
   management_changes_requested: "مُعاد من الإدارة للتعديل",
   awaiting_sorting: "بانتظار الفرز",
@@ -34,7 +33,6 @@ export function productWorkflowBadgeClass(status: ProductWorkflowStatus): string
   if (
     status === "awaiting_customer_approval" ||
     status === "customer_approved_awaiting_submission" ||
-    status === "awaiting_technical_approval" ||
     status === "awaiting_management_approval" ||
     status === "awaiting_sorting" ||
     status === "preparing_plate"

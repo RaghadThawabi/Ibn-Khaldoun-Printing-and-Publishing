@@ -31,8 +31,8 @@ export default function PrepressPlatesPage() {
   const branches = useListBranches({ includeInactive: false });
   const user = profile.data?.user;
   const role = user?.role || "";
-  const isManagement = role === "admin" || role === "manager";
-  const canCreatePlate = ["admin", "manager", "designer"].includes(role);
+  const isManagement = role === "admin";
+  const canCreatePlate = ["admin", "designer"].includes(role);
 
   const initialPlateId = (() => {
     const param = new URLSearchParams(window.location.search).get("plateId");
@@ -370,7 +370,7 @@ export default function PrepressPlatesPage() {
 
       {/* Status Filter */}
       <div className="inline" style={{ gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
-        {["", "preparing", "ready_for_printing", "printing_in_progress", "printing_completed"].map((st) => (
+        {(["", "preparing", "ready_for_printing", "printing_in_progress", "printing_completed"] as const).map((st) => (
           <button
             type="button"
             key={st || "all"}

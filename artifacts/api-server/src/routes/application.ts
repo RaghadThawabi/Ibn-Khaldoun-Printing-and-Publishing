@@ -1,20 +1,16 @@
-import { and, count, countDistinct, desc, eq, inArray, isNull, ne, notInArray } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
-  appUsers,
   branches,
   customers,
   db,
-  designRevisionDecisions,
-  designRevisions,
-  designerTasks,
   orderItems,
   orders,
-  plateItems,
   plates,
 } from "@workspace/db";
 import {
   GetDashboardSummaryResponse,
+  GetDesignerDashboardSummaryResponse,
   GetMyAppProfileResponse,
 } from "@workspace/api-zod";
 import { loadAppProfile, requireAppUser, requireRoles } from "../lib/auth";
@@ -24,7 +20,6 @@ import {
   getAppUsersByIds,
 } from "../lib/orderData";
 import { countProductWorkflowStatuses } from "../lib/productWorkflow";
-import { hasRequiredApprovalsForSorting } from "../lib/prepressRules";
 
 const router: IRouter = Router();
 
@@ -152,26 +147,26 @@ router.get(
   async (req, res): Promise<void> => {
     const designer = req.appUser!;
     if (!designer.branchIds.length) {
-      res.json({
-        notStartedCount: 0,
-        inDesignCount: 0,
-        awaitingManagementApprovalCount: 0,
-        returnedForRevisionCount: 0,
-        pausedTasksCount: 0,
-        approvedWaitingForSortingCount: 0,
-        platesInPreparationCount: 0,
-      });
+      res.json(
+        GetDesignerDashboardSummaryResponse.parse({
+          notStartedCount: 0,
+          inDesignCount: 0,
+          awaitingCustomerApprovalCount: 0,
+          awaitingManagementApprovalCount: 0,
+          returnedForRevisionCount: 0,
+          pausedTasksCount: 0,
+          approvedWaitingForSortingCount: 0,
+          platesInPreparationCount: 0,
+        }),
+      );
       return;
     }
 
-    const [assignedItems, plateCountRows] = await Promise.all([
+    const [assignedRows, plateCountRows] = await Promise.all([
       db
         .select({
-          id: orderItems.id,
-          designStatus: orderItems.designStatus,
-          designType: orderItems.designType,
-          requiresSorting: orderItems.requiresSorting,
-          status: orderItems.status,
+          item: orderItems,
+          orderStatusOverride: orders.statusOverride,
         })
         .from(orderItems)
         .innerJoin(orders, eq(orderItems.orderId, orders.id))
@@ -179,8 +174,8 @@ router.get(
           and(
             eq(orderItems.designerUserId, designer.id),
             inArray(orders.branchId, designer.branchIds),
-            ne(orders.statusOverride, "cancelled"),
-            notInArray(orderItems.status, ["cancelled", "delivered"]),
+            eq(orders.statusOverride, "none"),
+            notInArray(orderItems.status, ["cancelled", "delivered", "on_hold"]),
           ),
         ),
       db
@@ -196,168 +191,63 @@ router.get(
     ]);
 
     const platesInPreparationCount = Number(plateCountRows[0]?.value ?? 0);
-
-    const activeDesignItems = assignedItems.filter((item) =>
-      [
-        "waiting",
-        "in_progress",
-        "awaiting_customer_approval",
-        "under_review",
-        "requires_revision",
-      ].includes(
-        item.designStatus,
-      ),
-    );
-    const sortingCandidateItems = assignedItems.filter((item) => item.requiresSorting);
-
-    const activeItemIds = activeDesignItems.map((item) => item.id);
-    const sortingCandidateIds = sortingCandidateItems.map((item) => item.id);
-
-    const [taskRows, revisionRows, activePlateLinks] = await Promise.all([
-      activeItemIds.length
-        ? db
-            .select({
-              id: designerTasks.id,
-              itemId: designerTasks.itemId,
-              status: designerTasks.status,
-              createdAt: designerTasks.createdAt,
-            })
-            .from(designerTasks)
-            .where(
-              and(
-                inArray(designerTasks.itemId, activeItemIds),
-                eq(designerTasks.designerUserId, designer.id),
-              ),
-            )
-            .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id))
-        : Promise.resolve(
-            [] as Array<{ id: number; itemId: number; status: string; createdAt: Date }>,
-          ),
-      sortingCandidateIds.length
-        ? db
-            .select({
-              id: designRevisions.id,
-              itemId: designRevisions.itemId,
-              revisionNumber: designRevisions.revisionNumber,
-            })
-            .from(designRevisions)
-            .where(inArray(designRevisions.itemId, sortingCandidateIds))
-            .orderBy(desc(designRevisions.revisionNumber))
-        : Promise.resolve(
-            [] as Array<{ id: number; itemId: number; revisionNumber: number }>,
-          ),
-      sortingCandidateIds.length
-        ? db
-            .select({
-              orderItemId: plateItems.orderItemId,
-              plateStatus: plates.status,
-            })
-            .from(plateItems)
-            .innerJoin(plates, eq(plateItems.plateId, plates.id))
-            .where(
-              and(
-                inArray(plateItems.orderItemId, sortingCandidateIds),
-                isNull(plateItems.removedAt),
-              ),
-            )
-        : Promise.resolve(
-            [] as Array<{ orderItemId: number; plateStatus: string }>,
-          ),
-    ]);
-
-    const latestTaskByItem = new Map<number, (typeof taskRows)[number]>();
-    for (const task of taskRows) {
-      if (!latestTaskByItem.has(task.itemId)) {
-        latestTaskByItem.set(task.itemId, task);
-      }
-    }
+    const assignedItems = assignedRows.map((row) => row.item);
+    const workflowStatuses = await fetchProductWorkflowStatuses(assignedItems);
 
     let notStartedCount = 0;
     let inDesignCount = 0;
+    let awaitingCustomerApprovalCount = 0;
     let awaitingManagementApprovalCount = 0;
     let returnedForRevisionCount = 0;
     let pausedTasksCount = 0;
-
-    for (const item of activeDesignItems) {
-      const taskStatus = latestTaskByItem.get(item.id)?.status ?? null;
-      if (taskStatus === "paused") {
-        pausedTasksCount += 1;
-      } else if (
-        item.designStatus === "requires_revision" ||
-        taskStatus === "requires_revisions"
-      ) {
-        returnedForRevisionCount += 1;
-      } else if (item.designStatus === "under_review") {
-        awaitingManagementApprovalCount += 1;
-      } else if (
-        item.designStatus === "in_progress" ||
-        item.designStatus === "awaiting_customer_approval"
-      ) {
-        inDesignCount += 1;
-      } else if (item.designStatus === "waiting") {
-        notStartedCount += 1;
-      }
-    }
-
-    const latestRevisionByItem = new Map<number, (typeof revisionRows)[number]>();
-    for (const rev of revisionRows) {
-      if (!latestRevisionByItem.has(rev.itemId)) {
-        latestRevisionByItem.set(rev.itemId, rev);
-      }
-    }
-
-    const latestRevisionIds = [...latestRevisionByItem.values()].map((r) => r.id);
-    const decisionRows = latestRevisionIds.length
-      ? await db
-          .select({
-            revisionId: designRevisionDecisions.revisionId,
-            reviewerType: designRevisionDecisions.reviewerType,
-            outcome: designRevisionDecisions.outcome,
-          })
-          .from(designRevisionDecisions)
-          .where(inArray(designRevisionDecisions.revisionId, latestRevisionIds))
-          .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id)
-      : [];
-
-    const decisionsByRevision = new Map<number, typeof decisionRows>();
-    for (const decision of decisionRows) {
-      const list = decisionsByRevision.get(decision.revisionId) ?? [];
-      list.push(decision);
-      decisionsByRevision.set(decision.revisionId, list);
-    }
-
-    const activePlateItemIds = new Set(
-      activePlateLinks
-        .filter((link) => link.plateStatus !== "cancelled")
-        .map((link) => link.orderItemId),
-    );
-
     let approvedWaitingForSortingCount = 0;
-    for (const item of sortingCandidateItems) {
-      if (activePlateItemIds.has(item.id)) continue;
-      const latest = latestRevisionByItem.get(item.id);
-      if (!latest) continue;
-      const decisions = decisionsByRevision.get(latest.id) ?? [];
-      if (
-        hasRequiredApprovalsForSorting(
-          latest.id,
-          decisions,
-          item.designType === "ready_to_print",
-        )
-      ) {
-        approvedWaitingForSortingCount += 1;
+
+    for (const item of assignedItems) {
+      const workflowStatus = workflowStatuses.get(item.id) ?? "new";
+      switch (workflowStatus) {
+        case "design_paused":
+          pausedTasksCount += 1;
+          break;
+        case "needs_revision":
+        case "customer_changes_requested":
+        case "management_changes_requested":
+          returnedForRevisionCount += 1;
+          break;
+        case "awaiting_management_approval":
+          awaitingManagementApprovalCount += 1;
+          break;
+        case "awaiting_customer_approval":
+          awaitingCustomerApprovalCount += 1;
+          break;
+        case "in_design":
+        case "customer_approved_awaiting_submission":
+          inDesignCount += 1;
+          break;
+        case "awaiting_design":
+          notStartedCount += 1;
+          break;
+        case "awaiting_sorting":
+          if (item.requiresSorting) {
+            approvedWaitingForSortingCount += 1;
+          }
+          break;
+        default:
+          break;
       }
     }
 
-    res.json({
-      notStartedCount,
-      inDesignCount,
-      awaitingManagementApprovalCount,
-      returnedForRevisionCount,
-      pausedTasksCount,
-      approvedWaitingForSortingCount,
-      platesInPreparationCount,
-    });
+    res.json(
+      GetDesignerDashboardSummaryResponse.parse({
+        notStartedCount,
+        inDesignCount,
+        awaitingCustomerApprovalCount,
+        awaitingManagementApprovalCount,
+        returnedForRevisionCount,
+        pausedTasksCount,
+        approvedWaitingForSortingCount,
+        platesInPreparationCount,
+      }),
+    );
   },
 );
 

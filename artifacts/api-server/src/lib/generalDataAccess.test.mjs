@@ -18,7 +18,7 @@ mock.module("@workspace/db", {
   },
 });
 
-const { requireGeneralDataReadAccess } = await import("./auth.ts");
+const { normalizeAppRole, requireGeneralDataReadAccess } = await import("./auth.ts");
 
 function runAccessGuard(role) {
   let statusCode = 200;
@@ -49,10 +49,16 @@ test("designers are denied general order and customer read APIs", () => {
   assert.equal(result.nextCalled, false);
 });
 
+test("legacy manager role normalizes to unified admin", () => {
+  assert.equal(normalizeAppRole("manager"), "admin");
+  assert.equal(normalizeAppRole("admin"), "admin");
+  assert.equal(normalizeAppRole("accountant"), "accountant");
+  assert.equal(normalizeAppRole("unknown_role"), null);
+});
+
 test("all non-designer roles retain general order and customer read access", () => {
   for (const role of [
     "admin",
-    "manager",
     "order_reception",
     "production_employee",
     "accountant",

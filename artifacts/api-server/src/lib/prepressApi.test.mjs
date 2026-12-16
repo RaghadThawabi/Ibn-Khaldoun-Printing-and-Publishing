@@ -474,21 +474,17 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(markReady.data.status, "ready_for_printing");
     assert.equal(markReady.data.isUrgentException, false);
 
-    // Only Admin can transition plate printing statuses (printing_in_progress / printing_completed)
+    // Only unified Admin (including legacy manager normalized to Admin) can transition plate printing statuses
     const designerPrintBlocked = await request(users.des2.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
       status: "printing_in_progress",
     });
     assert.equal(designerPrintBlocked.status, 403);
-    const managerPrintBlocked = await request(users.mgrA.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
-      status: "printing_in_progress",
-    });
-    assert.equal(managerPrintBlocked.status, 403);
     const prodPrintBlocked = await request(users.prodA.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
       status: "printing_in_progress",
     });
     assert.equal(prodPrintBlocked.status, 403);
 
-    const startPrint = await request(users.admin.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
+    const startPrint = await request(users.mgrA.id, "POST", `/prepress/plates/${plateRes.data.id}/status`, {
       status: "printing_in_progress",
     });
     assert.equal(startPrint.status, 200);
@@ -1046,12 +1042,33 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     });
     assert.equal(pauseAction.status, 200);
 
-    // 4. des1: Awaiting Management Approval (under_review)
+    // 3b. des1: Awaiting Customer Approval (counted separately from inDesignCount)
     await createOrderWithItem(branchA.id, {
-      productName: "بروشور للموافقة",
-      designStatus: "under_review",
+      productName: "كارت بانتظار العميل",
+      designStatus: "awaiting_customer_approval",
       designerUserId: users.des1.id,
     });
+
+    // 4. des1: Awaiting Management Approval (customer approved + explicitly submitted to under_review)
+    const mgmtAwaitItem = await createOrderWithItem(branchA.id, {
+      productName: "بروشور للموافقة",
+      designStatus: "in_progress",
+      designerUserId: users.des1.id,
+    });
+    const mgmtAwaitRev = await attachRevision(users.des1.id, mgmtAwaitItem.order.id, mgmtAwaitItem.item.id, "await-mgmt.pdf");
+    assert.equal(
+      (await request(users.recA.id, "POST", `/design-revisions/${mgmtAwaitRev.id}/decisions`, {
+        reviewerType: "customer",
+        outcome: "approved",
+      })).status,
+      201,
+    );
+    assert.equal(
+      (await request(users.des1.id, "PATCH", `/order-items/${mgmtAwaitItem.item.id}`, {
+        designStatus: "under_review",
+      })).status,
+      200,
+    );
 
     // 5a. des1: Returned for Revision by MANAGEMENT (both design_status=requires_revision & task=requires_revisions -> count ONCE)
     const mgmtRevItem = await createOrderWithItem(branchA.id, {
@@ -1087,9 +1104,9 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     });
     assert.equal(custReturn.status, 201);
 
-    // 5c. des1: Returned for Revision by TECHNICAL review (ready_to_print, needs_correction -> count ONCE)
+    // 5c. Technical decision endpoint is retired (rejected with 400; no separate technical gate)
     const techRevItem = await createOrderWithItem(branchA.id, {
-      productName: "تعديل فني",
+      productName: "تعديل فني ملغى كشرط",
       designType: "ready_to_print",
       designStatus: "in_progress",
       designerUserId: users.des1.id,
@@ -1100,7 +1117,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       outcome: "needs_correction",
       notes: "دقة الطباعة منخفضة",
     });
-    assert.equal(techReturn.status, 201);
+    assert.equal(techReturn.status, 400);
 
     // 6a. des1: Approved design waiting for sorting (requiresSorting=true, customer + management approved, NOT on plate)
     const sortingReadyItem = await createOrderWithItem(branchA.id, {
@@ -1123,21 +1140,21 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     });
     assert.equal(sortApprove.status, 201);
 
-    // 6b. des1: ready_to_print item with customer + management approval ONLY (missing technical approval) -> must NOT count as waiting for sorting
-    const rtpMissingTech = await createOrderWithItem(branchA.id, {
-      productName: "ملف جاهز ينقصه فحص فني",
+    // 6b. des1: ready_to_print item with customer + Admin approval ONLY -> now eligible for sorting without a technical gate
+    const rtpSortingReady = await createOrderWithItem(branchA.id, {
+      productName: "ملف جاهز للطباعة معتمد للفرز",
       material: "كرتون 300 غرام",
       requiresSorting: true,
       designType: "ready_to_print",
       designStatus: "in_progress",
       designerUserId: users.des1.id,
     });
-    const rtpRev = await attachRevision(users.des1.id, rtpMissingTech.order.id, rtpMissingTech.item.id, "rtp.pdf");
+    const rtpRev = await attachRevision(users.des1.id, rtpSortingReady.order.id, rtpSortingReady.item.id, "rtp.pdf");
     await request(users.recA.id, "POST", `/design-revisions/${rtpRev.id}/decisions`, {
       reviewerType: "customer",
       outcome: "approved",
     });
-    await request(users.des1.id, "PATCH", `/order-items/${rtpMissingTech.item.id}`, { designStatus: "under_review" });
+    await request(users.des1.id, "PATCH", `/order-items/${rtpSortingReady.item.id}`, { designStatus: "under_review" });
     await request(users.mgrA.id, "POST", `/design-revisions/${rtpRev.id}/decisions`, {
       reviewerType: "management",
       outcome: "approved",
@@ -1228,16 +1245,17 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       createdBy: users.des1.id,
     });
 
-    // Verify des1 initial dashboard counts
+    // Verify des1 initial dashboard counts (derived from canonical ProductWorkflowStatus)
     const summary1 = await request(users.des1.id, "GET", "/dashboard/designer-summary");
     assert.equal(summary1.status, 200, JSON.stringify(summary1.data));
     assert.deepEqual(summary1.data, {
       notStartedCount: 1,
-      inDesignCount: 1,
+      inDesignCount: 2, // inDesignActive + techRevItem (in_progress; technical decision rejected)
+      awaitingCustomerApprovalCount: 1, // counted separately from inDesignCount
       awaitingManagementApprovalCount: 1,
-      returnedForRevisionCount: 3, // management + customer + technical, each counted once
-      pausedTasksCount: 1,
-      approvedWaitingForSortingCount: 1, // excludes rtpMissingTech and des2's library item
+      returnedForRevisionCount: 2, // management + customer, each counted once
+      pausedTasksCount: 1, // excluded from inDesignCount
+      approvedWaitingForSortingCount: 2, // sortingReadyItem + rtpSortingReady (no technical gate)
       platesInPreparationCount: 1, // only des1's preparing plate in branchA
     });
 
@@ -1247,6 +1265,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.deepEqual(summaryDes2.data, {
       notStartedCount: 1,
       inDesignCount: 0,
+      awaitingCustomerApprovalCount: 0,
       awaitingManagementApprovalCount: 0,
       returnedForRevisionCount: 0,
       pausedTasksCount: 0,
@@ -1270,15 +1289,16 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(summaryAfter.status, 200);
     assert.deepEqual(summaryAfter.data, {
       notStartedCount: 1,
-      inDesignCount: 2, // resumed task returned to inDesignCount
+      inDesignCount: 3, // resumed task returned to inDesignCount
+      awaitingCustomerApprovalCount: 1,
       awaitingManagementApprovalCount: 1,
-      returnedForRevisionCount: 3,
+      returnedForRevisionCount: 2,
       pausedTasksCount: 0, // resumed task left pausedTasksCount
-      approvedWaitingForSortingCount: 0, // assigned to active plate
+      approvedWaitingForSortingCount: 1, // rtpSortingReady remains waiting; sortingReadyItem assigned to plate
       platesInPreparationCount: 1,
     });
 
-    // Verify Admin & Manager general dashboard endpoint remains unchanged
+    // Verify unified Admin (including legacy manager normalized to Admin) sees global dashboard summary
     const adminSummary = await request(users.admin.id, "GET", "/dashboard/summary");
     assert.equal(adminSummary.status, 200);
     assert.equal(typeof adminSummary.data.totalOrders, "number");
@@ -1290,9 +1310,9 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.ok(adminSummary.data.totalOrders >= 14);
     assert.equal(adminSummary.data.totalBranches, 2);
 
-    const mgrSummary = await request(users.mgrA.id, "GET", "/dashboard/summary");
-    assert.equal(mgrSummary.status, 200);
-    assert.equal(mgrSummary.data.totalBranches, 1);
-    assert.ok(mgrSummary.data.totalOrders < adminSummary.data.totalOrders);
+    const legacyMgrSummary = await request(users.mgrA.id, "GET", "/dashboard/summary");
+    assert.equal(legacyMgrSummary.status, 200);
+    assert.equal(legacyMgrSummary.data.totalBranches, adminSummary.data.totalBranches);
+    assert.equal(legacyMgrSummary.data.totalOrders, adminSummary.data.totalOrders);
   });
 });

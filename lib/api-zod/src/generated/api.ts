@@ -28,7 +28,7 @@ export const GetMyAppProfileResponse = zod.object({
   "email": zod.email(),
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
   "departments": zod.array(zod.object({
@@ -70,8 +70,6 @@ export const getDashboardSummaryResponseProductWorkflowCountsAwaitingCustomerApp
 
 export const getDashboardSummaryResponseProductWorkflowCountsCustomerApprovedAwaitingSubmissionMin = 0;
 
-export const getDashboardSummaryResponseProductWorkflowCountsAwaitingTechnicalApprovalMin = 0;
-
 export const getDashboardSummaryResponseProductWorkflowCountsAwaitingManagementApprovalMin = 0;
 
 export const getDashboardSummaryResponseProductWorkflowCountsManagementChangesRequestedMin = 0;
@@ -106,7 +104,6 @@ export const GetDashboardSummaryResponse = zod.object({
   "customer_changes_requested": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsCustomerChangesRequestedMin),
   "awaiting_customer_approval": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsAwaitingCustomerApprovalMin),
   "customer_approved_awaiting_submission": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsCustomerApprovedAwaitingSubmissionMin),
-  "awaiting_technical_approval": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsAwaitingTechnicalApprovalMin),
   "awaiting_management_approval": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsAwaitingManagementApprovalMin),
   "management_changes_requested": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsManagementChangesRequestedMin),
   "awaiting_sorting": zod.int().min(getDashboardSummaryResponseProductWorkflowCountsAwaitingSortingMin),
@@ -124,9 +121,42 @@ export const GetDashboardSummaryResponse = zod.object({
   "workflowItems": zod.array(zod.object({
   "id": zod.int(),
   "productName": zod.string(),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
 }))
 }))
+})
+
+
+/**
+ * @summary Get status counts for the signed-in designer
+ */
+export const getDesignerDashboardSummaryResponseNotStartedCountMin = 0;
+
+export const getDesignerDashboardSummaryResponseInDesignCountMin = 0;
+
+export const getDesignerDashboardSummaryResponseAwaitingCustomerApprovalCountMin = 0;
+
+export const getDesignerDashboardSummaryResponseAwaitingManagementApprovalCountMin = 0;
+
+export const getDesignerDashboardSummaryResponseReturnedForRevisionCountMin = 0;
+
+export const getDesignerDashboardSummaryResponsePausedTasksCountMin = 0;
+
+export const getDesignerDashboardSummaryResponseApprovedWaitingForSortingCountMin = 0;
+
+export const getDesignerDashboardSummaryResponsePlatesInPreparationCountMin = 0;
+
+
+
+export const GetDesignerDashboardSummaryResponse = zod.object({
+  "notStartedCount": zod.int().min(getDesignerDashboardSummaryResponseNotStartedCountMin),
+  "inDesignCount": zod.int().min(getDesignerDashboardSummaryResponseInDesignCountMin),
+  "awaitingCustomerApprovalCount": zod.int().min(getDesignerDashboardSummaryResponseAwaitingCustomerApprovalCountMin),
+  "awaitingManagementApprovalCount": zod.int().min(getDesignerDashboardSummaryResponseAwaitingManagementApprovalCountMin),
+  "returnedForRevisionCount": zod.int().min(getDesignerDashboardSummaryResponseReturnedForRevisionCountMin),
+  "pausedTasksCount": zod.int().min(getDesignerDashboardSummaryResponsePausedTasksCountMin),
+  "approvedWaitingForSortingCount": zod.int().min(getDesignerDashboardSummaryResponseApprovedWaitingForSortingCountMin),
+  "platesInPreparationCount": zod.int().min(getDesignerDashboardSummaryResponsePlatesInPreparationCountMin)
 })
 
 
@@ -202,7 +232,7 @@ export const ListAppUsersResponseItem = zod.object({
   "email": zod.email(),
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
   "departments": zod.array(zod.object({
@@ -231,7 +261,7 @@ export const ListAppUsersResponse = zod.array(ListAppUsersResponseItem)
 export const ListUserInvitationsResponseItem = zod.object({
   "id": zod.int(),
   "email": zod.email(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "branchIds": zod.array(zod.int()),
   "createdAt": zod.coerce.date()
 })
@@ -244,14 +274,14 @@ export const ListUserInvitationsResponse = zod.array(ListUserInvitationsResponse
  */
 export const CreateUserInvitationBody = zod.object({
   "email": zod.email(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator']).describe('Manager is accepted temporarily as a legacy input alias and normalized to admin. Accountant is not assignable.'),
   "branchIds": zod.array(zod.int())
 })
 
 export const CreateUserInvitationResponse = zod.object({
   "id": zod.int(),
   "email": zod.email(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "branchIds": zod.array(zod.int()),
   "createdAt": zod.coerce.date()
 })
@@ -275,7 +305,7 @@ export const UpdateAppUserParams = zod.object({
 })
 
 export const UpdateAppUserBody = zod.object({
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']).optional(),
+  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator']).optional().describe('Manager is accepted temporarily as a legacy input alias and normalized to admin. Accountant is not assignable.'),
   "status": zod.enum(['pending', 'active', 'suspended']).optional(),
   "branchIds": zod.array(zod.int()).optional(),
   "departmentIds": zod.array(zod.int()).optional(),
@@ -288,7 +318,7 @@ export const UpdateAppUserResponse = zod.object({
   "email": zod.email(),
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
   "departments": zod.array(zod.object({
@@ -552,7 +582,7 @@ export const GetProjectBoardQueryParams = zod.object({
   "branchId": zod.coerce.number().int().optional(),
   "responsibleUserId": zod.coerce.string().optional().describe('Use "unassigned" to show orders without a responsible employee.'),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']).optional(),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "createdFrom": zod.coerce.string().regex(getProjectBoardQueryCreatedFromRegExp).optional(),
   "createdTo": zod.coerce.string().regex(getProjectBoardQueryCreatedToRegExp).optional(),
   "deliveryFrom": zod.coerce.string().regex(getProjectBoardQueryDeliveryFromRegExp).optional(),
@@ -586,8 +616,6 @@ export const getProjectBoardResponseSummaryProductWorkflowCountsCustomerChangesR
 export const getProjectBoardResponseSummaryProductWorkflowCountsAwaitingCustomerApprovalMin = 0;
 
 export const getProjectBoardResponseSummaryProductWorkflowCountsCustomerApprovedAwaitingSubmissionMin = 0;
-
-export const getProjectBoardResponseSummaryProductWorkflowCountsAwaitingTechnicalApprovalMin = 0;
 
 export const getProjectBoardResponseSummaryProductWorkflowCountsAwaitingManagementApprovalMin = 0;
 
@@ -623,7 +651,7 @@ export const GetProjectBoardResponse = zod.object({
   "workflowItems": zod.array(zod.object({
   "id": zod.int(),
   "productName": zod.string(),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
 })),
   "isOverdue": zod.boolean()
 })),
@@ -641,7 +669,6 @@ export const GetProjectBoardResponse = zod.object({
   "customer_changes_requested": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsCustomerChangesRequestedMin),
   "awaiting_customer_approval": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsAwaitingCustomerApprovalMin),
   "customer_approved_awaiting_submission": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsCustomerApprovedAwaitingSubmissionMin),
-  "awaiting_technical_approval": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsAwaitingTechnicalApprovalMin),
   "awaiting_management_approval": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsAwaitingManagementApprovalMin),
   "management_changes_requested": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsManagementChangesRequestedMin),
   "awaiting_sorting": zod.int().min(getProjectBoardResponseSummaryProductWorkflowCountsAwaitingSortingMin),
@@ -667,7 +694,7 @@ export const ListOrdersQueryParams = zod.object({
   "search": zod.coerce.string().optional(),
   "branchId": zod.coerce.number().int().optional(),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']).optional(),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']).optional(),
   "assignedUserId": zod.coerce.string().optional(),
   "limit": zod.coerce.number().int().min(1).max(listOrdersQueryLimitMax).default(listOrdersQueryLimitDefault)
@@ -699,7 +726,7 @@ export const ListOrdersResponseItem = zod.object({
   "email": zod.email(),
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
   "departments": zod.array(zod.object({
@@ -724,7 +751,7 @@ export const ListOrdersResponseItem = zod.object({
   "workflowItems": zod.array(zod.object({
   "id": zod.int(),
   "productName": zod.string(),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
 })),
   "createdAt": zod.coerce.date()
 })
@@ -845,7 +872,7 @@ export const CreateOrderResponse = zod.object({
   "email": zod.email(),
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
   "departments": zod.array(zod.object({
@@ -870,7 +897,7 @@ export const CreateOrderResponse = zod.object({
   "workflowItems": zod.array(zod.object({
   "id": zod.int(),
   "productName": zod.string(),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
 })),
   "createdAt": zod.coerce.date()
 }).and(zod.object({
@@ -917,7 +944,7 @@ export const CreateOrderResponse = zod.object({
   "assignmentDueDate": zod.coerce.date().nullable(),
   "assignmentNotes": zod.string().nullable(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -990,7 +1017,7 @@ export const FindPossibleDuplicateOrdersResponseItem = zod.object({
   "email": zod.email(),
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
   "departments": zod.array(zod.object({
@@ -1015,7 +1042,7 @@ export const FindPossibleDuplicateOrdersResponseItem = zod.object({
   "workflowItems": zod.array(zod.object({
   "id": zod.int(),
   "productName": zod.string(),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
 })),
   "createdAt": zod.coerce.date()
 }),
@@ -1232,15 +1259,21 @@ export const RecordDesignRevisionDecisionParams = zod.object({
   "revisionId": zod.coerce.number().int().min(1)
 })
 
-export const recordDesignRevisionDecisionBodyNotesMax = 2000;
+export const recordDesignRevisionDecisionBodyOneNotesMax = 2000;
+
+export const recordDesignRevisionDecisionBodyTwoNotesMax = 2000;
 
 
 
-export const RecordDesignRevisionDecisionBody = zod.object({
-  "reviewerType": zod.enum(['customer', 'management', 'technical']),
-  "outcome": zod.enum(['approved', 'changes_requested', 'returned', 'needs_correction', 'request_information']),
-  "notes": zod.string().max(recordDesignRevisionDecisionBodyNotesMax).nullish()
-})
+export const RecordDesignRevisionDecisionBody = zod.union([zod.object({
+  "reviewerType": zod.literal("customer"),
+  "outcome": zod.enum(['approved', 'changes_requested']),
+  "notes": zod.string().max(recordDesignRevisionDecisionBodyOneNotesMax).nullish()
+}),zod.object({
+  "reviewerType": zod.literal("management"),
+  "outcome": zod.enum(['approved', 'returned', 'request_information']),
+  "notes": zod.string().max(recordDesignRevisionDecisionBodyTwoNotesMax).nullish()
+})])
 
 export const RecordDesignRevisionDecisionResponse = zod.object({
   "id": zod.int(),
@@ -1533,7 +1566,7 @@ export const GetOrderResponse = zod.object({
   "email": zod.email(),
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
   "departments": zod.array(zod.object({
@@ -1558,7 +1591,7 @@ export const GetOrderResponse = zod.object({
   "workflowItems": zod.array(zod.object({
   "id": zod.int(),
   "productName": zod.string(),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
 })),
   "createdAt": zod.coerce.date()
 }).and(zod.object({
@@ -1605,7 +1638,7 @@ export const GetOrderResponse = zod.object({
   "assignmentDueDate": zod.coerce.date().nullable(),
   "assignmentNotes": zod.string().nullable(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -1713,7 +1746,7 @@ export const UpdateOrderResponse = zod.object({
   "email": zod.email(),
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
   "departments": zod.array(zod.object({
@@ -1738,7 +1771,7 @@ export const UpdateOrderResponse = zod.object({
   "workflowItems": zod.array(zod.object({
   "id": zod.int(),
   "productName": zod.string(),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope'])
 })),
   "createdAt": zod.coerce.date()
 }).and(zod.object({
@@ -1785,7 +1818,7 @@ export const UpdateOrderResponse = zod.object({
   "assignmentDueDate": zod.coerce.date().nullable(),
   "assignmentNotes": zod.string().nullable(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -2035,7 +2068,7 @@ export const UpdateOrderItemResponse = zod.object({
   "assignmentDueDate": zod.coerce.date().nullable(),
   "assignmentNotes": zod.string().nullable(),
   "productionStatus": zod.enum(['not_started', 'in_progress', 'on_hold', 'ready']),
-  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_technical_approval', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
+  "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "notes": zod.string().nullish(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -2082,7 +2115,7 @@ export const GetDesignerRecommendationsResponse = zod.object({
   "email": zod.email(),
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
-  "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'accountant', 'delivery_coordinator']),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
   "status": zod.enum(['pending', 'active', 'suspended']),
   "branchIds": zod.array(zod.int()),
   "departments": zod.array(zod.object({

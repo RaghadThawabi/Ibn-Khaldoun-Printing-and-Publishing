@@ -40,6 +40,32 @@ export const productStatusLabels: Record<string, string> = {
   cancelled: 'ملغي',
 };
 
+export const designerTaskStatusLabels: Record<string, string> = {
+  newly_assigned: 'مُسندة حديثاً',
+  in_design: 'قيد التصميم',
+  waiting_for_customer_approval: 'بانتظار موافقة العميل',
+  requires_revisions: 'تحتاج تعديلات',
+  paused: 'متوقفة مؤقتاً',
+  completed: 'مكتملة',
+  cancelled: 'ملغاة',
+};
+
+export const designerTaskActionLabels: Record<string, string> = {
+  task_created: 'إنشاء المهمة',
+  status_changed: 'تحديث الحالة',
+  paused: 'إيقاف مؤقت',
+  resumed: 'استئناف المهمة',
+  cancelled: 'إلغاء المهمة',
+  review_requested_revisions: 'طلب تعديلات من المراجعة',
+};
+
+export const designerRequestStatusLabels: Record<string, string> = {
+  pending: 'قيد المراجعة',
+  approved: 'تمت الموافقة',
+  rejected: 'مرفوض',
+  information_requested: 'مطلوب معلومات إضافية',
+};
+
 export const displayStageStatus = (
   labels: Record<string, string>,
   status: string,

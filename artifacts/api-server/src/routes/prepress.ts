@@ -142,7 +142,7 @@ async function notifyBranchStaff(
       and(
         eq(appUsers.status, "active"),
         or(
-          eq(appUsers.role, "admin"),
+          inArray(appUsers.role, ["admin", "manager"]),
           and(inArray(appUsers.role, roles), eq(userBranches.branchId, branchId)),
         ),
       ),
@@ -1419,7 +1419,7 @@ router.post(
     if (nextStatus === "printing_completed") {
       await notifyBranchStaff(
         outcome.plate.branchId,
-        ["manager"],
+        ["admin"],
         user.id,
         "plate_printing_completed",
         `اكتملت طباعة البليت ${outcome.plate.plateCode} (${outcome.plate.materialName}).`,

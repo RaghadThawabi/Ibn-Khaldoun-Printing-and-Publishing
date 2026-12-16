@@ -163,9 +163,20 @@ router.patch(
         res.status(403).json({ error: "Production staff can update only production progress and notes." });
         return;
       }
-    } else if (
-      !["admin", "order_reception"].includes(actor.role)
-    ) {
+    } else if (actor.role === "order_reception") {
+      const restrictedWorkflowStageKeys = [
+        "designStatus",
+        "productionStatus",
+        "status",
+        "cancellationReason",
+      ];
+      if (Object.keys(updates).some((key) => restrictedWorkflowStageKeys.includes(key))) {
+        res.status(403).json({
+          error: "Order Reception can create orders and track statuses, but cannot modify departmental workflow stages.",
+        });
+        return;
+      }
+    } else if (actor.role !== "admin") {
       res.status(403).json({ error: "This action is not available for your role." });
       return;
     }
@@ -518,18 +529,14 @@ router.patch(
         current.designStatus !== "under_review" &&
         managementHandoffPending
       ) {
-        const managerRecipients = await tx
+        const adminRecipients = await tx
           .select({ id: appUsers.id })
           .from(appUsers)
-          .leftJoin(userBranches, eq(userBranches.userId, appUsers.id))
           .where(and(
             eq(appUsers.status, "active"),
-            or(
-              eq(appUsers.role, "admin"),
-              and(eq(appUsers.role, "manager"), eq(userBranches.branchId, order.branchId)),
-            ),
+            inArray(appUsers.role, ["admin", "manager"]),
           ));
-        const uniqueRecipients = [...new Set(managerRecipients.map((r) => r.id).filter((id) => id !== actor.id))];
+        const uniqueRecipients = [...new Set(adminRecipients.map((r) => r.id).filter((id) => id !== actor.id))];
         for (const recipientUserId of uniqueRecipients) {
           await tx.insert(appNotifications).values({
             recipientUserId,
@@ -565,7 +572,7 @@ router.patch(
     }
     if ("handoffBlocked" in transactionResult && transactionResult.handoffBlocked) {
       res.status(409).json({
-        error: "This item cannot be sent to sorting until customer and management approve the same latest revision; Ready-to-Print items also require technical approval.",
+        error: "This item cannot be sent to sorting until customer and Admin approve the same latest revision.",
       });
       return;
     }

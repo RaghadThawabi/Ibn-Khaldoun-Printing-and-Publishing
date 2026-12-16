@@ -1,6 +1,5 @@
 import {
   hasCustomerThenManagementApproval,
-  latestReviewerDecisions,
   type ReviewerDecision,
 } from "./reviewDecisionRules";
 
@@ -27,15 +26,13 @@ export type PlateStatus = (typeof PLATE_STATUSES)[number];
 export function hasRequiredApprovalsForSorting(
   latestRevisionId: number | null,
   decisions: Array<ReviewerDecision & { revisionId: number }>,
-  requiresTechnicalApproval: boolean,
+  _requiresTechnicalApproval = false,
 ): boolean {
   if (!latestRevisionId) return false;
   const revisionDecisions = decisions.filter(
     (decision) => decision.revisionId === latestRevisionId,
   );
-  return hasCustomerThenManagementApproval(revisionDecisions) &&
-    (!requiresTechnicalApproval ||
-      latestReviewerDecisions(revisionDecisions).get("technical")?.outcome === "approved");
+  return hasCustomerThenManagementApproval(revisionDecisions);
 }
 
 export function isCompatibleMaterial(plateMaterial: string, itemMaterial: string | null | undefined): boolean {

@@ -18,7 +18,6 @@ export const ProductWorkflowStatus = {
   customer_changes_requested: 'customer_changes_requested',
   awaiting_customer_approval: 'awaiting_customer_approval',
   customer_approved_awaiting_submission: 'customer_approved_awaiting_submission',
-  awaiting_technical_approval: 'awaiting_technical_approval',
   awaiting_management_approval: 'awaiting_management_approval',
   management_changes_requested: 'management_changes_requested',
   awaiting_sorting: 'awaiting_sorting',

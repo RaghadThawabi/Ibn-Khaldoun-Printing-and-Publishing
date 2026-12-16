@@ -97,7 +97,7 @@ export type PlateSummary = {
   materialName: string;
   printerType: string | null;
   dimensions: string;
-  status: string;
+  status: PlateStatus;
   responsibleDesignerId: string;
   responsibleDesignerName: string;
   sortingFileName: string | null;
@@ -163,7 +163,10 @@ export type PlateDetail = Omit<PlateSummary, "itemCount"> & {
   }>;
 };
 
-export const plateStatusLabels: Record<string, string> = {
+import type { DesignerDashboardSummary, PlateStatus } from "@workspace/api-client-react";
+export type { DesignerDashboardSummary, PlateStatus };
+
+export const plateStatusLabels: Record<PlateStatus, string> = {
   preparing: "بليت قيد التجهيز",
   ready_for_printing: "جاهز للطباعة",
   printing_in_progress: "قيد الطباعة",
@@ -228,18 +231,8 @@ export type OrderItemPrepressStatus = {
   activePlate: {
     id: number;
     plateCode: string;
-    status: string;
+    status: PlateStatus;
   } | null;
-};
-
-export type DesignerDashboardSummary = {
-  notStartedCount: number;
-  inDesignCount: number;
-  awaitingManagementApprovalCount: number;
-  returnedForRevisionCount: number;
-  pausedTasksCount: number;
-  approvedWaitingForSortingCount: number;
-  platesInPreparationCount: number;
 };
 
 export function normalizeMaterialClient(value: string | null | undefined): string {

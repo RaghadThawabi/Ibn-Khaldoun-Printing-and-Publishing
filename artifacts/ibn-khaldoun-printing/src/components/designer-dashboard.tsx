@@ -9,6 +9,7 @@ import {
   Library,
   PauseCircle,
   RotateCcw,
+  UserCheck,
 } from "lucide-react";
 import { Link } from "wouter";
 import { prepressFetch, type DesignerDashboardSummary } from "@/lib/prepress-api";
@@ -28,6 +29,7 @@ export function DesignerDashboard() {
   const taskMetrics = [
     ["لم تبدأ بعد", data?.notStartedCount, Clock, "not-started"],
     ["قيد التصميم", data?.inDesignCount, Activity, "in-design"],
+    ["بانتظار موافقة العميل", data?.awaitingCustomerApprovalCount, UserCheck, "awaiting-customer"],
     ["معادة للتعديل", data?.returnedForRevisionCount, RotateCcw, "returned-revision"],
     ["بانتظار موافقة الإدارة", data?.awaitingManagementApprovalCount, ClipboardCheck, "awaiting-approval"],
     ["متوقفة مؤقتاً", data?.pausedTasksCount, PauseCircle, "paused-tasks"],
@@ -41,6 +43,7 @@ export function DesignerDashboard() {
   const totalPersonalItems =
     (data?.notStartedCount ?? 0) +
     (data?.inDesignCount ?? 0) +
+    (data?.awaitingCustomerApprovalCount ?? 0) +
     (data?.awaitingManagementApprovalCount ?? 0) +
     (data?.returnedForRevisionCount ?? 0) +
     (data?.pausedTasksCount ?? 0) +

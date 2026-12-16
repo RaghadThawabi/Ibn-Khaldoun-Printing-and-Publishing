@@ -42,7 +42,7 @@ test("handoff approvals must be recorded on the exact latest revision", () => {
     ...latestApprovals,
     { revisionId: 5, reviewerType: "management", outcome: "returned" },
   ], false), false);
-  assert.equal(hasLatestRevisionApprovals(5, latestApprovals, true), false);
+  assert.equal(hasLatestRevisionApprovals(5, latestApprovals, true), true, "ready_to_print no longer requires a separate technical approval gate after Admin approval");
   assert.equal(hasLatestRevisionApprovals(5, [
     ...latestApprovals,
     { revisionId: 5, reviewerType: "technical", outcome: "approved" },

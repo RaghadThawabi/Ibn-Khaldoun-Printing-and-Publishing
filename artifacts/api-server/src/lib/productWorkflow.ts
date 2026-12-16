@@ -13,7 +13,6 @@ export const productWorkflowStatuses = [
   "customer_changes_requested",
   "awaiting_customer_approval",
   "customer_approved_awaiting_submission",
-  "awaiting_technical_approval",
   "awaiting_management_approval",
   "management_changes_requested",
   "awaiting_sorting",
@@ -41,12 +40,11 @@ export type ProductWorkflowInput = {
 
 const approvalStageByReviewer: Record<string, ProductWorkflowStatus> = {
   customer: "awaiting_customer_approval",
-  technical: "awaiting_technical_approval",
   management: "awaiting_management_approval",
 };
 
 function nextApprovalStage(
-  designType: string | null,
+  _designType: string | null,
   decisions: ProductWorkflowInput["decisions"],
 ): ProductWorkflowStatus {
   const latest = latestReviewerDecisions(decisions);
@@ -61,19 +59,14 @@ function nextApprovalStage(
       ? "customer"
       : !managementApprovalIsCurrent
         ? "management"
-        : designType === "ready_to_print" &&
-            latest.get("technical")?.outcome !== "approved"
-          ? "technical"
-          : undefined;
+        : undefined;
   return nextReviewer
     ? approvalStageByReviewer[nextReviewer]
     : "awaiting_management_approval";
 }
 
 function allRequiredApprovalsRecorded(input: ProductWorkflowInput): boolean {
-  return hasCustomerThenManagementApproval(input.decisions) &&
-    (input.designType !== "ready_to_print" ||
-      latestReviewerDecisions(input.decisions).get("technical")?.outcome === "approved");
+  return hasCustomerThenManagementApproval(input.decisions);
 }
 
 export function calculateProductWorkflowStatus(

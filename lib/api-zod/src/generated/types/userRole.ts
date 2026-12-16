@@ -6,15 +6,17 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.
+ */
 export type UserRole = typeof UserRole[keyof typeof UserRole];
 
 
 export const UserRole = {
   admin: 'admin',
-  manager: 'manager',
   order_reception: 'order_reception',
   designer: 'designer',
   production_employee: 'production_employee',
-  accountant: 'accountant',
   delivery_coordinator: 'delivery_coordinator',
+  accountant: 'accountant',
 } as const;

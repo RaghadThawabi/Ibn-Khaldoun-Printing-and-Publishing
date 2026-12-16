@@ -5,10 +5,10 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
-import type { UserRole } from './userRole';
+import type { UserRoleInput } from './userRoleInput';
 
 export interface UserInvitationInput {
   email: string;
-  role: UserRole;
+  role: UserRoleInput;
   branchIds: number[];
 }

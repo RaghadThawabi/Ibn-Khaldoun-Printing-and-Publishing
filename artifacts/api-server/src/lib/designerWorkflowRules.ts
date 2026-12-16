@@ -1,7 +1,4 @@
-import {
-  hasCustomerThenManagementApproval,
-  latestReviewerDecisions,
-} from "./reviewDecisionRules";
+import { hasCustomerThenManagementApproval } from "./reviewDecisionRules";
 
 export const designerTaskStatuses = [
   "newly_assigned",
@@ -71,13 +68,11 @@ export type RevisionDecision = {
 export function hasLatestRevisionApprovals(
   latestRevisionId: number | null,
   decisions: RevisionDecision[],
-  requiresTechnicalReview: boolean,
+  _requiresTechnicalReview = false,
 ): boolean {
   if (latestRevisionId === null) return false;
   const exactRevisionDecisions = decisions.filter(({ revisionId }) => revisionId === latestRevisionId);
-  return hasCustomerThenManagementApproval(exactRevisionDecisions) &&
-    (!requiresTechnicalReview ||
-      latestReviewerDecisions(exactRevisionDecisions).get("technical")?.outcome === "approved");
+  return hasCustomerThenManagementApproval(exactRevisionDecisions);
 }
 
 export function nextRevisionNumber(previousMaximum: number | null | undefined): number {

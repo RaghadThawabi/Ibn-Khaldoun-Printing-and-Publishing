@@ -38,16 +38,33 @@ export interface BranchUpdate {
   isActive?: boolean;
 }
 
+/**
+ * Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.
+ */
 export type UserRole = typeof UserRole[keyof typeof UserRole];
 
 
 export const UserRole = {
   admin: 'admin',
+  order_reception: 'order_reception',
+  designer: 'designer',
+  production_employee: 'production_employee',
+  delivery_coordinator: 'delivery_coordinator',
+  accountant: 'accountant',
+} as const;
+
+/**
+ * Manager is accepted temporarily as a legacy input alias and normalized to admin. Accountant is not assignable.
+ */
+export type UserRoleInput = typeof UserRoleInput[keyof typeof UserRoleInput];
+
+
+export const UserRoleInput = {
+  admin: 'admin',
   manager: 'manager',
   order_reception: 'order_reception',
   designer: 'designer',
   production_employee: 'production_employee',
-  accountant: 'accountant',
   delivery_coordinator: 'delivery_coordinator',
 } as const;
 
@@ -233,7 +250,7 @@ export interface MyProfileResponse {
 }
 
 export interface AppUserUpdate {
-  role?: UserRole;
+  role?: UserRoleInput;
   status?: UserStatus;
   branchIds?: number[];
   departmentIds?: number[];
@@ -251,7 +268,7 @@ export interface UserInvitation {
 
 export interface UserInvitationInput {
   email: string;
-  role: UserRole;
+  role: UserRoleInput;
   branchIds: number[];
 }
 
@@ -404,7 +421,6 @@ export const ProductWorkflowStatus = {
   customer_changes_requested: 'customer_changes_requested',
   awaiting_customer_approval: 'awaiting_customer_approval',
   customer_approved_awaiting_submission: 'customer_approved_awaiting_submission',
-  awaiting_technical_approval: 'awaiting_technical_approval',
   awaiting_management_approval: 'awaiting_management_approval',
   management_changes_requested: 'management_changes_requested',
   awaiting_sorting: 'awaiting_sorting',
@@ -432,8 +448,6 @@ export interface ProductWorkflowCounts {
   awaiting_customer_approval: number;
   /** @minimum 0 */
   customer_approved_awaiting_submission: number;
-  /** @minimum 0 */
-  awaiting_technical_approval: number;
   /** @minimum 0 */
   awaiting_management_approval: number;
   /** @minimum 0 */
@@ -718,34 +732,52 @@ export interface DesignRevisionInput {
   notes?: string | null;
 }
 
-export type DesignRevisionDecisionInputReviewerType = typeof DesignRevisionDecisionInputReviewerType[keyof typeof DesignRevisionDecisionInputReviewerType];
-
-
-export const DesignRevisionDecisionInputReviewerType = {
-  customer: 'customer',
-  management: 'management',
-  technical: 'technical',
-} as const;
-
-export type DesignRevisionDecisionInputOutcome = typeof DesignRevisionDecisionInputOutcome[keyof typeof DesignRevisionDecisionInputOutcome];
-
-
-export const DesignRevisionDecisionInputOutcome = {
-  approved: 'approved',
-  changes_requested: 'changes_requested',
-  returned: 'returned',
-  needs_correction: 'needs_correction',
-  request_information: 'request_information',
-} as const;
-
-export interface DesignRevisionDecisionInput {
-  reviewerType: DesignRevisionDecisionInputReviewerType;
-  outcome: DesignRevisionDecisionInputOutcome;
+export type DesignRevisionDecisionInput = {
+  reviewerType: 'customer';
+  outcome: 'approved' | 'changes_requested';
   /**
      * @maxLength 2000
      * @nullable
      */
   notes?: string | null;
+} | {
+  reviewerType: 'management';
+  outcome: 'approved' | 'returned' | 'request_information';
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  notes?: string | null;
+};
+
+export type PlateStatus = typeof PlateStatus[keyof typeof PlateStatus];
+
+
+export const PlateStatus = {
+  preparing: 'preparing',
+  ready_for_printing: 'ready_for_printing',
+  printing_in_progress: 'printing_in_progress',
+  printing_completed: 'printing_completed',
+  cancelled: 'cancelled',
+} as const;
+
+export interface DesignerDashboardSummary {
+  /** @minimum 0 */
+  notStartedCount: number;
+  /** @minimum 0 */
+  inDesignCount: number;
+  /** @minimum 0 */
+  awaitingCustomerApprovalCount: number;
+  /** @minimum 0 */
+  awaitingManagementApprovalCount: number;
+  /** @minimum 0 */
+  returnedForRevisionCount: number;
+  /** @minimum 0 */
+  pausedTasksCount: number;
+  /** @minimum 0 */
+  approvedWaitingForSortingCount: number;
+  /** @minimum 0 */
+  platesInPreparationCount: number;
 }
 
 export type DesignerRequestRequestType = typeof DesignerRequestRequestType[keyof typeof DesignerRequestRequestType];

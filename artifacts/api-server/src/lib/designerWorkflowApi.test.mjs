@@ -179,6 +179,7 @@ async function createFixture() {
     managerA: "manager",
     managerB: "manager",
     receptionA: "order_reception",
+    receptionB: "order_reception",
     designerA: "designer",
     designerOtherA: "designer",
     designerThirdA: "designer",
@@ -214,6 +215,7 @@ async function createFixture() {
     ["productionA", branchA.id],
     ["accountantA", branchA.id],
     ["managerB", branchB.id],
+    ["receptionB", branchB.id],
     ["designerB", branchB.id],
   ].map(([userKey, branchId]) => ({ userId: users[userKey].id, branchId }));
   await db.insert(schema.userBranches).values(branchLinks);
@@ -640,7 +642,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
     }),
   );
 
-  await t.test("requires assigned-designer technical approval for Ready-to-Print", () =>
+  await t.test("Ready-to-Print requires customer + Admin approval with no separate technical approval gate", () =>
     withFixture(async (fixture) => {
       const { item } = await fixture.createItem({ designType: "ready_to_print" });
       const revision = await createRevision(fixture, item.orderId, item.id);
@@ -648,12 +650,8 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
       assert.equal((await recordDecision(fixture.users.managerA.id, revision.id, "management", "approved")).status, 201);
 
-      const missingTechnical = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
-      assert.equal(missingTechnical.status, 409);
-      const wrongDesigner = await recordDecision(fixture.users.designerOtherA.id, revision.id, "technical", "approved");
-      assert.equal(wrongDesigner.status, 404);
-      const assignedDesigner = await recordDecision(fixture.users.designerA.id, revision.id, "technical", "approved");
-      assert.equal(assignedDesigner.status, 201);
+      const rejectedTechnical = await recordDecision(fixture.users.designerA.id, revision.id, "technical", "approved");
+      assert.equal(rejectedTechnical.status, 400, "technical approval is no longer an active decision gate");
       const allowed = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(allowed.status, 200, JSON.stringify(allowed.data));
     }),
@@ -691,21 +689,29 @@ test("designer workflow API authorization, isolation, and approval contracts", a
     }),
   );
 
-  await t.test("enforces role and branch limits on item, revision, and review routes", () =>
+  await t.test("enforces role and branch limits, unified Admin access, and Order Reception workflow restrictions", () =>
     withFixture(async (fixture) => {
       const { item } = await fixture.createItem();
-      const wrongBranchManager = await request(fixture.users.managerB.id, "PATCH", `/order-items/${item.id}`, { notes: "out of branch" });
-      assert.equal(wrongBranchManager.status, 404);
+      const wrongBranchReception = await request(fixture.users.receptionB.id, "PATCH", `/order-items/${item.id}`, { notes: "out of branch" });
+      assert.equal(wrongBranchReception.status, 404);
+      const receptionBlockedDesignStage = await request(fixture.users.receptionA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "in_progress" });
+      assert.equal(receptionBlockedDesignStage.status, 403);
+      const receptionBlockedProductionStage = await request(fixture.users.receptionA.id, "PATCH", `/order-items/${item.id}`, { productionStatus: "in_progress" });
+      assert.equal(receptionBlockedProductionStage.status, 403);
+      const receptionBlockedItemStatus = await request(fixture.users.receptionA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      assert.equal(receptionBlockedItemStatus.status, 403);
       const wrongRole = await request(fixture.users.accountantA.id, "PATCH", `/order-items/${item.id}`, { notes: "role blocked" });
       assert.equal(wrongRole.status, 403);
       const wrongDesigner = await request(fixture.users.designerOtherA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "in_progress" });
       assert.equal(wrongDesigner.status, 403);
-      const hiddenRevisionList = await request(fixture.users.managerB.id, "GET", `/order-items/${item.id}/revisions`);
+      const hiddenRevisionList = await request(fixture.users.receptionB.id, "GET", `/order-items/${item.id}/revisions`);
       assert.equal(hiddenRevisionList.status, 404);
+      const unifiedAdminCrossBranchList = await request(fixture.users.managerB.id, "GET", `/order-items/${item.id}/revisions`);
+      assert.equal(unifiedAdminCrossBranchList.status, 200, "legacy manager normalizes to unified global Admin");
 
       const revision = await createRevision(fixture, item.orderId, item.id);
-      const managerOutsideBranch = await recordDecision(fixture.users.managerB.id, revision.id, "management", "approved");
-      assert.equal(managerOutsideBranch.status, 404);
+      const receptionOutsideBranch = await recordDecision(fixture.users.receptionB.id, revision.id, "customer", "approved");
+      assert.equal(receptionOutsideBranch.status, 404);
       const receptionManagementDecision = await recordDecision(fixture.users.receptionA.id, revision.id, "management", "approved");
       assert.equal(receptionManagementDecision.status, 403);
       const unassignedDesignerCustomerDecision = await recordDecision(fixture.users.designerOtherA.id, revision.id, "customer", "approved");
@@ -723,8 +729,8 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.equal(customerDecision.status, 201);
       const submitForMgmt = await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" });
       assert.equal(submitForMgmt.status, 200);
-      const adminDecision = await recordDecision(fixture.users.admin.id, revision.id, "management", "approved");
-      assert.equal(adminDecision.status, 201);
+      const adminDecision = await recordDecision(fixture.users.managerB.id, revision.id, "management", "approved");
+      assert.equal(adminDecision.status, 201, "legacy manager has unified Admin approval authority across branches");
     }),
   );
 
@@ -861,10 +867,10 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.equal(submitted.status, 201, JSON.stringify(submitted.data));
       const requestId = submitted.data.id;
 
-      const outsideBranchReview = await request(fixture.users.managerB.id, "POST", `/designer-requests/${requestId}/review`, {
+      const nonAdminReview = await request(fixture.users.receptionA.id, "POST", `/designer-requests/${requestId}/review`, {
         outcome: "approved",
       });
-      assert.equal(outsideBranchReview.status, 404);
+      assert.equal(nonAdminReview.status, 403);
       const [approved, repeated] = await Promise.all([
         request(fixture.users.managerA.id, "POST", `/designer-requests/${requestId}/review`, {
           outcome: "approved",
@@ -882,13 +888,13 @@ test("designer workflow API authorization, isolation, and approval contracts", a
         .where(eq(schema.designerRequestEvents.requestId, requestId));
       assert.equal(events.length, 2, "a repeated approval must not duplicate request history");
 
-      const managerAInbox = await request(fixture.users.managerA.id, "GET", "/notifications");
-      const managerBInbox = await request(fixture.users.managerB.id, "GET", "/notifications");
-      const matching = managerAInbox.data.filter((entry) => entry.itemId === item.id);
+      const adminAInbox = await request(fixture.users.managerA.id, "GET", "/notifications");
+      const receptionBInbox = await request(fixture.users.receptionB.id, "GET", "/notifications");
+      const matching = adminAInbox.data.filter((entry) => entry.itemId === item.id);
       assert.ok(matching.some((entry) => entry.kind === "designer_request"));
-      assert.deepEqual(managerBInbox.data.filter((entry) => entry.itemId === item.id), []);
+      assert.deepEqual(receptionBInbox.data.filter((entry) => entry.itemId === item.id), []);
       const notification = matching.find((entry) => entry.kind === "designer_request");
-      const otherRecipientRead = await request(fixture.users.managerB.id, "PATCH", `/notifications/${notification.id}/read`, {});
+      const otherRecipientRead = await request(fixture.users.receptionB.id, "PATCH", `/notifications/${notification.id}/read`, {});
       assert.equal(otherRecipientRead.status, 404);
       const recipientRead = await request(fixture.users.managerA.id, "PATCH", `/notifications/${notification.id}/read`, {});
       assert.equal(recipientRead.status, 200);
@@ -921,7 +927,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       );
       assert.equal(wrongDesignerDownload.status, 404);
       const otherBranchDownload = await request(
-        fixture.users.managerB.id,
+        fixture.users.receptionB.id,
         "GET",
         `/storage/objects/${path}`,
       );
@@ -958,7 +964,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
         contentType: "application/pdf",
       });
       assert.equal(wrongDesignerUpload.status, 404);
-      const crossBranchAttach = await request(fixture.users.managerB.id, "POST", `/orders/${order.id}/attachments`, {
+      const crossBranchAttach = await request(fixture.users.receptionB.id, "POST", `/orders/${order.id}/attachments`, {
         fileName: "blocked.pdf",
         objectPath: attachment.objectPath,
         contentType: "application/pdf",

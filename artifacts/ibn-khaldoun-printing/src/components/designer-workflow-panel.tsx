@@ -17,6 +17,11 @@ import {
   useUpdateOrderItem,
 } from '@workspace/api-client-react';
 
+import {
+  designerRequestStatusLabels,
+  displayStageStatus,
+} from '@/lib/status-labels';
+
 type WorkflowPanelProps = {
   orderId: number;
   itemId: number;
@@ -69,8 +74,8 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const isAssignedDesigner = role === 'designer' && designerUserId === currentUserId;
-  const canRecordCustomer = ['admin', 'manager', 'order_reception'].includes(role) || isAssignedDesigner;
-  const canRecordManagement = ['admin', 'manager'].includes(role);
+  const canRecordCustomer = ['admin', 'order_reception'].includes(role) || isAssignedDesigner;
+  const canRecordManagement = role === 'admin';
   const availableOriginalFiles = existingFiles.filter(file =>
     !revisions.data?.some(revision => revision.attachmentId === file.id),
   );
@@ -217,7 +222,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
     }
   };
 
-  const decide = async (revisionId: number, reviewerType: 'customer' | 'management' | 'technical', outcome: string) => {
+  const decide = async (revisionId: number, reviewerType: 'customer' | 'management', outcome: string) => {
     setError('');
     setNotice('');
     try {
@@ -319,7 +324,6 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
               {canRecordManagement && customerApproved && submittedToManagement && <><button className="btn btn-primary" type="button" onClick={() => void decide(revision.id, 'management', 'approved')}>اعتماد الإدارة</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'management', 'returned')}>إعادة للمصمم</button></>}
               {canRecordManagement && !customerApproved && designStatus !== 'approved' && <small>تظهر إجراءات الإدارة بعد موافقة العميل على هذه النسخة وإرسال المصمم لها.</small>}
               {canRecordManagement && customerApproved && !submittedToManagement && designStatus !== 'approved' && <small>وافق العميل على هذه النسخة — بانتظار إرسال المصمم لها لموافقة الإدارة.</small>}
-              {isAssignedDesigner && designType === 'ready_to_print' && <><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'technical', 'approved')}>اجتاز الفحص الفني</button><button className="btn btn-outline" type="button" onClick={() => void decide(revision.id, 'technical', 'needs_correction')}>يحتاج تصحيحاً فنياً</button></>}
             </div>;
           })()}
         </article>)}</div>}
@@ -359,11 +363,11 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       ? <p role="alert">تعذّر تحميل طلبات المصمم.</p>
       : requests.data?.length
         ? requests.data.map((request) => <article className="designer-revision" key={request.id}>
-          <strong>طلب #{request.id} · {request.requestType === 'modification' ? 'تعديل' : 'عمل إضافي'} · {request.status}</strong>
+          <strong>طلب #{request.id} · {request.requestType === 'modification' ? 'تعديل' : 'عمل إضافي'} · {displayStageStatus(designerRequestStatusLabels, request.status)}</strong>
           <p>{request.details}</p>
           {request.managementNotes && <p>ملاحظة الإدارة: {request.managementNotes}</p>}
           {request.events.map((event) => <small key={event.id} className="task-event-row">
-            {event.previousStatus || '—'} ← {event.nextStatus} · {event.actorUserId} · {new Intl.DateTimeFormat('ar', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(event.occurredAt))}{event.notes ? ` · ${event.notes}` : ''}
+            {event.previousStatus ? displayStageStatus(designerRequestStatusLabels, event.previousStatus) : '—'} ← {displayStageStatus(designerRequestStatusLabels, event.nextStatus)} · {event.actorUserId} · {new Intl.DateTimeFormat('ar', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(event.occurredAt))}{event.notes ? ` · ${event.notes}` : ''}
           </small>)}
           {isAssignedDesigner && request.status === 'information_requested' && <form className="inline" onSubmit={async (event) => {
             event.preventDefault();

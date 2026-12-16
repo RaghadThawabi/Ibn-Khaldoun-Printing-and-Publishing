@@ -24,8 +24,6 @@ export interface ProductWorkflowCounts {
   /** @minimum 0 */
   customer_approved_awaiting_submission: number;
   /** @minimum 0 */
-  awaiting_technical_approval: number;
-  /** @minimum 0 */
   awaiting_management_approval: number;
   /** @minimum 0 */
   management_changes_requested: number;

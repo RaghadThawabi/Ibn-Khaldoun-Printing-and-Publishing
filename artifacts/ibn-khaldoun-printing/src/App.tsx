@@ -594,8 +594,8 @@ function OrderDetail() {
   const role = profile.data?.user?.role || '';
   const canEditOrder = ['admin', 'order_reception'].includes(role);
   const canAssignDesigner = role === 'admin';
-  const canEditDesign = canEditOrder || role === 'designer';
-  const canEditProduction = canEditOrder || role === 'production_employee';
+  const canEditDesign = role === 'admin' || role === 'designer';
+  const canEditProduction = role === 'admin' || role === 'production_employee';
   const canAssignOrder = canEditOrder;
   const team = useListAppUsers({ query: { enabled: canAssignOrder, queryKey: getListAppUsersQueryKey() } });
   const recommendationItemIds = (q.data?.items ?? [])
@@ -1333,7 +1333,7 @@ function Team() {
 function CustomerRecord() {
   const { customerId = '' } = useParams<{ customerId: string }>(); const id = Number(customerId); const qc = useQueryClient();
   const q = useGetCustomer(id, { query: { queryKey: getGetCustomerQueryKey(id) } }); const update = useUpdateCustomer();
-  const profile = useGetMyAppProfile(); const canWrite = ['admin', 'manager', 'order_reception'].includes(profile.data?.user?.role || '');
+  const profile = useGetMyAppProfile(); const canWrite = ['admin', 'order_reception'].includes(profile.data?.user?.role || '');
   const [name, setName] = useState<string | null>(null); const [phone, setPhone] = useState<string | null>(null); const [notes, setNotes] = useState<string | null>(null); const [error, setError] = useState(''); const [success, setSuccess] = useState('');
   if (q.isLoading) return <Busy />; if (q.isError || !q.data) return <ErrorBox retry={() => void q.refetch()} />;
   const c = q.data;

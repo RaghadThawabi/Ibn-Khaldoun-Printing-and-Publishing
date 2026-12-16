@@ -5,15 +5,21 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
-import type { DesignRevisionDecisionInputOutcome } from './designRevisionDecisionInputOutcome';
-import type { DesignRevisionDecisionInputReviewerType } from './designRevisionDecisionInputReviewerType';
 
-export interface DesignRevisionDecisionInput {
-  reviewerType: DesignRevisionDecisionInputReviewerType;
-  outcome: DesignRevisionDecisionInputOutcome;
+export type DesignRevisionDecisionInput = {
+  reviewerType: 'customer';
+  outcome: 'approved' | 'changes_requested';
   /**
      * @maxLength 2000
      * @nullable
      */
   notes?: string | null;
-}
+} | {
+  reviewerType: 'management';
+  outcome: 'approved' | 'returned' | 'request_information';
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  notes?: string | null;
+};

@@ -5,11 +5,11 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
-import type { UserRole } from './userRole';
+import type { UserRoleInput } from './userRoleInput';
 import type { UserStatus } from './userStatus';
 
 export interface AppUserUpdate {
-  role?: UserRole;
+  role?: UserRoleInput;
   status?: UserStatus;
   branchIds?: number[];
   departmentIds?: number[];

@@ -148,7 +148,7 @@ export default function PrepressLibraryPage() {
     }
   };
 
-  const canManagePlates = ["admin", "manager", "designer"].includes(role);
+  const canManagePlates = ["admin", "designer"].includes(role);
 
   return (
     <div dir="rtl">

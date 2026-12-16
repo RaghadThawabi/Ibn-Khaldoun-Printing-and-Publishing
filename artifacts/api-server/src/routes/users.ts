@@ -44,7 +44,7 @@ async function visibleUserIds(managerBranchIds: number[]): Promise<string[]> {
 router.get(
   "/users",
   requireAppUser,
-  requireRoles("admin", "manager", "order_reception"),
+  requireRoles("admin", "order_reception"),
   async (req, res): Promise<void> => {
     const user = req.appUser!;
     const visibleIds =
@@ -74,7 +74,7 @@ router.get(
 router.get(
   "/users/invitations",
   requireAppUser,
-  requireRoles("admin", "manager"),
+  requireRoles("admin"),
   async (req, res): Promise<void> => {
     const user = req.appUser!;
     const invites = await db.select().from(userInvitations).orderBy(userInvitations.createdAt);
@@ -120,7 +120,7 @@ router.get(
 router.post(
   "/users/invitations",
   requireAppUser,
-  requireRoles("admin", "manager"),
+  requireRoles("admin"),
   async (req, res): Promise<void> => {
     const parsed = CreateUserInvitationBody.safeParse(req.body);
     if (!parsed.success) {
@@ -198,7 +198,7 @@ router.post(
 router.delete(
   "/users/invitations/:invitationId",
   requireAppUser,
-  requireRoles("admin", "manager"),
+  requireRoles("admin"),
   async (req, res): Promise<void> => {
     const params = RevokeUserInvitationParams.safeParse(req.params);
     if (!params.success) {
@@ -220,7 +220,7 @@ router.delete(
 router.patch(
   "/users/:userId",
   requireAppUser,
-  requireRoles("admin", "manager"),
+  requireRoles("admin"),
   async (req, res): Promise<void> => {
     const params = UpdateAppUserParams.safeParse(req.params);
     const parsed = UpdateAppUserBody.safeParse(req.body);
@@ -481,7 +481,7 @@ router.patch(
       const [saved] = await tx
         .update(appUsers)
         .set({
-          role: requestedRole,
+          role: requestedRole ?? undefined,
           status: parsed.data.status,
           updatedAt: new Date(),
         })

@@ -477,7 +477,7 @@ router.post(
       });
       return created;
     });
-    await notifyManagers(record.order.branchId, actor.id, record.item.id, task.id, "revision_added", `أضاف المصمم نسخة جديدة للمنتج «${record.item.productName}».`);
+    await notifyAdmins(actor.id, record.item.id, task.id, "revision_added", `أضاف المصمم نسخة جديدة للمنتج «${record.item.productName}».`);
     const rows = await getRevisionRows(record.item.id);
     const serialized = rows.find((row) => row.id === revision.id);
     res.status(201).json(CreateDesignRevisionResponse.parse(serialized));
@@ -510,14 +510,9 @@ router.post(
       (reviewerType === "management" && actor.role !== "admin") ||
       (reviewerType === "customer" &&
         !["admin", "order_reception"].includes(actor.role) &&
-        !isAssignedDesigner) ||
-      reviewerType === "technical"
+        !isAssignedDesigner)
     ) {
       res.status(403).json({ error: "You cannot record this type of review." });
-      return;
-    }
-    if (reviewerType === "technical" && !["approved", "needs_correction"].includes(outcome)) {
-      res.status(400).json({ error: "Technical review must approve the file or request a correction." });
       return;
     }
     if (reviewerType === "customer" && !["approved", "changes_requested"].includes(outcome)) {
@@ -661,8 +656,6 @@ router.post(
       await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: "customer_approved", message: `وافق العميل على النسخة ${revision.revisionNumber} للمنتج «${item!.productName}». يمكنك الآن إرسال التصميم لموافقة الإدارة.` });
     } else if (reviewerType === "management" && task) {
       await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: outcome === "approved" ? "revision_approved" : "revision_returned", message: `تمت مراجعة النسخة ${revision.revisionNumber}: ${outcome}.` });
-    } else if (reviewerType === "technical" && task) {
-      await notifyAdmins(actor.id, item!.id, task.id, "technical_decision", `سُجل قرار فني تاريخي للنسخة ${revision.revisionNumber}: ${outcome}.`);
     }
     res.status(201).json(RecordDesignRevisionDecisionResponse.parse({
       ...savedDecision,
@@ -772,7 +765,7 @@ router.post(
       });
       return [created];
     });
-    await notifyManagers(record.order.branchId, actor.id, record.item.id, task.id, "designer_request", `قدّم المصمم طلب عمل إضافي للمنتج «${record.item.productName}».`);
+    await notifyAdmins(actor.id, record.item.id, task.id, "designer_request", `قدّم المصمم طلب عمل إضافي للمنتج «${record.item.productName}».`);
     const response = await getRequestResponse(request.id);
     res.status(201).json(CreateDesignerRequestResponse.parse(response));
   },

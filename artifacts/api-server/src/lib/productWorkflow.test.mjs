@@ -164,14 +164,16 @@ test("approval status follows the reviewer decisions on the latest revision", ()
   assert.equal(
     calculateProductWorkflowStatus({
       ...base,
-      designStatus: "under_review",
+      designStatus: "approved",
       designType: "ready_to_print",
+      requiresSorting: true,
       decisions: [
         { reviewerType: "customer", outcome: "approved" },
         { reviewerType: "management", outcome: "approved" },
       ],
     }),
-    "awaiting_technical_approval",
+    "awaiting_sorting",
+    "ready_to_print moves directly to awaiting_sorting after Admin approval without a separate technical gate",
   );
   assert.equal(
     calculateProductWorkflowStatus({
@@ -286,7 +288,6 @@ test("cancellation and holds stay separate from other products' progress", () =>
       customer_changes_requested: 0,
       awaiting_customer_approval: 0,
       customer_approved_awaiting_submission: 0,
-      awaiting_technical_approval: 0,
       awaiting_management_approval: 0,
       management_changes_requested: 0,
       awaiting_sorting: 0,
