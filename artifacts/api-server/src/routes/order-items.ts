@@ -35,7 +35,7 @@ const dateOnly = (value: Date | null | undefined): string | null | undefined =>
 router.get(
   "/order-items/:itemId/designer-recommendations",
   requireAppUser,
-  requireRoles("admin", "manager"),
+  requireRoles("admin"),
   async (req, res): Promise<void> => {
     const params = UpdateOrderItemParams.safeParse(req.params);
     if (!params.success) {
@@ -87,7 +87,7 @@ router.patch(
     }
 
     const updates = parsed.data;
-    const canManageDesignerAssignment = ["admin", "manager"].includes(actor.role);
+    const canManageDesignerAssignment = actor.role === "admin";
     const assignmentKeys = [
       "designerUserId",
       "assignmentPriority",
@@ -120,7 +120,6 @@ router.patch(
     }
     if (
       actor.role !== "admin" &&
-      actor.role !== "manager" &&
       actor.role !== "order_reception" &&
       Object.keys(updates).some((key) =>
         ["designType", "designBrief", "customerRequirements", "designInternalNotes", "requiredCapabilityIds"].includes(key),
@@ -165,7 +164,7 @@ router.patch(
         return;
       }
     } else if (
-      !["admin", "manager", "order_reception"].includes(actor.role)
+      !["admin", "order_reception"].includes(actor.role)
     ) {
       res.status(403).json({ error: "This action is not available for your role." });
       return;

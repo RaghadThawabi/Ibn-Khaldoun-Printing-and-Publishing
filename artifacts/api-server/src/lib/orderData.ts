@@ -21,7 +21,7 @@ import {
   userDepartments,
   userDesignerCapabilities,
 } from "@workspace/db";
-import type { ActiveAppUser } from "./auth";
+import { normalizeAppRole, type ActiveAppUser } from "./auth";
 import {
   calculateProductWorkflowStatus,
   type ProductWorkflowStatus,
@@ -154,7 +154,7 @@ export function serializeAppUser(
     email: user.email,
     firstName: user.firstName,
     lastName: user.lastName,
-    role: user.role,
+    role: normalizeAppRole(user.role) ?? user.role,
     status: user.status,
     branchIds,
     departments: staffValues?.departments ?? [],

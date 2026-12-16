@@ -45,7 +45,7 @@ const emptySummary = {
 router.get(
   "/orders/project-board",
   requireAppUser,
-  requireRoles("admin", "manager"),
+  requireRoles("admin"),
   async (req, res): Promise<void> => {
     const parsed = GetProjectBoardQueryParams.safeParse(req.query);
     if (!parsed.success) {

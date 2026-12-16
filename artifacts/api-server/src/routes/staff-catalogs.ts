@@ -19,7 +19,7 @@ import { requireAppUser, requireRoles } from "../lib/auth";
 import { toIso } from "../lib/orderData";
 
 const router: IRouter = Router();
-const catalogReaders = ["admin", "manager"] as const;
+const catalogReaders = ["admin"] as const;
 
 function serializeDepartment(department: typeof staffDepartments.$inferSelect) {
   return {
@@ -135,7 +135,7 @@ router.patch(
 router.get(
   "/designer-capabilities",
   requireAppUser,
-  requireRoles("admin", "manager", "order_reception"),
+  requireRoles("admin", "order_reception"),
   async (_req, res): Promise<void> => {
     const records = await db
       .select()

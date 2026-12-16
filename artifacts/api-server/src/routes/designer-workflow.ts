@@ -156,17 +156,13 @@ async function notify({
   });
 }
 
-async function notifyManagers(branchId: number, actorUserId: string, itemId: number, taskId: number, kind: string, message: string) {
+async function notifyAdmins(actorUserId: string, itemId: number, taskId: number, kind: string, message: string) {
   const recipients = await db
     .select({ id: appUsers.id })
     .from(appUsers)
-    .leftJoin(userBranches, eq(userBranches.userId, appUsers.id))
     .where(and(
       eq(appUsers.status, "active"),
-      or(
-        eq(appUsers.role, "admin"),
-        and(eq(appUsers.role, "manager"), eq(userBranches.branchId, branchId)),
-      ),
+      inArray(appUsers.role, ["admin", "manager"]),
     ));
   const unique = [...new Set(recipients.map(({ id }) => id).filter((id) => id !== actorUserId))];
   for (const recipientUserId of unique) {
@@ -217,7 +213,7 @@ router.post(
       res.status(404).json({ error: "Assigned design item not found." });
       return;
     }
-    if (actor.role !== "designer" && !["admin", "manager"].includes(actor.role)) {
+    if (actor.role !== "designer" && actor.role !== "admin") {
       res.status(403).json({ error: "This action is not available for your role." });
       return;
     }
@@ -257,7 +253,7 @@ router.post(
       return;
     }
     const nextStatus = body.data.status;
-    if (actor.role !== "designer" && !(["admin", "manager"].includes(actor.role) && nextStatus === "cancelled")) {
+    if (actor.role !== "designer" && !(actor.role === "admin" && nextStatus === "cancelled")) {
       res.status(403).json({ error: "Only the assigned designer can change task progress." });
       return;
     }
@@ -328,7 +324,7 @@ router.post(
     if (actor.id !== task.designerUserId) {
       await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: task.itemId, taskId: task.id, kind: "task_updated", message: `تم تحديث مهمة «${record.item.productName}» إلى ${result.status}.` });
     } else {
-      await notifyManagers(record.order.branchId, actor.id, task.itemId, task.id, "task_updated", `تم تحديث مهمة «${record.item.productName}» إلى ${result.status}.`);
+      await notifyAdmins(actor.id, task.itemId, task.id, "task_updated", `تم تحديث مهمة «${record.item.productName}» إلى ${result.status}.`);
     }
     res.json(TransitionDesignerTaskResponse.parse(serializeTask(result)));
   },
@@ -429,7 +425,7 @@ router.post(
       res.status(403).json({ error: "Only the assigned designer can add revisions." });
       return;
     }
-    if (actor.role !== "designer" && !["admin", "manager", "order_reception"].includes(actor.role)) {
+    if (actor.role !== "designer" && !["admin", "order_reception"].includes(actor.role)) {
       res.status(403).json({ error: "This action is not available for your role." });
       return;
     }
@@ -511,11 +507,11 @@ router.post(
       actor.role === "designer" &&
       (task?.designerUserId === actor.id || item?.designerUserId === actor.id);
     if (
-      (reviewerType === "management" && !["admin", "manager"].includes(actor.role)) ||
+      (reviewerType === "management" && actor.role !== "admin") ||
       (reviewerType === "customer" &&
-        !["admin", "manager", "order_reception"].includes(actor.role) &&
+        !["admin", "order_reception"].includes(actor.role) &&
         !isAssignedDesigner) ||
-      (reviewerType === "technical" && (actor.role !== "designer" || task?.designerUserId !== actor.id || item?.designType !== "ready_to_print"))
+      reviewerType === "technical"
     ) {
       res.status(403).json({ error: "You cannot record this type of review." });
       return;
@@ -615,7 +611,7 @@ router.post(
       const revisionRequest =
         (reviewerType === "customer" && outcome === "changes_requested") ||
         (reviewerType === "management" && outcome === "returned") ||
-        (reviewerType === "technical" && outcome === "needs_correction");
+      false;
       if (revisionRequest && task && !terminalStatuses.includes(task.status as (typeof terminalStatuses)[number])) {
         const paused = task.status === "paused";
         const next = paused ? "paused" : "requires_revisions";
@@ -666,7 +662,7 @@ router.post(
     } else if (reviewerType === "management" && task) {
       await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: outcome === "approved" ? "revision_approved" : "revision_returned", message: `تمت مراجعة النسخة ${revision.revisionNumber}: ${outcome}.` });
     } else if (reviewerType === "technical" && task) {
-      await notifyManagers(order.branchId, actor.id, item!.id, task.id, outcome === "approved" ? "technical_review_approved" : "technical_correction_needed", `تم تسجيل الفحص الفني للنسخة ${revision.revisionNumber}: ${outcome}.`);
+      await notifyAdmins(actor.id, item!.id, task.id, "technical_decision", `سُجل قرار فني تاريخي للنسخة ${revision.revisionNumber}: ${outcome}.`);
     }
     res.status(201).json(RecordDesignRevisionDecisionResponse.parse({
       ...savedDecision,
@@ -793,8 +789,8 @@ router.post(
       return;
     }
     const actor = req.appUser!;
-    if (!["admin", "manager"].includes(actor.role)) {
-      res.status(403).json({ error: "Only managers and administrators can review requests." });
+    if (actor.role !== "admin") {
+      res.status(403).json({ error: "Only Admin can review requests." });
       return;
     }
     const [requestRow] = await db.select().from(designerRequests).where(eq(designerRequests.id, params.data.requestId)).limit(1);
@@ -949,7 +945,7 @@ router.patch(
       res.status(409).json({ error: "The request changed. Refresh and try again." });
       return;
     }
-    await notifyManagers(record.order.branchId, actor.id, request.itemId, request.taskId, "designer_request_information", `أرسل المصمم معلومات إضافية للطلب #${request.id}.`);
+    await notifyAdmins(actor.id, request.itemId, request.taskId, "designer_request_information", `أرسل المصمم معلومات إضافية للطلب #${request.id}.`);
     const response = await getRequestResponse(request.id);
     res.json(RespondToDesignerRequestInformationResponse.parse(response));
   },

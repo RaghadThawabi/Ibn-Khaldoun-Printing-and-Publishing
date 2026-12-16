@@ -162,7 +162,7 @@ async function notifyBranchStaff(
 
 function canEditPlate(plate: typeof plates.$inferSelect, user: ActiveAppUser): boolean {
   if (!canAccessBranch(user, plate.branchId)) return false;
-  if (user.role === "admin" || user.role === "manager") return true;
+  if (user.role === "admin") return true;
   return user.role === "designer" && plate.responsibleDesignerId === user.id;
 }
 
@@ -425,7 +425,7 @@ router.get("/materials", requireAppUser, async (req, res): Promise<void> => {
 router.post(
   "/materials",
   requireAppUser,
-  requireRoles("admin", "manager", "order_reception", "designer"),
+  requireRoles("admin", "order_reception", "designer"),
   async (req, res): Promise<void> => {
     const parsed = CreateMaterialBody.safeParse(req.body);
     if (!parsed.success) {
@@ -471,7 +471,7 @@ router.post(
 router.get(
   "/prepress/library",
   requireAppUser,
-  requireRoles("admin", "manager", "designer"),
+  requireRoles("admin", "designer"),
   async (req, res): Promise<void> => {
     const user = req.appUser!;
     const materialFilter = typeof req.query.material === "string" ? req.query.material.trim() : "";
@@ -768,7 +768,7 @@ router.get(
 router.get(
   "/prepress/plates",
   requireAppUser,
-  requireRoles("admin", "manager", "designer", "production_employee"),
+  requireRoles("admin", "designer", "production_employee"),
   async (req, res): Promise<void> => {
     const user = req.appUser!;
     const statusFilter = typeof req.query.status === "string" ? req.query.status.trim() : "";
@@ -849,7 +849,7 @@ router.get(
 router.post(
   "/prepress/plates",
   requireAppUser,
-  requireRoles("admin", "manager", "designer"),
+  requireRoles("admin", "designer"),
   async (req, res): Promise<void> => {
     const parsed = CreatePlateBody.safeParse(req.body);
     if (!parsed.success) {
@@ -969,7 +969,7 @@ router.post(
 router.get(
   "/prepress/plates/:plateId",
   requireAppUser,
-  requireRoles("admin", "manager", "designer", "production_employee"),
+  requireRoles("admin", "designer", "production_employee"),
   async (req, res): Promise<void> => {
     const plateId = Number(req.params.plateId);
     if (!Number.isInteger(plateId) || plateId <= 0) {
@@ -988,7 +988,7 @@ router.get(
 router.patch(
   "/prepress/plates/:plateId",
   requireAppUser,
-  requireRoles("admin", "manager", "designer"),
+  requireRoles("admin", "designer"),
   async (req, res): Promise<void> => {
     const plateId = Number(req.params.plateId);
     const parsed = UpdatePlateBody.safeParse(req.body);
@@ -1045,7 +1045,7 @@ router.patch(
 router.post(
   "/prepress/plates/:plateId/items",
   requireAppUser,
-  requireRoles("admin", "manager", "designer"),
+  requireRoles("admin", "designer"),
   async (req, res): Promise<void> => {
     const plateId = Number(req.params.plateId);
     const parsed = AddPlateItemsBody.safeParse(req.body);
@@ -1123,7 +1123,7 @@ router.post(
 router.delete(
   "/prepress/plates/:plateId/items/:orderItemId",
   requireAppUser,
-  requireRoles("admin", "manager", "designer"),
+  requireRoles("admin", "designer"),
   async (req, res): Promise<void> => {
     const plateId = Number(req.params.plateId);
     const orderItemId = Number(req.params.orderItemId);
@@ -1199,7 +1199,7 @@ router.delete(
 router.post(
   "/prepress/plates/:plateId/mark-ready",
   requireAppUser,
-  requireRoles("admin", "manager", "designer"),
+  requireRoles("admin", "designer"),
   async (req, res): Promise<void> => {
     const plateId = Number(req.params.plateId);
     if (!Number.isInteger(plateId) || plateId <= 0) {
@@ -1254,7 +1254,7 @@ router.post(
 
     await notifyBranchStaff(
       outcome.plate.branchId,
-      ["manager", "production_employee"],
+      ["admin", "production_employee"],
       user.id,
       "plate_ready",
       `البليت ${outcome.plate.plateCode} (${outcome.plate.materialName}) جاهز الآن للطباعة.`,
@@ -1267,7 +1267,7 @@ router.post(
 router.post(
   "/prepress/plates/:plateId/urgent-exception",
   requireAppUser,
-  requireRoles("admin", "manager"),
+  requireRoles("admin"),
   async (req, res): Promise<void> => {
     const plateId = Number(req.params.plateId);
     const parsed = UrgentExceptionBody.safeParse(req.body);
@@ -1326,7 +1326,7 @@ router.post(
 
     await notifyBranchStaff(
       outcome.plate.branchId,
-      ["production_employee", "manager"],
+      ["production_employee", "admin"],
       user.id,
       "plate_urgent_exception",
       `تم تفويض طباعة عاجلة للبليت غير المكتمل ${outcome.plate.plateCode}. السبب: ${reason}`,
@@ -1349,7 +1349,7 @@ router.post(
 router.post(
   "/prepress/plates/:plateId/status",
   requireAppUser,
-  requireRoles("admin", "manager", "designer", "production_employee"),
+  requireRoles("admin", "designer", "production_employee"),
   async (req, res): Promise<void> => {
     const plateId = Number(req.params.plateId);
     const parsed = TransitionPlateStatusBody.safeParse(req.body);
@@ -1437,7 +1437,7 @@ router.post(
 router.get(
   "/prepress/approval-queue",
   requireAppUser,
-  requireRoles("admin", "manager"),
+  requireRoles("admin"),
   async (req, res): Promise<void> => {
     const user = req.appUser!;
     if (user.role !== "admin" && !user.branchIds.length) {

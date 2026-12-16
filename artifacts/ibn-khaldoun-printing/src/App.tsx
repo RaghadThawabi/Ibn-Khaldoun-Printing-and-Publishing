@@ -59,8 +59,8 @@ const copy: Record<string, string> = {
   in_person: 'حضوري', internal: 'داخلي', other: 'أخرى',
 };
 const roleNames: Record<string, string> = {
-  admin: 'مدير النظام', manager: 'مدير', order_reception: 'استقبال الطلبات', designer: 'مصمم',
-  production_employee: 'موظف إنتاج', accountant: 'محاسب', delivery_coordinator: 'منسق تسليم',
+  admin: 'Admin', order_reception: 'استقبال الطلبات', designer: 'مصمم',
+  production_employee: 'موظف إنتاج', delivery_coordinator: 'منسق تسليم',
 };
 type StaffField = 'role' | 'departmentIds' | 'skillIds' | 'specializationIds' | 'branchIds' | 'status';
 type StaffDraftValue = string | string[];
@@ -212,29 +212,29 @@ function Shell({ children }: { children: ReactNode }) {
   const visibleNavigation = navigation.filter(([href]) =>
     href === '/orders' || href === '/customers' ? role !== 'designer' :
     href === '/branches' ? role === 'admin' :
-    href === '/team' ? ['admin', 'manager'].includes(role) :
-    href === '/orders/board' ? ['admin', 'manager'].includes(role) :
-    href === '/prepress/approvals' ? ['admin', 'manager'].includes(role) :
-    href === '/prepress/library' ? ['admin', 'manager', 'designer'].includes(role) :
-    href === '/prepress/plates' ? ['admin', 'manager', 'designer', 'production_employee'].includes(role) :
+    href === '/team' ? role === 'admin' :
+    href === '/orders/board' ? role === 'admin' :
+    href === '/prepress/approvals' ? role === 'admin' :
+    href === '/prepress/library' ? ['admin', 'designer'].includes(role) :
+    href === '/prepress/plates' ? ['admin', 'designer', 'production_employee'].includes(role) :
     true,
   );
   const canSeeDesignerTasks = role === 'designer';
-  const canSeeProjectBoard = ['admin', 'manager'].includes(role);
+  const canSeeProjectBoard = role === 'admin';
   const designerGeneralDataPage = role === 'designer' && (
     path === '/orders' || path.startsWith('/orders/') ||
     path === '/customers' || path.startsWith('/customers/')
   );
   const restrictedPage = designerGeneralDataPage ||
     (path === '/branches' && role !== 'admin') ||
-    (path === '/team' && !['admin', 'manager'].includes(role)) ||
-    (path === '/orders/new' && !['admin', 'manager', 'order_reception'].includes(role)) ||
+    (path === '/team' && role !== 'admin') ||
+    (path === '/orders/new' && !['admin', 'order_reception'].includes(role)) ||
     (path === '/orders/board' && !canSeeProjectBoard) ||
-    (path === '/prepress/approvals' && !['admin', 'manager'].includes(role)) ||
-    (path === '/prepress/library' && !['admin', 'manager', 'designer'].includes(role)) ||
-    (path === '/prepress/plates' && !['admin', 'manager', 'designer', 'production_employee'].includes(role)) ||
+    (path === '/prepress/approvals' && role !== 'admin') ||
+    (path === '/prepress/library' && !['admin', 'designer'].includes(role)) ||
+    (path === '/prepress/plates' && !['admin', 'designer', 'production_employee'].includes(role)) ||
     (path === '/designer-tasks' && !canSeeDesignerTasks) ||
-    (path === '/designer-tasks/archive' && !['designer', 'admin', 'manager'].includes(role));
+    (path === '/designer-tasks/archive' && !['designer', 'admin'].includes(role));
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || '';
   const restrictedTitle = designerGeneralDataPage
     ? 'الطلبات والعملاء غير متاحين للمصممين'
@@ -248,7 +248,7 @@ function Shell({ children }: { children: ReactNode }) {
     : path === '/designer-tasks'
       ? 'يمكن للمصمم عرض مهامه المسندة فقط.'
       : path === '/orders/board'
-        ? 'يمكن لمدير النظام والمديرين متابعة الطلبات من هنا.'
+        ? 'يمكن لـ Admin متابعة الطلبات من هنا.'
         : 'لا يملك حسابك صلاحية إدارة الفروع أو الفريق.';
   return <div className="app-shell" dir="rtl">
     <aside className="sidebar">
@@ -263,7 +263,7 @@ function Shell({ children }: { children: ReactNode }) {
         ) : (
           <>
             {visibleNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={`nav-link ${path === href || (href === '/orders' && path.startsWith('/orders') && path !== '/orders/board') ? 'active' : ''}`} data-testid={`link-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}
-            {['admin', 'manager'].includes(role) && <Link href="/designer-tasks/archive" className={`nav-link ${path === '/designer-tasks/archive' ? 'active' : ''}`} data-testid="link-nav-designer-tasks-archive"><ClipboardCheck size={19} />أرشيف المهام المنجزة</Link>}
+            {role === 'admin' && <Link href="/designer-tasks/archive" className={`nav-link ${path === '/designer-tasks/archive' ? 'active' : ''}`} data-testid="link-nav-designer-tasks-archive"><ClipboardCheck size={19} />أرشيف المهام المنجزة</Link>}
           </>
         )}
       </nav>
@@ -352,18 +352,21 @@ function Dashboard() {
 }
 function GeneralDashboard({ role }: { role: string }) {
   const q = useGetDashboardSummary();
-  const canCreateOrder = ['admin', 'manager', 'order_reception'].includes(role);
+  const canCreateOrder = ['admin', 'order_reception'].includes(role);
   const data = q.data;
   const metrics = [
     ['إجمالي الطلبات', data?.totalOrders, ClipboardList], ['طلبات قيد التنفيذ', data?.activeOrders, Activity],
     ['بانتظار مسؤول', data?.ordersAwaitingAssignment, UsersRound], ['منتجات جاهزة للطباعة', data?.productWorkflowCounts.ready_for_printing, PackageCheck],
   ] as const;
+  const visibleMetrics = role === 'admin'
+    ? metrics.filter(([label]) => label !== 'بانتظار مسؤول')
+    : metrics;
   const workflowCounts = data
     ? (Object.entries(data.productWorkflowCounts) as Array<[keyof typeof data.productWorkflowCounts, number]>)
         .filter(([, count]) => count > 0)
     : [];
   return <><PageTitle title="الرئيسية" subtitle="ملخص الطلبات وسير العمل في الفروع." action={canCreateOrder ? <Link href="/orders/new" className="btn btn-primary" data-testid="button-new-order"><Plus size={18} />طلب جديد</Link> : undefined} />
-    {q.isLoading ? <div className="metric-grid">{metrics.map(([label]) => <div className="skeleton" key={label} />)}</div> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : <div className="metric-grid">{metrics.map(([label, value, Icon]) => <div className="metric" key={label}><div className="metric-label">{label}<span className="metric-icon"><Icon size={18} /></span></div><div className="metric-value" data-testid={`metric-${label}`}>{value ?? 0}</div></div>)}</div>}
+    {q.isLoading ? <div className="metric-grid">{visibleMetrics.map(([label]) => <div className="skeleton" key={label} />)}</div> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : <div className="metric-grid">{visibleMetrics.map(([label, value, Icon]) => <div className="metric" key={label}><div className="metric-label">{label}<span className="metric-icon"><Icon size={18} /></span></div><div className="metric-value" data-testid={`metric-${label}`}>{value ?? 0}</div></div>)}</div>}
     {!q.isLoading && !q.isError && data && data.totalOrders === 0 && <div className="panel"><Empty title="لا توجد طلبات مسجلة" detail="ستظهر مؤشرات الطلبات هنا بعد تسجيل أول طلب للشركة." action={canCreateOrder ? <Link href="/orders/new" className="btn btn-primary">تسجيل أول طلب</Link> : undefined} /></div>}
     {!q.isLoading && !q.isError && data && <div className="panel" style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}><div style={{ flex: 1, minWidth: 170 }}><div className="metric-label">العملاء المسجلون</div><strong style={{ fontSize: 24 }}>{data.totalCustomers}</strong></div><div style={{ flex: 1, minWidth: 170 }}><div className="metric-label">الفروع النشطة</div><strong style={{ fontSize: 24 }}>{data.totalBranches}</strong></div><Link href="/orders" className="btn btn-quiet">عرض الطلبات <ArrowUpRight size={17} /></Link></div>}
     {!q.isLoading && !q.isError && data && <section className="panel workflow-count-panel" aria-label="أعداد المنتجات حسب الحالة"><div className="board-section-caption"><div><span className="board-section-mark"><Activity size={16} /></span><div><h2>حالات المنتجات</h2><p>الأعداد تخص المنتجات في الطلبات غير المعلّقة أو الملغاة.</p></div></div></div><div className="workflow-count-grid">{workflowCounts.map(([status, count]) => <div className="workflow-count-item" key={status}><ProductWorkflowBadge status={status as keyof typeof productWorkflowLabels} /><strong>{count}</strong></div>)}{!workflowCounts.length && <span className="board-no-products">لا توجد منتجات في الطلبات النشطة.</span>}</div></section>}
@@ -375,8 +378,8 @@ function Orders() {
   const [, setLocation] = useLocation();
   const [workflowStatus, setWorkflowStatus] = useState('');
   const profile = useGetMyAppProfile();
-  const canCreateOrder = ['admin', 'manager', 'order_reception'].includes(profile.data?.user?.role || '');
-  const canUseBoard = ['admin', 'manager'].includes(profile.data?.user?.role || '');
+  const canCreateOrder = ['admin', 'order_reception'].includes(profile.data?.user?.role || '');
+  const canUseBoard = profile.data?.user?.role === 'admin';
   const params = useMemo(() => ({ search: search || undefined, workflowStatus: workflowStatus ? workflowStatus as never : undefined, limit: 100 }), [search, workflowStatus]);
   const q = useListOrders(params);
   return <><PageTitle title="الطلبات" subtitle="تابع حالة كل منتج داخل الطلب، مع بقاء تعليق الطلب أو إلغائه كاستثناء منفصل." action={<div className="inline">{canUseBoard && <Link href="/orders/board" className="btn btn-outline" data-testid="link-orders-board">لوحة متابعة الطلبات</Link>}{canCreateOrder ? <Link href="/orders/new" className="btn btn-primary" data-testid="button-new-order"><Plus size={18} />طلب جديد</Link> : undefined}</div>} />
@@ -589,8 +592,8 @@ function OrderDetail() {
   const activity = useListOrderActivity(id, { query: { queryKey: getListOrderActivityQueryKey(id) } });
   const profile = useGetMyAppProfile();
   const role = profile.data?.user?.role || '';
-  const canEditOrder = ['admin', 'manager', 'order_reception'].includes(role);
-  const canAssignDesigner = ['admin', 'manager'].includes(role);
+  const canEditOrder = ['admin', 'order_reception'].includes(role);
+  const canAssignDesigner = role === 'admin';
   const canEditDesign = canEditOrder || role === 'designer';
   const canEditProduction = canEditOrder || role === 'production_employee';
   const canAssignOrder = canEditOrder;
@@ -979,7 +982,7 @@ function OrderDetail() {
               <OrderItemAddToPlate
                 status={prepressItemStatuses.data?.find(entry => entry.itemId === item.id)}
                 productName={item.productName}
-                canManagePlates={['admin', 'manager', 'designer'].includes(role)}
+                canManagePlates={['admin', 'designer'].includes(role)}
                 onChanged={invalidate}
               />
             </div>;
@@ -1013,7 +1016,7 @@ function OrderDetail() {
 }
 function Customers() {
   const qc = useQueryClient(); const [search, setSearch] = useState(''); const [showForm, setShowForm] = useState(false); const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [notes, setNotes] = useState(''); const [error, setError] = useState('');
-  const profile = useGetMyAppProfile(); const canWrite = ['admin', 'manager', 'order_reception'].includes(profile.data?.user?.role || '');
+  const profile = useGetMyAppProfile(); const canWrite = ['admin', 'order_reception'].includes(profile.data?.user?.role || '');
   const q = useListCustomers({ search: search || undefined, limit: 100 }); const create = useCreateCustomer();
   const save = async (e: FormEvent) => { e.preventDefault(); setError(''); try { await create.mutateAsync({ data: { name: name.trim(), phone: phone || null, notes: notes || null } }); await qc.invalidateQueries({ queryKey: getListCustomersQueryKey() }); setName(''); setPhone(''); setNotes(''); setShowForm(false); } catch (err) { setError(errText(err)); } };
   return <><PageTitle title="العملاء" subtitle="سجّل العملاء وابحث في بيانات التواصل." action={canWrite ? <button className="btn btn-primary" onClick={() => setShowForm(!showForm)} data-testid="button-add-customer"><Plus size={18} />تسجيل عميل</button> : undefined} />
@@ -1039,7 +1042,6 @@ function Team() {
   const invites = useListUserInvitations();
   const profile = useGetMyAppProfile();
   const canGrantAdmin = profile.data?.user?.role === 'admin';
-  const isManager = profile.data?.user?.role === 'manager';
   const create = useCreateUserInvitation();
   const revoke = useRevokeUserInvitation();
   const update = useUpdateAppUser();
@@ -1245,7 +1247,7 @@ function Team() {
         label: branch.isActive ? branch.name : `${branch.name} · غير نشط`,
         disabled: !branch.isActive,
       }));
-    const roleControl = <select className="select" value={roleValue} disabled={staffSavingUserId !== null} onChange={e => setStaffValue(u.id, 'role', e.target.value, u.role)} data-testid={`select-user-role-${u.id}`}>{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select>;
+    const roleControl = <select className="select" value={roleValue} disabled={staffSavingUserId !== null} onChange={e => setStaffValue(u.id, 'role', e.target.value, u.role)} data-testid={`select-user-role-${u.id}`}>{u.role === 'accountant' && roleValue === 'accountant' && <option value="accountant" disabled>دور تاريخي محفوظ وغير متاح للتعيين</option>}{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select>;
     const departmentControl = <StaffMultiSelect ariaLabel={`أقسام ${u.email}`} placeholder="اختر الأقسام" value={departmentValues} options={departmentOptions} onChange={value => setStaffValue(u.id, 'departmentIds', value, savedDepartmentIds)} disabled={departments.isLoading || departments.isError || staffSavingUserId !== null} testId={`select-user-departments-${u.id}`} />;
     const designerControl = showDesignerFields ? <div className="team-designer-fields">
       <div className="field"><label>المهارات</label><StaffMultiSelect ariaLabel={`مهارات ${u.email}`} placeholder="اختر المهارات" value={skillValues} options={skillOptions} onChange={value => setStaffValue(u.id, 'skillIds', value, savedSkillIds)} disabled={capabilities.isLoading || capabilities.isError || staffSavingUserId !== null} testId={`select-user-skills-${u.id}`} /></div>
@@ -1274,7 +1276,7 @@ function Team() {
       <div className="form-grid">
         <div className="field"><label>البريد الإلكتروني</label><input type="email" required className="input" value={email} onChange={e => setEmail(e.target.value)} data-testid="input-invitation-email" /></div>
         <div className="field"><label>الدور</label><select className="select" value={role} onChange={e => setRole(e.target.value)} data-testid="select-invitation-role">{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></div>
-        <div className="field"><label>فروع الوصول {isManager ? '(مطلوبة)' : '(اختياري)'}</label><select multiple required={isManager} className="select" value={branchIds.map(String)} onChange={e => setBranchIds(Array.from(e.target.selectedOptions, o => Number(o.value)))} style={{ minHeight: 80 }} data-testid="select-invitation-branches">{(branches.data || []).filter(b => b.isActive).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+        <div className="field"><label>فروع الوصول (اختياري للمسؤول)</label><select multiple className="select" value={branchIds.map(String)} onChange={e => setBranchIds(Array.from(e.target.selectedOptions, o => Number(o.value)))} style={{ minHeight: 80 }} data-testid="select-invitation-branches">{(branches.data || []).filter(b => b.isActive).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
       </div>
       {error && <p role="alert" style={{ color: '#a64434' }}>{error}</p>}
       {success && <p role="status" style={{ color: '#286d64' }} data-testid="text-invitation-success">{success}</p>}

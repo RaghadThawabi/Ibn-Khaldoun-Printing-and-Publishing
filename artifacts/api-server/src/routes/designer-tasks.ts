@@ -111,7 +111,7 @@ router.get(
 router.get(
   "/designer-tasks/archive",
   requireAppUser,
-  requireRoles("designer", "admin", "manager"),
+  requireRoles("designer", "admin"),
   async (req, res): Promise<void> => {
     const actor = req.appUser!;
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
@@ -123,12 +123,6 @@ router.get(
         return;
       }
       conditions.push(eq(orderItems.designerUserId, actor.id));
-      conditions.push(inArray(orders.branchId, actor.branchIds));
-    } else if (actor.role === "manager") {
-      if (!actor.branchIds.length) {
-        res.json([]);
-        return;
-      }
       conditions.push(inArray(orders.branchId, actor.branchIds));
     }
 

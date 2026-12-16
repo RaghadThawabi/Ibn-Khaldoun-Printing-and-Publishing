@@ -1,6 +1,6 @@
 import { clerkClient, getAuth } from "@clerk/express";
 import type { NextFunction, Request, Response } from "express";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   appUsers,
   branches,
@@ -16,19 +16,36 @@ import {
 
 export type AppRole =
   | "admin"
-  | "manager"
   | "order_reception"
   | "designer"
   | "production_employee"
-  | "accountant"
   | "delivery_coordinator";
+
+export type LegacyAppRole = "accountant";
+export type AppUserRole = AppRole | LegacyAppRole;
+export type AppRoleInput = AppRole | "manager";
+
+export function normalizeAppRole(role: string): AppUserRole | null {
+  if (role === "manager") return "admin";
+  if (
+    role === "admin" ||
+    role === "order_reception" ||
+    role === "designer" ||
+    role === "production_employee" ||
+    role === "delivery_coordinator" ||
+    role === "accountant"
+  ) {
+    return role;
+  }
+  return null;
+}
 
 export type ActiveAppUser = {
   id: string;
   email: string;
   firstName: string | null;
   lastName: string | null;
-  role: AppRole;
+  role: AppUserRole;
   status: "pending" | "active" | "suspended";
   branchIds: number[];
   createdAt: Date;
@@ -59,12 +76,14 @@ async function getBranchIds(userId: string): Promise<number[]> {
 async function readAppUser(userId: string): Promise<ActiveAppUser | null> {
   const [profile] = await db.select().from(appUsers).where(eq(appUsers.id, userId)).limit(1);
   if (!profile) return null;
+  const role = normalizeAppRole(profile.role);
+  if (!role) return null;
   return {
     id: profile.id,
     email: profile.email,
     firstName: profile.firstName,
     lastName: profile.lastName,
-    role: profile.role as AppRole,
+    role,
     status: profile.status as ActiveAppUser["status"],
     branchIds: await getBranchIds(userId),
     createdAt: profile.createdAt,
@@ -75,7 +94,12 @@ async function hasAdministrator(): Promise<boolean> {
   const [admin] = await db
     .select({ id: appUsers.id })
     .from(appUsers)
-    .where(and(eq(appUsers.role, "admin"), eq(appUsers.status, "active")))
+    .where(
+      and(
+        inArray(appUsers.role, ["admin", "manager"]),
+        eq(appUsers.status, "active"),
+      ),
+    )
     .limit(1);
   return Boolean(admin);
 }
@@ -257,7 +281,7 @@ export async function requireAppUser(
   }
 }
 
-export function requireRoles(...roles: AppRole[]) {
+export function requireRoles(...roles: AppUserRole[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.appUser) {
       res.status(401).json({ error: "Sign-in required.", code: "unauthenticated" });
@@ -273,9 +297,9 @@ export function requireRoles(...roles: AppRole[]) {
 
 export const requireGeneralDataReadAccess = requireRoles(
   "admin",
-  "manager",
   "order_reception",
   "production_employee",
+  // Legacy stored accounts remain readable; they are not assignable target roles.
   "accountant",
   "delivery_coordinator",
 );

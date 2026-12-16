@@ -106,9 +106,9 @@ export default function ProjectBoardPage() {
     query: { queryKey: getGetMyAppProfileQueryKey() },
   });
   const role = profile.data?.user?.role;
-  const managerBranchIds = profile.data?.user?.branchIds ?? [];
+  const branchIds = profile.data?.user?.branchIds ?? [];
   const isAdmin = role === "admin";
-  const canUseBoard = isAdmin || role === "manager";
+  const canUseBoard = isAdmin;
   const branches = useListBranches(
     { includeInactive: true },
     { query: { queryKey: getListBranchesQueryKey({ includeInactive: true }) } },
@@ -158,21 +158,17 @@ export default function ProjectBoardPage() {
   });
   const visibleBranches = useMemo(
     () => (branches.data ?? []).filter(
-      (branch) => isAdmin || managerBranchIds.includes(branch.id),
+      (branch) => isAdmin || branchIds.includes(branch.id),
     ),
-    [branches.data, isAdmin, managerBranchIds],
+    [branches.data, isAdmin, branchIds],
   );
   const visibleUsers = useMemo(
     () => (users.data ?? []).filter(
       (user) => user.status === "active" && (isAdmin
         ? (!branchId || user.branchIds.includes(Number(branchId)))
-        : user.branchIds.some(
-            (id) =>
-              managerBranchIds.includes(id) &&
-              (!branchId || id === Number(branchId)),
-          )),
+        : user.branchIds.some((id) => branchIds.includes(id) && (!branchId || id === Number(branchId)))),
     ),
-    [users.data, isAdmin, managerBranchIds, branchId],
+    [users.data, isAdmin, branchIds, branchId],
   );
   const orders = board.data?.orders ?? [];
   const exceptions = orders.filter(

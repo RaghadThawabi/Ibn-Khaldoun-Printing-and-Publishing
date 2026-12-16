@@ -44,7 +44,7 @@ router.get("/customers", requireAppUser, requireGeneralDataReadAccess, async (re
 router.post(
   "/customers",
   requireAppUser,
-  requireRoles("admin", "manager", "order_reception"),
+  requireRoles("admin", "order_reception"),
   async (req, res): Promise<void> => {
     const parsed = CreateCustomerBody.safeParse(req.body);
     if (!parsed.success) {
@@ -85,7 +85,7 @@ router.get("/customers/:customerId", requireAppUser, requireGeneralDataReadAcces
 router.patch(
   "/customers/:customerId",
   requireAppUser,
-  requireRoles("admin", "manager", "order_reception"),
+  requireRoles("admin", "order_reception"),
   async (req, res): Promise<void> => {
     const params = UpdateCustomerParams.safeParse(req.params);
     const parsed = UpdateCustomerBody.safeParse(req.body);

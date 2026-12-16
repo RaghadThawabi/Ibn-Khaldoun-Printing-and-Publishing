@@ -66,6 +66,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DashboardSummary"
+  /dashboard/designer-summary:
+    get:
+      operationId: getDesignerDashboardSummary
+      tags: [application]
+      summary: Get status counts for the signed-in designer
+      responses:
+        "200":
+          description: Counts derived from the shared product workflow calculation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignerDashboardSummary"
   /branches:
     get:
       operationId: listBranches
@@ -1230,7 +1242,12 @@ components:
           type: boolean
     UserRole:
       type: string
-      enum: [admin, manager, order_reception, designer, production_employee, accountant, delivery_coordinator]
+      description: Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.
+      enum: [admin, order_reception, designer, production_employee, delivery_coordinator, accountant]
+    UserRoleInput:
+      type: string
+      description: Manager is accepted temporarily as a legacy input alias and normalized to admin. Accountant is not assignable.
+      enum: [admin, manager, order_reception, designer, production_employee, delivery_coordinator]
     UserStatus:
       type: string
       enum: [pending, active, suspended]
@@ -1471,7 +1488,7 @@ components:
       type: object
       properties:
         role:
-          $ref: "#/components/schemas/UserRole"
+          $ref: "#/components/schemas/UserRoleInput"
         status:
           $ref: "#/components/schemas/UserStatus"
         branchIds:
@@ -1520,7 +1537,7 @@ components:
           type: string
           format: email
         role:
-          $ref: "#/components/schemas/UserRole"
+          $ref: "#/components/schemas/UserRoleInput"
         branchIds:
           type: array
           items:
@@ -1596,10 +1613,10 @@ components:
       enum: [none, on_hold, cancelled]
     ProductWorkflowStatus:
       type: string
-      enum: [new, awaiting_design, in_design, design_paused, needs_revision, customer_changes_requested, awaiting_customer_approval, customer_approved_awaiting_submission, awaiting_technical_approval, awaiting_management_approval, management_changes_requested, awaiting_sorting, preparing_plate, ready_for_printing, on_hold, cancelled, outside_confirmed_scope]
+      enum: [new, awaiting_design, in_design, design_paused, needs_revision, customer_changes_requested, awaiting_customer_approval, customer_approved_awaiting_submission, awaiting_management_approval, management_changes_requested, awaiting_sorting, preparing_plate, ready_for_printing, on_hold, cancelled, outside_confirmed_scope]
     ProductWorkflowCounts:
       type: object
-      required: [new, awaiting_design, in_design, design_paused, needs_revision, customer_changes_requested, awaiting_customer_approval, customer_approved_awaiting_submission, awaiting_technical_approval, awaiting_management_approval, management_changes_requested, awaiting_sorting, preparing_plate, ready_for_printing, on_hold, cancelled, outside_confirmed_scope]
+      required: [new, awaiting_design, in_design, design_paused, needs_revision, customer_changes_requested, awaiting_customer_approval, customer_approved_awaiting_submission, awaiting_management_approval, management_changes_requested, awaiting_sorting, preparing_plate, ready_for_printing, on_hold, cancelled, outside_confirmed_scope]
       properties:
         new:
           type: integer
@@ -1623,9 +1640,6 @@ components:
           type: integer
           minimum: 0
         customer_approved_awaiting_submission:
-          type: integer
-          minimum: 0
-        awaiting_technical_approval:
           type: integer
           minimum: 0
         awaiting_management_approval:
@@ -1956,18 +1970,62 @@ components:
           type: string
           format: date-time
     DesignRevisionDecisionInput:
+      oneOf:
+        - type: object
+          required: [reviewerType, outcome]
+          properties:
+            reviewerType:
+              type: string
+              const: customer
+            outcome:
+              type: string
+              enum: [approved, changes_requested]
+            notes:
+              type: [string, "null"]
+              maxLength: 2000
+        - type: object
+          required: [reviewerType, outcome]
+          properties:
+            reviewerType:
+              type: string
+              const: management
+            outcome:
+              type: string
+              enum: [approved, returned, request_information]
+            notes:
+              type: [string, "null"]
+              maxLength: 2000
+    PlateStatus:
+      type: string
+      enum: [preparing, ready_for_printing, printing_in_progress, printing_completed, cancelled]
+    DesignerDashboardSummary:
       type: object
-      required: [reviewerType, outcome]
+      required: [notStartedCount, inDesignCount, awaitingCustomerApprovalCount, awaitingManagementApprovalCount, returnedForRevisionCount, pausedTasksCount, approvedWaitingForSortingCount, platesInPreparationCount]
       properties:
-        reviewerType:
-          type: string
-          enum: [customer, management, technical]
-        outcome:
-          type: string
-          enum: [approved, changes_requested, returned, needs_correction, request_information]
-        notes:
-          type: [string, "null"]
-          maxLength: 2000
+        notStartedCount:
+          type: integer
+          minimum: 0
+        inDesignCount:
+          type: integer
+          minimum: 0
+        awaitingCustomerApprovalCount:
+          type: integer
+          minimum: 0
+        awaitingManagementApprovalCount:
+          type: integer
+          minimum: 0
+        returnedForRevisionCount:
+          type: integer
+          minimum: 0
+        pausedTasksCount:
+          type: integer
+          minimum: 0
+        approvedWaitingForSortingCount:
+          type: integer
+          minimum: 0
+        platesInPreparationCount:
+          type: integer
+          minimum: 0
     DesignerRequest:
       type: object
       required: [id, itemId, taskId, requestType, details, status, managementNotes, requestedBy, reviewedBy, integratedTaskId, createdAt, files, events]

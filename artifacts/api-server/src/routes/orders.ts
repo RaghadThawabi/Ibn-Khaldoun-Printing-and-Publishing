@@ -61,7 +61,7 @@ async function validAssignee(userId: string, branchId: number): Promise<boolean>
     .where(eq(appUsers.id, userId))
     .limit(1);
   if (!assignee || assignee.status !== "active") return false;
-  if (assignee.role === "admin") return true;
+  if (assignee.role === "admin" || assignee.role === "manager") return true;
   const [branch] = await db
     .select({ branchId: userBranches.branchId })
     .from(userBranches)
@@ -156,7 +156,7 @@ router.get("/orders", requireAppUser, requireGeneralDataReadAccess, async (req, 
 router.post(
   "/orders",
   requireAppUser,
-  requireRoles("admin", "manager", "order_reception"),
+  requireRoles("admin", "order_reception"),
   async (req, res): Promise<void> => {
     const parsed = CreateOrderBody.safeParse(req.body);
     if (!parsed.success) {
@@ -331,7 +331,7 @@ router.get(
 router.patch(
   "/orders/:orderId",
   requireAppUser,
-  requireRoles("admin", "manager", "order_reception"),
+  requireRoles("admin", "order_reception"),
   async (req, res): Promise<void> => {
     const params = UpdateOrderParams.safeParse(req.params);
     const parsed = UpdateOrderBody.safeParse(req.body);
@@ -348,7 +348,7 @@ router.patch(
     const nextBranchId = parsed.data.branchId ?? current.branchId;
     if (parsed.data.branchId !== undefined) {
       if (user.role === "order_reception") {
-        res.status(403).json({ error: "Only managers can move an order to another branch." });
+        res.status(403).json({ error: "Only Admin can move an order to another branch." });
         return;
       }
       if (!(await branchExists(nextBranchId))) {
@@ -432,7 +432,7 @@ router.patch(
 router.post(
   "/orders/:orderId/references",
   requireAppUser,
-  requireRoles("admin", "manager", "order_reception"),
+  requireRoles("admin", "order_reception"),
   async (req, res): Promise<void> => {
     const params = LinkIncomingReferenceParams.safeParse(req.params);
     const parsed = LinkIncomingReferenceBody.safeParse(req.body);

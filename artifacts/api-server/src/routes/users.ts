@@ -23,6 +23,7 @@ import {
 } from "@workspace/db";
 import {
   branchExists,
+  normalizeAppRole,
   requireAppUser,
   requireRoles,
 } from "../lib/auth";
@@ -107,7 +108,7 @@ router.get(
         visible.map((invite) => ({
           id: invite.id,
           email: invite.email,
-          role: invite.role,
+          role: normalizeAppRole(invite.role) ?? invite.role,
           branchIds: branchesByInvite.get(invite.id) ?? [],
           createdAt: toIso(invite.createdAt),
         })),
@@ -162,7 +163,11 @@ router.post(
       const invitation = await db.transaction(async (tx) => {
         const [created] = await tx
           .insert(userInvitations)
-          .values({ email, role: parsed.data.role, invitedBy: user.id })
+        .values({
+          email,
+          role: normalizeAppRole(parsed.data.role) ?? parsed.data.role,
+          invitedBy: user.id,
+        })
           .returning();
         if (branchIds.length) {
           await tx
@@ -224,6 +229,14 @@ router.patch(
       return;
     }
     const actor = req.appUser!;
+    const requestedRole =
+      parsed.data.role === undefined
+        ? undefined
+        : normalizeAppRole(parsed.data.role);
+    if (parsed.data.role !== undefined && (!requestedRole || requestedRole === "accountant")) {
+      res.status(400).json({ error: "Choose an available role." });
+      return;
+    }
     const [target] = await db
       .select()
       .from(appUsers)
@@ -267,7 +280,7 @@ router.patch(
       parsed.data.specializationIds === undefined
         ? undefined
         : [...new Set(parsed.data.specializationIds)];
-    const effectiveRole = parsed.data.role ?? target.role;
+    const effectiveRole = requestedRole ?? normalizeAppRole(target.role) ?? target.role;
     if (
       effectiveRole !== "designer" &&
       ((skillIds?.length ?? 0) > 0 || (specializationIds?.length ?? 0) > 0)
@@ -410,15 +423,20 @@ router.patch(
               ]),
             ];
     }
-    if (target.role === "admin" && target.status === "active") {
+    if (normalizeAppRole(target.role) === "admin" && target.status === "active") {
       const isRemovingAdmin =
-        (parsed.data.role !== undefined && parsed.data.role !== "admin") ||
+        (requestedRole !== undefined && requestedRole !== "admin") ||
         parsed.data.status === "suspended";
       if (isRemovingAdmin) {
         const [adminCount] = await db
           .select({ value: sql<number>`count(*)::int` })
           .from(appUsers)
-          .where(and(eq(appUsers.role, "admin"), eq(appUsers.status, "active")));
+          .where(
+            and(
+              inArray(appUsers.role, ["admin", "manager"]),
+              eq(appUsers.status, "active"),
+            ),
+          );
         if (Number(adminCount?.value ?? 0) <= 1) {
           res.status(409).json({ error: "At least one active administrator must remain." });
           return;
@@ -463,7 +481,7 @@ router.patch(
       const [saved] = await tx
         .update(appUsers)
         .set({
-          role: parsed.data.role,
+          role: requestedRole,
           status: parsed.data.status,
           updatedAt: new Date(),
         })
