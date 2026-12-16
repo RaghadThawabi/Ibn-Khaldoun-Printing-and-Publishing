@@ -33,3 +33,32 @@ test("designer task page removes the separate task status UI while preserving pa
   assert.ok(source.includes("input-pause-task-source-"));
   assert.ok(source.includes("task-event-history"));
 });
+
+test("designer sidebar navigation has the exact five items in order for designer role only", () => {
+  const source = fs.readFileSync(
+    new URL("../App.tsx", import.meta.url),
+    "utf8",
+  );
+  const blockMatch = source.match(/const designerSidebarNavigation = \[([\s\S]*?)\] as const;/);
+  assert.ok(blockMatch, "designerSidebarNavigation must be defined");
+  const labels = [...blockMatch[1].matchAll(/\['[^']+',\s*'([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(labels, [
+    "الرئيسية",
+    "مهامي التصميمية",
+    "مكتبة الفرز",
+    "البليتات والفرز",
+    "أرشيف المهام المنجزة",
+  ]);
+  assert.ok(source.includes("role === 'designer' ? ("));
+});
+
+test("designer dashboard places معادة للتعديل before بانتظار موافقة الإدارة", () => {
+  const source = fs.readFileSync(
+    new URL("../components/designer-dashboard.tsx", import.meta.url),
+    "utf8",
+  );
+  const returnedIdx = source.indexOf('"معادة للتعديل"');
+  const awaitingIdx = source.indexOf('"بانتظار موافقة الإدارة"');
+  assert.ok(returnedIdx !== -1 && awaitingIdx !== -1);
+  assert.ok(returnedIdx < awaitingIdx);
+});

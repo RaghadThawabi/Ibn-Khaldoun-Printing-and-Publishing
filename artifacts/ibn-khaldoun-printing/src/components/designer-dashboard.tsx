@@ -28,8 +28,8 @@ export function DesignerDashboard() {
   const taskMetrics = [
     ["لم تبدأ بعد", data?.notStartedCount, Clock, "not-started"],
     ["قيد التصميم", data?.inDesignCount, Activity, "in-design"],
-    ["بانتظار موافقة الإدارة", data?.awaitingManagementApprovalCount, ClipboardCheck, "awaiting-approval"],
     ["معادة للتعديل", data?.returnedForRevisionCount, RotateCcw, "returned-revision"],
+    ["بانتظار موافقة الإدارة", data?.awaitingManagementApprovalCount, ClipboardCheck, "awaiting-approval"],
     ["متوقفة مؤقتاً", data?.pausedTasksCount, PauseCircle, "paused-tasks"],
   ] as const;
 

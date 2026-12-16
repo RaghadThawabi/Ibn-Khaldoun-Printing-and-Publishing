@@ -193,6 +193,13 @@ const navigation = [
   ['/prepress/plates', 'البليتات والفرز', Layers],
   ['/customers', 'العملاء', UsersRound], ['/branches', 'الفروع', Store], ['/team', 'الفريق والصلاحيات', Building2],
 ] as const;
+const designerSidebarNavigation = [
+  ['/dashboard', 'الرئيسية', LayoutDashboard, 'link-nav-dashboard'],
+  ['/designer-tasks', 'مهامي التصميمية', ClipboardCheck, 'link-nav-designer-tasks'],
+  ['/prepress/library', 'مكتبة الفرز', Library, 'link-nav-prepress/library'],
+  ['/prepress/plates', 'البليتات والفرز', Layers, 'link-nav-prepress/plates'],
+  ['/designer-tasks/archive', 'أرشيف المهام المنجزة', ClipboardCheck, 'link-nav-designer-tasks-archive'],
+] as const;
 function Shell({ children }: { children: ReactNode }) {
   const [path] = useLocation();
   const clerk = useClerk();
@@ -247,9 +254,18 @@ function Shell({ children }: { children: ReactNode }) {
     <aside className="sidebar">
       <div className="brand-row"><BrandLogo size={50} /><div><strong>ابن خلدون</strong><div style={{ fontSize: 11, color: '#b9cbc5' }}>إدارة الطلبات</div></div></div>
       <nav className="nav-links">
-        {visibleNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={`nav-link ${path === href || (href === '/orders' && path.startsWith('/orders') && path !== '/orders/board') ? 'active' : ''}`} data-testid={`link-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}
-        {canSeeDesignerTasks && <Link href="/designer-tasks" className={`nav-link ${path === '/designer-tasks' ? 'active' : ''}`} data-testid="link-nav-designer-tasks"><ClipboardCheck size={19} />مهامي التصميمية</Link>}
-        {['designer', 'admin', 'manager'].includes(role) && <Link href="/designer-tasks/archive" className={`nav-link ${path === '/designer-tasks/archive' ? 'active' : ''}`} data-testid="link-nav-designer-tasks-archive"><ClipboardCheck size={19} />أرشيف المهام المنجزة</Link>}
+        {role === 'designer' ? (
+          designerSidebarNavigation.map(([href, label, Icon, testId]) => (
+            <Link href={href} key={href} className={`nav-link ${path === href ? 'active' : ''}`} data-testid={testId}>
+              <Icon size={19} />{label}
+            </Link>
+          ))
+        ) : (
+          <>
+            {visibleNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={`nav-link ${path === href || (href === '/orders' && path.startsWith('/orders') && path !== '/orders/board') ? 'active' : ''}`} data-testid={`link-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}
+            {['admin', 'manager'].includes(role) && <Link href="/designer-tasks/archive" className={`nav-link ${path === '/designer-tasks/archive' ? 'active' : ''}`} data-testid="link-nav-designer-tasks-archive"><ClipboardCheck size={19} />أرشيف المهام المنجزة</Link>}
+          </>
+        )}
       </nav>
       <div className="sidebar-foot">
         <div style={{ fontWeight: 700, color: '#f5f1e7' }}>{fullName}</div>
