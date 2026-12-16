@@ -3,8 +3,8 @@ name: Product workflow boundary
 description: Confirmed cutoff for per-product statuses and rules for downstream stages.
 ---
 
-The confirmed per-product workflow currently ends at Ready for Printing (البليت جاهز للطباعة). Do not infer completion from design approval, sorting, plate readiness, or printing events. Do not add cutting, finishing, packaging, or delivery stages until the actual departmental workflow is confirmed. Preserve explicit legacy terminal records separately from calculated prepress statuses; do not treat them as a newly modeled completion stage.
+After customer approval on the latest revision and explicit designer submission, Admin approval authorizes sorting and progression toward printing. The Designer still performs shared-library sorting and plate preparation; Admin approval alone must not mark a plate ready or start printing. Do not add a technical-approval gate or a second Admin approval after this decision. The current modeled product workflow ends at Ready for Printing (البليت جاهز للطباعة); do not infer printing completion, cutting, finishing, packaging, or delivery. Preserve historical records for retired workflow states rather than rewriting them.
 
-**Why:** Management needs statuses based only on verified employee actions, and a false completion status can mislead work planning.
+**Why:** The user confirmed that management approval authorizes the work but does not replace the Designer's sorting and plate-preparation responsibilities; later printing stages still need a separate handoff.
 
-**How to apply:** Keep the status calculation extensible, retain current internal states, and confirm actual downstream events and permissions with employees before adding stages.
+**How to apply:** Model Admin approval as eligibility for sorting, then represent sorting/plate preparation separately. Do not make `awaiting_technical_approval` a required new-flow gate; retain historical values if needed for compatibility. Confirm the detailed digital sorting form and printing handoff before implementing them.

@@ -1,5 +1,7 @@
 - [Item capability matching](item-capability-matching.md) — Link order items to the existing designer capability catalog; do not create a second skills list.
 - [Replit App Storage GCS client version](object-storage-gcs-version.md) — Keep @google-cloud/storage on ^7.19.0 and google-auth-library on ^9.15.1; v9 breaks Replit sidecar auth with missing Project Id.
-- [Product workflow boundary](product-workflow-boundary.md) — The confirmed per-product workflow ends at Ready for Printing; validate downstream stages with staff before adding them.
-- [Design approval sequence](design-approval-sequence.md) — Customer approval must precede management approval on the latest revision; no second management approval after sorting.
+- [Product workflow boundary](product-workflow-boundary.md) — Admin approval authorizes sorting; the designer prepares plates, and product status stops at Ready for Printing.
+- [Design approval sequence](design-approval-sequence.md) — Latest customer approval precedes Admin review; Admin authorizes sorting while the Designer still prepares plates.
 - [Ephemeral PostgreSQL sockets](ephemeral-postgres-sockets.md) — In this environment, temporary PostgreSQL clusters must place Unix sockets in their own writable directory.
+- [Unified role model](unified-role-model.md) — Use one global Admin role; preserve legacy user rows and keep unconfirmed roles out of the target model.
+- [Dashboard status counting](dashboard-status-counting.md) — Exclude paused work from active design counts and count customer approval separately from active design.
