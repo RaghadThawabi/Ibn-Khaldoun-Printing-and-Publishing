@@ -62,3 +62,14 @@ test("designer dashboard places معادة للتعديل before بانتظار 
   assert.ok(returnedIdx !== -1 && awaitingIdx !== -1);
   assert.ok(returnedIdx < awaitingIdx);
 });
+
+test("designer task details show a clickable customer phone and handle missing numbers", () => {
+  const source = fs.readFileSync(
+    new URL("../pages/designer-tasks.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(source.includes("رقم التواصل غير متوفر"));
+  assert.ok(source.includes("href={`tel:${phone}`}"));
+  assert.ok(source.includes("navigator.clipboard.writeText(phone)"));
+  assert.ok(source.includes("<CustomerContactDetails phone={task.customerPhone} />"));
+});

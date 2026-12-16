@@ -1771,7 +1771,7 @@ components:
               format: date-time
     DesignerTask:
       type: object
-      required: [itemId, orderId, orderNumber, customerName, branchId, branchName, productName, quantity, designStatus, designRequired, designType, designBrief, customerRequirements, designInternalNotes, assignmentPriority, assignmentDueDate, assignmentNotes, taskId, taskStatus, pausedFromStatus]
+      required: [itemId, orderId, orderNumber, customerName, customerPhone, branchId, branchName, productName, quantity, designStatus, designRequired, designType, designBrief, customerRequirements, designInternalNotes, assignmentPriority, assignmentDueDate, assignmentNotes, taskId, taskStatus, pausedFromStatus]
       properties:
         itemId:
           type: integer
@@ -1781,6 +1781,8 @@ components:
           type: string
         customerName:
           type: string
+        customerPhone:
+          type: [string, "null"]
         branchId:
           type: integer
         branchName:

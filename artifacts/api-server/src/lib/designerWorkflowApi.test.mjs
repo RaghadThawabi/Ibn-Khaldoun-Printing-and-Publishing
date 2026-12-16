@@ -220,7 +220,7 @@ async function createFixture() {
 
   const [customer] = await db
     .insert(schema.customers)
-    .values({ name: `${prefix} customer` })
+    .values({ name: `${prefix} customer`, phone: "+972501234567" })
     .returning();
   let orderCounter = 0;
   const itemIds = [];
@@ -399,6 +399,32 @@ async function readItem(itemId) {
 const { eq, inArray, or } = await import("drizzle-orm");
 
 test("designer workflow API authorization, isolation, and approval contracts", async (t) => {
+  await t.test("returns the customer's stored phone only in the authorized designer task response", () =>
+    withFixture(async (fixture) => {
+      const { order, item } = await fixture.createItem();
+      const designerTasks = await request(fixture.users.designerA.id, "GET", "/designer-tasks");
+      assert.equal(designerTasks.status, 200);
+      const task = designerTasks.data.find((row) => row.itemId === item.id);
+      assert.ok(task);
+      assert.equal(task.orderId, order.id);
+      assert.equal(task.customerName, `${fixture.prefix} customer`);
+      assert.equal(task.customerPhone, "+972501234567");
+
+      const nonDesigner = await request(fixture.users.managerA.id, "GET", "/designer-tasks");
+      assert.equal(nonDesigner.status, 403);
+
+      await db.update(schema.customers)
+        .set({ phone: null })
+        .where(eq(schema.customers.id, (await db.select({ customerId: schema.orders.customerId })
+          .from(schema.orders)
+          .where(eq(schema.orders.id, order.id))
+          .limit(1))[0].customerId));
+      const missingPhoneTasks = await request(fixture.users.designerA.id, "GET", "/designer-tasks");
+      assert.equal(missingPhoneTasks.status, 200);
+      assert.equal(missingPhoneTasks.data.find((row) => row.itemId === item.id).customerPhone, null);
+    }),
+  );
+
   await t.test("requires an authenticated active app user", () =>
     withFixture(async (fixture) => {
       const { item } = await fixture.createItem();

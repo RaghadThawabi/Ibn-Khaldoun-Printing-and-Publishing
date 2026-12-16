@@ -566,6 +566,8 @@ export interface DesignerTask {
   orderId: number;
   orderNumber: string;
   customerName: string;
+  /** @nullable */
+  customerPhone: string | null;
   branchId: number;
   branchName: string;
   productName: string;

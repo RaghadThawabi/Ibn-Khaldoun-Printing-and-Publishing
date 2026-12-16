@@ -28,6 +28,34 @@ const statusOptions = [...designerDesignStatusKeys];
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : 'تعذّر تحديث الحالة. حاول مرة أخرى.';
 
+function CustomerContactDetails({ phone }: { phone: string | null }) {
+  const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  if (!phone) return <small>رقم التواصل غير متوفر</small>;
+
+  const copyPhone = async () => {
+    try {
+      await navigator.clipboard.writeText(phone);
+      setCopied(true);
+      setCopyFailed(false);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+      setCopyFailed(true);
+    }
+  };
+
+  return <div className="inline" style={{ gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+    <a href={`tel:${phone}`} dir="ltr" aria-label={`الاتصال بالعميل ${phone}`}>{phone}</a>
+    <button type="button" className="btn btn-quiet" onClick={() => void copyPhone()} aria-label={`نسخ رقم العميل ${phone}`}>
+      {copied ? 'تم النسخ' : copyFailed ? 'تعذّر النسخ' : 'نسخ الرقم'}
+    </button>
+    <span role={copyFailed ? 'alert' : 'status'} aria-live="polite" className="sr-only">
+      {copied ? 'تم نسخ رقم التواصل' : copyFailed ? 'تعذّر النسخ، يرجى تحديد الرقم ونسخه يدوياً.' : ''}
+    </span>
+  </div>;
+}
+
 function TaskLifecycleControls({
   task,
   itemId,
@@ -244,7 +272,11 @@ export default function DesignerTasksPage() {
           </div>
         </div>
         <div className="designer-task-details">
-          <div><span>العميل</span><strong data-testid={`text-task-customer-${task.itemId}`}>{task.customerName}</strong></div>
+          <div>
+            <span>العميل</span>
+            <strong data-testid={`text-task-customer-${task.itemId}`}>{task.customerName}</strong>
+            <CustomerContactDetails phone={task.customerPhone} />
+          </div>
           <div><span>المنتج</span><strong data-testid={`text-task-product-${task.itemId}`}>{task.productName}</strong></div>
           <div><span>الكمية</span><strong data-testid={`text-task-quantity-${task.itemId}`}>{task.quantity} {task.unit || ''}</strong></div>
           <div><span>الفرع</span><strong data-testid={`text-task-branch-${task.itemId}`}>{task.branchName}</strong></div>

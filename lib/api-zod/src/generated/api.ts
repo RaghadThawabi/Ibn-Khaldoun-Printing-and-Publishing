@@ -1041,6 +1041,7 @@ export const ListDesignerTasksResponseItem = zod.object({
   "orderId": zod.int(),
   "orderNumber": zod.string(),
   "customerName": zod.string(),
+  "customerPhone": zod.string().nullable(),
   "branchId": zod.int(),
   "branchName": zod.string(),
   "productName": zod.string(),

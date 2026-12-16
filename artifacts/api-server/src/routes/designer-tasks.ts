@@ -61,6 +61,7 @@ router.get(
         orderId: orders.id,
         orderNumber: orders.orderNumber,
         customerName: customers.name,
+        customerPhone: customers.phone,
         branchId: branches.id,
         branchName: branches.name,
         productName: orderItems.productName,
