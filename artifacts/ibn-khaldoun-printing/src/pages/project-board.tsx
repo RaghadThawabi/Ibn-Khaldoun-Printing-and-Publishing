@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link } from "wouter";
 import {
   AlertTriangle,
   ArrowLeft,
+  CalendarDays,
   FilterX,
   LayoutGrid,
   Search,
+  UserRound,
 } from "lucide-react";
 import {
   getGetMyAppProfileQueryKey,
@@ -37,74 +39,54 @@ const dateLabel = (value?: string | null) =>
       }).format(new Date(value))
     : "—";
 
-function StageOrderTable({
-  orders,
+function KanbanOrderCard({
+  order,
   showExceptionBadge = false,
-  emptyMessage,
 }: {
-  orders: ProjectBoardOrder[];
+  order: ProjectBoardOrder;
   showExceptionBadge?: boolean;
-  emptyMessage: string;
 }) {
-  const [, setLocation] = useLocation();
-
-  if (!orders.length) {
-    return <p className="board-stage-empty">{emptyMessage}</p>;
-  }
-
   return (
-    <div className="table-wrap board-stage-table-wrap">
-      <table className="board-stage-table">
-        <thead>
-          <tr>
-            <th>رقم الطلب</th>
-            <th>العميل</th>
-            <th>المنتج / الوصف</th>
-            <th>المصمم</th>
-            <th>تاريخ الإنشاء</th>
-          </tr>
-        </thead>
-        <tbody>
-          {orders.map((order) => (
-            <tr
-              key={order.id}
-              data-clickable="true"
-              tabIndex={0}
-              data-testid={`board-order-${order.id}`}
-              onClick={() => setLocation(`/orders/${order.id}`)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  setLocation(`/orders/${order.id}`);
-                }
-              }}
-            >
-              <td className="board-col-number">
-                <span>{order.orderNumber}</span>
-                {showExceptionBadge && order.orderExceptionStatus !== "none" && (
-                  <span
-                    className={`badge ${order.orderExceptionStatus === "cancelled" ? "badge-red" : "badge-warn"}`}
-                    data-testid={`exception-order-${order.id}`}
-                  >
-                    {order.orderExceptionStatus === "cancelled" ? "ملغي" : "معلّق"}
-                  </span>
-                )}
-              </td>
-              <td className="board-col-customer" data-testid={`customer-order-${order.id}`}>
-                {order.customerName}
-              </td>
-              <td className="board-col-product">
-                {formatOrderProductsBrief(order.workflowItems)}
-              </td>
-              <td className="board-col-designer">
-                {formatOrderDesigners(order.workflowItems)}
-              </td>
-              <td className="board-col-date">{dateLabel(order.createdAt)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Link
+      href={`/orders/${order.id}`}
+      className="kanban-card"
+      data-testid={`board-order-${order.id}`}
+    >
+      <div className="kanban-card-top">
+        <span className="kanban-card-key">{order.orderNumber}</span>
+        {showExceptionBadge && order.orderExceptionStatus !== "none" ? (
+          <span
+            className={`badge ${order.orderExceptionStatus === "cancelled" ? "badge-red" : "badge-warn"}`}
+            data-testid={`exception-order-${order.id}`}
+          >
+            {order.orderExceptionStatus === "cancelled" ? "ملغي" : "معلّق"}
+          </span>
+        ) : (
+          <span className="kanban-card-date">
+            <CalendarDays size={12} />
+            {dateLabel(order.createdAt)}
+          </span>
+        )}
+      </div>
+      <strong className="kanban-card-customer" data-testid={`customer-order-${order.id}`}>
+        {order.customerName}
+      </strong>
+      <p className="kanban-card-product">
+        {formatOrderProductsBrief(order.workflowItems)}
+      </p>
+      <div className="kanban-card-foot">
+        <span className="kanban-card-designer">
+          <UserRound size={13} />
+          <span>{formatOrderDesigners(order.workflowItems)}</span>
+        </span>
+        {showExceptionBadge && (
+          <span className="kanban-card-date">
+            <CalendarDays size={12} />
+            {dateLabel(order.createdAt)}
+          </span>
+        )}
+      </div>
+    </Link>
   );
 }
 
@@ -210,11 +192,11 @@ export default function ProjectBoardPage() {
         <div>
           <div className="board-eyebrow">
             <span />
-            نظرة عامة على سير العمل
+            لوحة كانبان لسير العمل
             <span className="board-eyebrow-line" />
           </div>
           <h1>لوحة متابعة الطلبات</h1>
-          <p>عرض مبسّط للطلبات النشطة موزّعة على المراحل الأربع الرئيسية؛ اضغط على أي طلب لفتح تفاصيله.</p>
+          <p>تتوزع الطلبات النشطة تلقائياً على أربعة أعمدة حسب مرحلتها الفعلية؛ اضغط على أي بطاقة لفتح تفاصيل الطلب.</p>
         </div>
         <div className="board-heading-actions">
           <Link href="/orders" className="btn btn-outline" data-testid="link-orders-list">
@@ -226,10 +208,12 @@ export default function ProjectBoardPage() {
       </div>
 
       {board.isLoading || profile.isLoading ? (
-        <div className="board-summary-skeleton" aria-label="جارٍ تحميل اللوحة">
-          {[1, 2, 3, 4].map((n) => (
-            <div className="skeleton" key={n} />
-          ))}
+        <div className="kanban-board-scroll" aria-label="جارٍ تحميل اللوحة">
+          <div className="kanban-board-grid">
+            {[1, 2, 3, 4].map((n) => (
+              <div className="skeleton" style={{ height: 320 }} key={n} />
+            ))}
+          </div>
         </div>
       ) : invalidDateRange ? (
         <div className="panel board-error" role="alert" data-testid="board-date-range-error">
@@ -257,23 +241,6 @@ export default function ProjectBoardPage() {
       ) : (
         board.data && (
           <>
-            <div className="board-stage-summary" data-testid="board-summary">
-              {PROJECT_BOARD_STAGES.map((stage, index) => (
-                <a
-                  key={stage.key}
-                  href={`#board-stage-${stage.key}`}
-                  className="board-stage-summary-card"
-                  data-testid={`summary-stage-${stage.key}`}
-                >
-                  <span className="board-stage-step">{index + 1}</span>
-                  <div>
-                    <small>{stage.title}</small>
-                    <strong>{stages[stage.key].length}</strong>
-                  </div>
-                </a>
-              ))}
-            </div>
-
             <section className="board-filters" aria-label="تصفية الطلبات">
               <div className="board-filter-heading">
                 <div>
@@ -379,38 +346,42 @@ export default function ProjectBoardPage() {
               )}
             </section>
 
-            <div className="board-stages-stack" data-testid="board-stages">
-              {PROJECT_BOARD_STAGES.map((stage, index) => {
-                const stageOrders = stages[stage.key];
-                return (
-                  <section
-                    key={stage.key}
-                    id={`board-stage-${stage.key}`}
-                    className="panel board-stage-section"
-                    data-testid={`board-stage-${stage.key}`}
-                  >
-                    <header className="board-stage-header">
-                      <div className="board-stage-title-group">
-                        <span className="board-stage-badge-index">{index + 1}</span>
-                        <div>
+            <div className="kanban-board-scroll" data-testid="board-stages">
+              <div className="kanban-board-grid">
+                {PROJECT_BOARD_STAGES.map((stage, index) => {
+                  const stageOrders = stages[stage.key];
+                  return (
+                    <section
+                      key={stage.key}
+                      className={`kanban-column kanban-column-${stage.key}`}
+                      data-testid={`board-stage-${stage.key}`}
+                      aria-label={stage.title}
+                    >
+                      <header className="kanban-column-header">
+                        <div className="kanban-column-title">
+                          <span className="kanban-column-step">{index + 1}</span>
                           <h2>{stage.title}</h2>
-                          <p>{stage.subtitle}</p>
                         </div>
+                        <span
+                          className="kanban-column-count"
+                          data-testid={`board-stage-count-${stage.key}`}
+                        >
+                          {stageOrders.length}
+                        </span>
+                      </header>
+                      <div className="kanban-column-list">
+                        {stageOrders.length ? (
+                          stageOrders.map((order) => (
+                            <KanbanOrderCard key={order.id} order={order} />
+                          ))
+                        ) : (
+                          <div className="kanban-column-empty">لا توجد طلبات حالياً</div>
+                        )}
                       </div>
-                      <span
-                        className="board-count"
-                        data-testid={`board-stage-count-${stage.key}`}
-                      >
-                        {stageOrders.length} طلب
-                      </span>
-                    </header>
-                    <StageOrderTable
-                      orders={stageOrders}
-                      emptyMessage="لا توجد طلبات في هذه المرحلة حالياً."
-                    />
-                  </section>
-                );
-              })}
+                    </section>
+                  );
+                })}
+              </div>
             </div>
 
             <section
@@ -430,7 +401,7 @@ export default function ProjectBoardPage() {
                   </span>
                   <span>
                     <strong>الطلبات المعلّقة والملغاة</strong>
-                    <small>لا تظهر هذه الطلبات ضمن المراحل النشطة الأربع وتبقى متاحة هنا للمراجعة.</small>
+                    <small>لا تظهر هذه الطلبات ضمن أعمدة اللوحة الأربع وتبقى متاحة هنا للمراجعة.</small>
                   </span>
                 </span>
                 <span className="exception-count" data-testid="board-inactive-count">
@@ -440,11 +411,17 @@ export default function ProjectBoardPage() {
               </button>
               {inactiveOpen && (
                 <div className="board-exception-list">
-                  <StageOrderTable
-                    orders={inactiveOrders}
-                    showExceptionBadge
-                    emptyMessage="لا توجد طلبات معلّقة أو ملغاة تطابق عوامل التصفية."
-                  />
+                  {inactiveOrders.length ? (
+                    <div className="kanban-inactive-grid">
+                      {inactiveOrders.map((order) => (
+                        <KanbanOrderCard key={order.id} order={order} showExceptionBadge />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="exception-empty">
+                      لا توجد طلبات معلّقة أو ملغاة تطابق عوامل التصفية.
+                    </div>
+                  )}
                 </div>
               )}
             </section>
