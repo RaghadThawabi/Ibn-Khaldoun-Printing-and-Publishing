@@ -18,20 +18,16 @@ test("designer Design Status dropdown contains exactly the four confirmed option
   assert.ok(!designerDesignStatusKeys.includes("requires_revision"));
 });
 
-test("designer task page removes the separate task status UI while preserving pause/resume controls", () => {
+test("designer task list is compact and links into the dedicated task details page", () => {
   const source = fs.readFileSync(
     new URL("../pages/designer-tasks.tsx", import.meta.url),
     "utf8",
   );
-  assert.ok(!source.includes("<strong>حالة المهمة</strong>"));
-  assert.ok(!source.includes("select-task-next-status-"));
-  assert.ok(!source.includes("button-save-task-status-"));
-  assert.ok(!source.includes("workflow-transition-controls"));
-  assert.ok(source.includes("button-pause-task-"));
-  assert.ok(source.includes("button-resume-task-"));
-  assert.ok(source.includes("input-pause-task-reason-"));
-  assert.ok(source.includes("input-pause-task-source-"));
-  assert.ok(source.includes("task-event-history"));
+  assert.ok(source.includes("designer-tasks-table"));
+  assert.ok(source.includes("link-task-details-"));
+  assert.ok(source.includes("task.taskStatus === 'paused'"));
+  assert.ok(!source.includes("className=\"designer-task-card\""));
+  assert.ok(!source.includes("<DesignerWorkflowPanel"));
 });
 
 test("designer sidebar navigation has the exact five items in order for designer role only", () => {
@@ -65,13 +61,17 @@ test("designer dashboard places معادة للتعديل before بانتظار 
 
 test("designer task details show a clickable customer phone and handle missing numbers", () => {
   const source = fs.readFileSync(
-    new URL("../pages/designer-tasks.tsx", import.meta.url),
+    new URL("../pages/designer-task-details.tsx", import.meta.url),
     "utf8",
   );
-  assert.ok(source.includes("رقم التواصل غير متوفر"));
-  assert.ok(source.includes("href={`tel:${phone}`}"));
-  assert.ok(source.includes("navigator.clipboard.writeText(phone)"));
-  assert.ok(source.includes("<CustomerContactDetails phone={task.customerPhone} />"));
+  assert.ok(source.includes("href={`tel:${task.customerPhone}`}"));
+  assert.ok(source.includes("navigator.clipboard.writeText(task.customerPhone)"));
+  assert.ok(source.includes("task.orderSource"));
+  assert.ok(source.includes("task.orderSourceDetails"));
+  assert.ok(source.includes("task.referenceFiles"));
+  assert.ok(source.includes("<DesignerWorkflowPanel"));
+  assert.ok(source.includes("useListDesignerTaskEvents"));
+  assert.ok(source.includes("archivedTaskQuery"));
 });
 
 test("productWorkflowLabels uses plate-neutral Arabic label for ready_for_printing", () => {
@@ -97,13 +97,24 @@ test("orderSourceLabels maps all seven confirmed order sources to Arabic labels"
 
 test("designer task page displays order communication source, reference files, and passes existingFiles to DesignerWorkflowPanel", () => {
   const source = fs.readFileSync(
-    new URL("../pages/designer-tasks.tsx", import.meta.url),
+    new URL("../pages/designer-task-details.tsx", import.meta.url),
     "utf8",
   );
   assert.ok(source.includes("task.orderSource"));
   assert.ok(source.includes("task.orderSourceDetails"));
   assert.ok(source.includes("displayStageStatus(orderSourceLabels, task.orderSource)"));
-  assert.ok(source.includes("designer-task-reference-files-"));
   assert.ok(source.includes("task.referenceFiles"));
   assert.ok(source.includes("existingFiles={task.referenceFiles.map"));
+});
+
+test("designer task details route stays designer-only while archive details link to it", () => {
+  const app = fs.readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const archive = fs.readFileSync(
+    new URL("../pages/designer-tasks-archive.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(app.includes('<Route path="/designer-tasks/:itemId">'));
+  assert.ok(app.includes("!canSeeDesignerTasks"));
+  assert.ok(archive.includes("link-archive-task-details-"));
+  assert.ok(archive.includes("`/designer-tasks/${task.itemId}`"));
 });

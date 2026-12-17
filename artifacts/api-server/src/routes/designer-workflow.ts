@@ -353,8 +353,15 @@ router.get(
       res.status(404).json({ error: "Task not found." });
       return;
     }
+    const itemTasks = await db
+      .select({ id: designerTasks.id })
+      .from(designerTasks)
+      .where(eq(designerTasks.itemId, task.itemId));
+    const eventTaskIds = req.appUser!.role === "designer"
+      ? itemTasks.map(({ id }) => id)
+      : [task.id];
     const rows = await db.select().from(designerTaskEvents)
-      .where(eq(designerTaskEvents.taskId, task.id))
+      .where(inArray(designerTaskEvents.taskId, eventTaskIds))
       .orderBy(designerTaskEvents.occurredAt, designerTaskEvents.id);
     res.json(ListDesignerTaskEventsResponse.parse(rows.map((row) => ({
       ...row,

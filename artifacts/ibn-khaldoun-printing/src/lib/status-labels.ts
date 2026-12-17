@@ -51,6 +51,7 @@ export const designerTaskStatusLabels: Record<string, string> = {
 };
 
 export const designerTaskActionLabels: Record<string, string> = {
+  assigned: 'إسناد المهمة',
   task_created: 'إنشاء المهمة',
   status_changed: 'تحديث الحالة',
   paused: 'إيقاف مؤقت',

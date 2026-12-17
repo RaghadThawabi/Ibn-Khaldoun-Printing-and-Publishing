@@ -752,6 +752,14 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     const archivedTask = archiveAfterApprove.data.find((t) => t.itemId === design.item.id);
     assert.ok(archivedTask, "Approved task must appear in completed tasks archive");
     assert.equal(archivedTask.latestRevision.id, design.revision.id);
+    assert.equal(archivedTask.customerPhone, "0599111111");
+    assert.equal(archivedTask.orderSource, "whatsapp");
+    assert.equal(archivedTask.orderSourceDetails, null);
+    assert.equal(archivedTask.designBrief, design.item.designBrief ?? null);
+    assert.deepEqual(archivedTask.referenceFiles, [], "design revisions must remain separate from original reference files");
+    const anotherDesignerArchive = await request(users.des2.id, "GET", "/designer-tasks/archive");
+    assert.equal(anotherDesignerArchive.status, 200);
+    assert.ok(!anotherDesignerArchive.data.some((t) => t.itemId === design.item.id));
 
     const libRes = await request(users.des2.id, "GET", `/prepress/library?material=${encodeURIComponent("دوبلكس 350")}`);
     assert.equal(libRes.status, 200);

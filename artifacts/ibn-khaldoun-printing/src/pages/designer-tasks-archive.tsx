@@ -190,6 +190,15 @@ export default function DesignerTasksArchivePage() {
                     {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                     {expanded ? "إخفاء سجل النسخ والمراجعات" : "عرض تفاصيل النسخ والمراجعات"}
                   </button>
+                  {role === "designer" && (
+                    <Link
+                      href={`/designer-tasks/${task.itemId}`}
+                      className="btn btn-outline"
+                      data-testid={`link-archive-task-details-${task.itemId}`}
+                    >
+                      فتح تفاصيل المهمة
+                    </Link>
+                  )}
                   {role !== "designer" && (
                     <Link href={`/orders/${task.orderId}`} className="btn btn-outline">
                       فتح تفاصيل الطلب

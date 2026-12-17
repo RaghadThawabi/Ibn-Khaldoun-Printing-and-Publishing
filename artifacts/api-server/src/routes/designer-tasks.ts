@@ -212,14 +212,23 @@ router.get(
         orderId: orders.id,
         orderNumber: orders.orderNumber,
         customerName: customers.name,
+        customerPhone: customers.phone,
         branchId: branches.id,
         branchName: branches.name,
+        orderSource: orders.source,
+        orderSourceDetails: orders.sourceDetails,
         productName: orderItems.productName,
         quantity: orderItems.quantity,
         unit: orderItems.unit,
         designStatus: orderItems.designStatus,
         designRequired: orderItems.designRequired,
         designType: orderItems.designType,
+        designBrief: orderItems.designBrief,
+        customerRequirements: orderItems.customerRequirements,
+        designInternalNotes: orderItems.designInternalNotes,
+        assignmentPriority: orderItems.assignmentPriority,
+        assignmentDueDate: orderItems.assignmentDueDate,
+        assignmentNotes: orderItems.assignmentNotes,
         designerUserId: orderItems.designerUserId,
         updatedAt: orderItems.updatedAt,
       })
@@ -238,7 +247,7 @@ router.get(
     const itemIds = rows.map((r) => r.itemId);
     const designerIds = [...new Set(rows.map((r) => r.designerUserId).filter((v): v is string => Boolean(v)))];
 
-    const [designerRows, revisionRows, taskRows] = await Promise.all([
+    const [designerRows, revisionRows, taskRows, attachmentRows, requestFileRows] = await Promise.all([
       designerIds.length
         ? db
             .select({
@@ -254,7 +263,9 @@ router.get(
         .select({
           id: designRevisions.id,
           itemId: designRevisions.itemId,
+          attachmentId: designRevisions.attachmentId,
           revisionNumber: designRevisions.revisionNumber,
+          revisionKind: designRevisions.revisionKind,
           fileName: orderAttachments.fileName,
           objectPath: orderAttachments.objectPath,
           createdAt: designRevisions.createdAt,
@@ -268,6 +279,19 @@ router.get(
         .from(designerTasks)
         .where(inArray(designerTasks.itemId, itemIds))
         .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id)),
+      db
+        .select()
+        .from(orderAttachments)
+        .where(inArray(orderAttachments.itemId, itemIds))
+        .orderBy(asc(orderAttachments.createdAt), asc(orderAttachments.id)),
+      db
+        .select({ attachmentId: designerRequestFiles.attachmentId })
+        .from(designerRequestFiles)
+        .innerJoin(
+          designerRequests,
+          eq(designerRequestFiles.requestId, designerRequests.id),
+        )
+        .where(inArray(designerRequests.itemId, itemIds)),
     ]);
 
     const latestRevByItem = new Map<number, (typeof revisionRows)[number]>();
@@ -276,6 +300,43 @@ router.get(
     }
 
     const latestRevIds = [...latestRevByItem.values()].map((r) => r.id);
+    const excludedReferenceFileIds = new Set<number>();
+    for (const revision of revisionRows) {
+      if (revision.revisionKind !== "customer_original") {
+        excludedReferenceFileIds.add(revision.attachmentId);
+      }
+    }
+    for (const requestFile of requestFileRows) {
+      excludedReferenceFileIds.add(requestFile.attachmentId);
+    }
+    const referenceFilesByItem = new Map<
+      number,
+      Array<{
+        id: number;
+        fileName: string;
+        objectPath: string;
+        contentType: string;
+        fileSize: number;
+        itemId: number | null;
+        uploadedBy: string;
+        createdAt: string;
+      }>
+    >();
+    for (const attachment of attachmentRows) {
+      if (!attachment.itemId || excludedReferenceFileIds.has(attachment.id)) continue;
+      const files = referenceFilesByItem.get(attachment.itemId) ?? [];
+      files.push({
+        id: attachment.id,
+        fileName: attachment.fileName,
+        objectPath: attachment.objectPath,
+        contentType: attachment.contentType,
+        fileSize: attachment.fileSize,
+        itemId: attachment.itemId,
+        uploadedBy: attachment.uploadedBy,
+        createdAt: attachment.createdAt.toISOString(),
+      });
+      referenceFilesByItem.set(attachment.itemId, files);
+    }
     const approvalDecisions = latestRevIds.length
       ? await db
           .select({
@@ -318,18 +379,30 @@ router.get(
           orderId: row.orderId,
           orderNumber: row.orderNumber,
           customerName: row.customerName,
+          customerPhone: row.customerPhone,
           branchId: row.branchId,
           branchName: row.branchName,
+          orderSource: row.orderSource,
+          orderSourceDetails: row.orderSourceDetails,
           productName: row.productName,
           quantity: Number(row.quantity),
           unit: row.unit,
           designStatus: row.designStatus,
+          designRequired: row.designRequired,
           designType: row.designType,
+          designBrief: row.designBrief,
+          customerRequirements: row.customerRequirements,
+          designInternalNotes: row.designInternalNotes,
+          assignmentPriority: row.assignmentPriority,
+          assignmentDueDate: row.assignmentDueDate,
+          assignmentNotes: row.assignmentNotes,
           designerUserId: row.designerUserId,
           designerName: row.designerUserId ? designerMap.get(row.designerUserId) || "غير محدد" : "غير محدد",
           completedAt: completedAt.toISOString(),
           taskId: task?.id ?? null,
           taskStatus: task?.status ?? null,
+          pausedFromStatus: task?.pausedFromStatus ?? null,
+          referenceFiles: referenceFilesByItem.get(row.itemId) ?? [],
           latestRevision: rev
             ? {
                 id: rev.id,

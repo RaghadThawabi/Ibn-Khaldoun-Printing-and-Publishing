@@ -274,6 +274,22 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
         : <div className="designer-revision-list">{revisions.data.map((revision) => <article className="designer-revision" key={revision.id}>
           <div className="inline" style={{ justifyContent: 'space-between' }}>
             <strong>النسخة {revision.revisionNumber} · {revision.revisionKind === 'customer_original' ? 'ملف العميل' : revision.revisionKind === 'technical_correction' ? 'تصحيح فني' : 'تغيير مظهر أو محتوى'}</strong>
+            {revision.id === revisions.data?.at(-1)?.id && (() => {
+              const customerOutcome = revision.decisions.filter(decision => decision.reviewerType === 'customer').at(-1)?.outcome;
+              const managementOutcome = revision.decisions.filter(decision => decision.reviewerType === 'management').at(-1)?.outcome;
+              const currentState = designStatus === 'approved'
+                ? 'معتمدة من الإدارة'
+                : designStatus === 'under_review'
+                  ? 'بانتظار قرار الإدارة'
+                  : managementOutcome === 'returned'
+                    ? 'أُعيدت من الإدارة للتعديل'
+                    : customerOutcome === 'changes_requested'
+                      ? 'تحتاج تعديلات العميل'
+                      : customerOutcome === 'approved'
+                        ? 'بانتظار إرسالها للإدارة'
+                        : 'بانتظار مراجعة العميل';
+              return <span className="badge" data-testid={`latest-revision-state-${revision.id}`}>النسخة الأحدث · {currentState}</span>;
+            })()}
             <a className="btn btn-outline" href={`/api/storage${revision.objectPath}`} target="_blank" rel="noreferrer">{revision.fileName}</a>
           </div>
           <small>{new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(revision.createdAt))} · رفعها {revision.uploadedBy}</small>

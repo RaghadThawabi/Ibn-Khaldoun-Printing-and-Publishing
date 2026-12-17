@@ -870,6 +870,30 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.equal(activeTasks.length, 1, "reassignment must leave exactly one active task");
       assert.equal(activeTasks[0].designerUserId, fixture.users.designerOtherA.id);
 
+      // Current assignee can review the item's previous assignment history, including the reason.
+      const reassignedTaskEvents = await request(
+        fixture.users.designerOtherA.id,
+        "GET",
+        `/designer-tasks/${activeTasks[0].id}/events`,
+      );
+      assert.equal(reassignedTaskEvents.status, 200, JSON.stringify(reassignedTaskEvents.data));
+      assert.ok(reassignedTaskEvents.data.some(
+        (event) =>
+          event.action === "cancelled" &&
+          event.reason === "توزيع ضغط العمل بين المصممين",
+      ));
+      assert.ok(reassignedTaskEvents.data.some(
+        (event) =>
+          event.action === "assigned" &&
+          event.designerUserId === fixture.users.designerOtherA.id,
+      ));
+      const previousAssigneeCannotReadCurrentTaskEvents = await request(
+        fixture.users.designerA.id,
+        "GET",
+        `/designer-tasks/${activeTasks[0].id}/events`,
+      );
+      assert.equal(previousAssigneeCannotReadCurrentTaskEvents.status, 404);
+
       const preservedRevs = await request(fixture.users.managerA.id, "GET", `/order-items/${itemId}/revisions`);
       assert.equal(preservedRevs.status, 200);
       assert.equal(preservedRevs.data.length, 1);

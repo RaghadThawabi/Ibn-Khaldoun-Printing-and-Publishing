@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import NotFound from '@/pages/not-found';
 import DesignerTasksPage from '@/pages/designer-tasks';
+import DesignerTaskDetailsPage from '@/pages/designer-task-details';
 import DesignerTasksArchivePage from '@/pages/designer-tasks-archive';
 import ProjectBoardPage from '@/pages/project-board';
 import PrepressApprovalsPage from '@/pages/prepress-approvals';
@@ -233,19 +234,19 @@ function Shell({ children }: { children: ReactNode }) {
     (path === '/prepress/approvals' && role !== 'admin') ||
     (path === '/prepress/library' && !['admin', 'designer'].includes(role)) ||
     (path === '/prepress/plates' && !['admin', 'designer', 'production_employee'].includes(role)) ||
-    (path === '/designer-tasks' && !canSeeDesignerTasks) ||
+    ((path === '/designer-tasks' || /^\/designer-tasks\/\d+$/.test(path)) && !canSeeDesignerTasks) ||
     (path === '/designer-tasks/archive' && !['designer', 'admin'].includes(role));
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || '';
   const restrictedTitle = designerGeneralDataPage
     ? 'الطلبات والعملاء غير متاحين للمصممين'
-    : path === '/designer-tasks'
+    : path === '/designer-tasks' || /^\/designer-tasks\/\d+$/.test(path)
       ? 'هذه الصفحة مخصصة للمصممين'
       : path === '/orders/board'
         ? 'هذه اللوحة مخصصة للإدارة'
         : 'هذه الصفحة مخصصة للإدارة';
   const restrictedDetail = designerGeneralDataPage
     ? 'يمكنك الاطلاع على معلومات الطلب والعميل المرتبطة بمهامك من صفحة مهامي التصميمية.'
-    : path === '/designer-tasks'
+    : path === '/designer-tasks' || /^\/designer-tasks\/\d+$/.test(path)
       ? 'يمكن للمصمم عرض مهامه المسندة فقط.'
       : path === '/orders/board'
         ? 'يمكن لـ Admin متابعة الطلبات من هنا.'
@@ -256,7 +257,7 @@ function Shell({ children }: { children: ReactNode }) {
       <nav className="nav-links">
         {role === 'designer' ? (
           designerSidebarNavigation.map(([href, label, Icon, testId]) => (
-            <Link href={href} key={href} className={`nav-link ${path === href ? 'active' : ''}`} data-testid={testId}>
+            <Link href={href} key={href} className={`nav-link ${path === href || (href === '/designer-tasks' && path.startsWith('/designer-tasks/')) ? 'active' : ''}`} data-testid={testId}>
               <Icon size={19} />{label}
             </Link>
           ))
@@ -317,7 +318,7 @@ function NotificationsInbox({ role }: { role: string }) {
       notification.kind !== 'task_reassigned' &&
       notification.kind !== 'task_unassigned'
     ) {
-      setLocation(`/designer-tasks?itemId=${notification.itemId}`);
+      setLocation(`/designer-tasks/${notification.itemId}`);
     } else if (notification.orderId) {
       setLocation(`/orders/${notification.orderId}`);
     } else if (role === 'designer' && notification.taskId) {
@@ -1387,6 +1388,7 @@ function Router() {
     <Route path="/prepress/plates"><Protected><PrepressPlatesPage /></Protected></Route>
     <Route path="/designer-tasks"><Protected><DesignerTasksPage /></Protected></Route>
     <Route path="/designer-tasks/archive"><Protected><DesignerTasksArchivePage /></Protected></Route>
+    <Route path="/designer-tasks/:itemId"><Protected><DesignerTaskDetailsPage /></Protected></Route>
     <Route path="/customers"><Protected><Customers /></Protected></Route>
     <Route path="/customers/:customerId"><Protected><CustomerRecord /></Protected></Route>
     <Route path="/branches"><Protected><Branches /></Protected></Route>
