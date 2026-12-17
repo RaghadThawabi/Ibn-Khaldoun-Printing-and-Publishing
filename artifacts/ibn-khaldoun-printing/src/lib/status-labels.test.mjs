@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { designerDesignStatusKeys, designStatusLabels } from "./status-labels.ts";
+import { designerDesignStatusKeys, designStatusLabels, orderSourceLabels } from "./status-labels.ts";
 
 test("designer Design Status dropdown contains exactly the four confirmed options in exact order", () => {
   assert.deepEqual(
@@ -81,4 +81,29 @@ test("productWorkflowLabels uses plate-neutral Arabic label for ready_for_printi
   );
   assert.ok(source.includes('ready_for_printing: "جاهز للطباعة"'));
   assert.ok(!source.includes("البليت جاهز للطباعة"));
+});
+
+test("orderSourceLabels maps all seven confirmed order sources to Arabic labels", () => {
+  assert.deepEqual(orderSourceLabels, {
+    whatsapp: "واتساب",
+    messenger: "ماسنجر",
+    phone: "اتصال هاتفي",
+    manager_phone: "هاتف المدير",
+    in_person: "حضوري",
+    internal: "داخلي",
+    other: "أخرى",
+  });
+});
+
+test("designer task page displays order communication source, reference files, and passes existingFiles to DesignerWorkflowPanel", () => {
+  const source = fs.readFileSync(
+    new URL("../pages/designer-tasks.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(source.includes("task.orderSource"));
+  assert.ok(source.includes("task.orderSourceDetails"));
+  assert.ok(source.includes("displayStageStatus(orderSourceLabels, task.orderSource)"));
+  assert.ok(source.includes("designer-task-reference-files-"));
+  assert.ok(source.includes("task.referenceFiles"));
+  assert.ok(source.includes("existingFiles={task.referenceFiles.map"));
 });

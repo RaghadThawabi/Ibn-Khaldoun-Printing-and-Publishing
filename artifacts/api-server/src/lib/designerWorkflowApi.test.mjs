@@ -1144,4 +1144,136 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.equal(crossBranchAttach.status, 404);
     }),
   );
+
+  await t.test("returns order communication source and authorized item-scoped original reference files on GET /designer-tasks", () =>
+    withFixture(async (fixture) => {
+      // Create order with communication source + details and two items assigned to different designers
+      const createdWithDetails = await request(fixture.users.receptionA.id, "POST", "/orders", {
+        customerId: fixture.customer.id,
+        branchId: fixture.branchA.id,
+        source: "whatsapp",
+        sourceDetails: "واتساب المبيعات - رقم 0599",
+        items: [
+          {
+            productName: "علب فاخرة مع مراجع",
+            quantity: 200,
+            designRequired: true,
+            designType: "new_design",
+            designerUserId: fixture.users.designerA.id,
+          },
+          {
+            productName: "ملصقات مصمم آخر",
+            quantity: 100,
+            designRequired: true,
+            designType: "new_design",
+            designerUserId: fixture.users.designerOtherA.id,
+          },
+        ],
+      });
+      assert.equal(createdWithDetails.status, 201, JSON.stringify(createdWithDetails.data));
+      const orderId = createdWithDetails.data.id;
+      const itemA = createdWithDetails.data.items[0];
+      const itemOther = createdWithDetails.data.items[1];
+      fixture.trackOrder(orderId, itemA.id);
+      fixture.trackOrder(orderId, itemOther.id);
+
+      // Create a second order with null sourceDetails to verify graceful null handling
+      const createdWithoutDetails = await request(fixture.users.receptionA.id, "POST", "/orders", {
+        customerId: fixture.customer.id,
+        branchId: fixture.branchA.id,
+        source: "in_person",
+        sourceDetails: null,
+        items: [
+          {
+            productName: "بروشور بدون تفاصيل مصدر",
+            quantity: 50,
+            designRequired: true,
+            designType: "modification",
+            designerUserId: fixture.users.designerA.id,
+          },
+        ],
+      });
+      assert.equal(createdWithoutDetails.status, 201, JSON.stringify(createdWithoutDetails.data));
+      const itemNoDetails = createdWithoutDetails.data.items[0];
+      fixture.trackOrder(createdWithoutDetails.data.id, itemNoDetails.id);
+
+      // Helper to upload & attach a file via the real storage endpoints
+      const attachFile = async (actorId, targetOrderId, targetItemId, fileName) => {
+        const up = await request(actorId, "POST", "/storage/uploads/request-url", {
+          orderId: targetOrderId,
+          ...(targetItemId !== null ? { itemId: targetItemId } : {}),
+          name: fileName,
+          size: 30,
+          contentType: "application/pdf",
+        });
+        assert.equal(up.status, 200, JSON.stringify(up.data));
+        const stored = storedObjects.get(up.data.objectPath);
+        const att = await request(actorId, "POST", `/orders/${targetOrderId}/attachments`, {
+          fileName,
+          objectPath: up.data.objectPath,
+          contentType: stored.contentType,
+          fileSize: stored.bytes.length,
+          ...(targetItemId !== null ? { itemId: targetItemId } : {}),
+        });
+        assert.equal(att.status, 201, JSON.stringify(att.data));
+        return att.data;
+      };
+
+      // 1. Original reference file attached by Order Reception to itemA
+      const origRefA = await attachFile(fixture.users.receptionA.id, orderId, itemA.id, "customer-brief.pdf");
+      // 2. Order-level attachment (itemId = null) — must NOT leak to designer tasks or downloads
+      const orderLevelAtt = await attachFile(fixture.users.receptionA.id, orderId, null, "general-order-note.pdf");
+      // 3. Another item's attachment — must NOT leak to designerA
+      const otherItemAtt = await attachFile(fixture.users.receptionA.id, orderId, itemOther.id, "other-item-ref.pdf");
+      // 4. Subsequent design revision (appearance_change) — must stay separate from referenceFiles
+      const revisionAtt = await attachFile(fixture.users.designerA.id, orderId, itemA.id, "designer-v1.pdf");
+      const createdRev = await request(fixture.users.designerA.id, "POST", `/order-items/${itemA.id}/revisions`, {
+        attachmentId: revisionAtt.id,
+        revisionKind: "appearance_change",
+        notes: "النسخة الأولى",
+      });
+      assert.equal(createdRev.status, 201, JSON.stringify(createdRev.data));
+      // 5. Designer additional-work request file — must stay separate from referenceFiles
+      const requestAtt = await attachFile(fixture.users.designerA.id, orderId, itemA.id, "extra-request.pdf");
+      const createdReq = await request(fixture.users.designerA.id, "POST", `/order-items/${itemA.id}/designer-requests`, {
+        requestType: "additional_work",
+        details: "ملف مرجعي لطلب إضافي",
+        attachmentIds: [requestAtt.id],
+      });
+      assert.equal(createdReq.status, 201, JSON.stringify(createdReq.data));
+
+      // Verify GET /designer-tasks for designerA
+      const tasksRes = await request(fixture.users.designerA.id, "GET", "/designer-tasks");
+      assert.equal(tasksRes.status, 200, JSON.stringify(tasksRes.data));
+      const taskA = tasksRes.data.find((task) => task.itemId === itemA.id);
+      const taskNoDetails = tasksRes.data.find((task) => task.itemId === itemNoDetails.id);
+      assert.ok(taskA, "assigned itemA must appear in designerA tasks");
+      assert.ok(taskNoDetails, "assigned itemNoDetails must appear in designerA tasks");
+      assert.equal(tasksRes.data.some((task) => task.itemId === itemOther.id), false);
+
+      // Verify orderSource and orderSourceDetails
+      assert.equal(taskA.orderSource, "whatsapp");
+      assert.equal(taskA.orderSourceDetails, "واتساب المبيعات - رقم 0599");
+      assert.equal(taskNoDetails.orderSource, "in_person");
+      assert.equal(taskNoDetails.orderSourceDetails, null);
+
+      // Verify referenceFiles contains ONLY the original reference file for itemA
+      assert.deepEqual(
+        taskA.referenceFiles.map((file) => file.id),
+        [origRefA.id],
+      );
+      assert.equal(taskA.referenceFiles[0].fileName, "customer-brief.pdf");
+      assert.deepEqual(taskNoDetails.referenceFiles, []);
+
+      // Verify download authorization for original reference files vs unrelated attachments
+      const origKey = origRefA.objectPath.replace(/^\/objects\//, "");
+      const orderLevelKey = orderLevelAtt.objectPath.replace(/^\/objects\//, "");
+      const otherItemKey = otherItemAtt.objectPath.replace(/^\/objects\//, "");
+
+      assert.equal((await request(fixture.users.designerA.id, "GET", `/storage/objects/${origKey}`)).status, 200);
+      assert.equal((await request(fixture.users.designerOtherA.id, "GET", `/storage/objects/${origKey}`)).status, 404);
+      assert.equal((await request(fixture.users.designerA.id, "GET", `/storage/objects/${orderLevelKey}`)).status, 404);
+      assert.equal((await request(fixture.users.designerA.id, "GET", `/storage/objects/${otherItemKey}`)).status, 404);
+    }),
+  );
 });

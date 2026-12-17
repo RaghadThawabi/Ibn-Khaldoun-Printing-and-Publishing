@@ -1079,6 +1079,8 @@ export const ListDesignerTasksResponseItem = zod.object({
   "itemId": zod.int(),
   "orderId": zod.int(),
   "orderNumber": zod.string(),
+  "orderSource": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
+  "orderSourceDetails": zod.string().nullable(),
   "customerName": zod.string(),
   "customerPhone": zod.string().nullable(),
   "branchId": zod.int(),
@@ -1097,7 +1099,17 @@ export const ListDesignerTasksResponseItem = zod.object({
   "assignmentNotes": zod.string().nullable(),
   "taskId": zod.int().nullable(),
   "taskStatus": zod.union([zod.enum(['newly_assigned', 'in_design', 'waiting_for_customer_approval', 'requires_revisions', 'paused', 'completed', 'cancelled']),zod.null()]),
-  "pausedFromStatus": zod.string().nullable()
+  "pausedFromStatus": zod.string().nullable(),
+  "referenceFiles": zod.array(zod.object({
+  "id": zod.int(),
+  "fileName": zod.string(),
+  "objectPath": zod.string(),
+  "contentType": zod.string(),
+  "fileSize": zod.int(),
+  "itemId": zod.int().nullish(),
+  "uploadedBy": zod.string(),
+  "createdAt": zod.coerce.date()
+}))
 })
 export const ListDesignerTasksResponse = zod.array(ListDesignerTasksResponseItem)
 

@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, ne, or } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
   ListDesignerTasksQueryParams,
@@ -11,6 +11,8 @@ import {
   db,
   designRevisionDecisions,
   designRevisions,
+  designerRequestFiles,
+  designerRequests,
   designerTasks,
   orderAttachments,
   orderItems,
@@ -60,6 +62,8 @@ router.get(
         itemId: orderItems.id,
         orderId: orders.id,
         orderNumber: orders.orderNumber,
+        orderSource: orders.source,
+        orderSourceDetails: orders.sourceDetails,
         customerName: customers.name,
         customerPhone: customers.phone,
         branchId: branches.id,
@@ -84,17 +88,81 @@ router.get(
       .where(and(...conditions))
       .orderBy(desc(orderItems.updatedAt), desc(orderItems.id));
 
-    const taskRows = rows.length
-      ? await db
-          .select()
-          .from(designerTasks)
-          .where(inArray(designerTasks.itemId, rows.map((row) => row.itemId)))
-          .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id))
-      : [];
+    const itemIds = rows.map((row) => row.itemId);
+    const [taskRows, attachmentRows, revisionRows, requestFileRows] = itemIds.length
+      ? await Promise.all([
+          db
+            .select()
+            .from(designerTasks)
+            .where(inArray(designerTasks.itemId, itemIds))
+            .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id)),
+          db
+            .select()
+            .from(orderAttachments)
+            .where(inArray(orderAttachments.itemId, itemIds))
+            .orderBy(asc(orderAttachments.createdAt), asc(orderAttachments.id)),
+          db
+            .select({
+              attachmentId: designRevisions.attachmentId,
+              revisionKind: designRevisions.revisionKind,
+            })
+            .from(designRevisions)
+            .where(inArray(designRevisions.itemId, itemIds)),
+          db
+            .select({ attachmentId: designerRequestFiles.attachmentId })
+            .from(designerRequestFiles)
+            .innerJoin(
+              designerRequests,
+              eq(designerRequestFiles.requestId, designerRequests.id),
+            )
+            .where(inArray(designerRequests.itemId, itemIds)),
+        ])
+      : [[], [], [], []];
+
     const latestByItem = new Map<number, (typeof taskRows)[number]>();
     for (const task of taskRows) {
       if (!latestByItem.has(task.itemId)) latestByItem.set(task.itemId, task);
     }
+
+    const excludedAttachmentIds = new Set<number>();
+    for (const rev of revisionRows) {
+      if (rev.revisionKind !== "customer_original") {
+        excludedAttachmentIds.add(rev.attachmentId);
+      }
+    }
+    for (const reqFile of requestFileRows) {
+      excludedAttachmentIds.add(reqFile.attachmentId);
+    }
+
+    const referenceFilesByItem = new Map<
+      number,
+      Array<{
+        id: number;
+        fileName: string;
+        objectPath: string;
+        contentType: string;
+        fileSize: number;
+        itemId: number | null;
+        uploadedBy: string;
+        createdAt: string;
+      }>
+    >();
+    for (const attachment of attachmentRows) {
+      if (!attachment.itemId || excludedAttachmentIds.has(attachment.id)) continue;
+      const list = referenceFilesByItem.get(attachment.itemId) ?? [];
+      list.push({
+        id: attachment.id,
+        fileName: attachment.fileName,
+        objectPath: attachment.objectPath,
+        contentType: attachment.contentType,
+        fileSize: attachment.fileSize,
+        itemId: attachment.itemId,
+        uploadedBy: attachment.uploadedBy,
+        createdAt: attachment.createdAt.toISOString(),
+      });
+      referenceFilesByItem.set(attachment.itemId, list);
+    }
+
     res.json(ListDesignerTasksResponse.parse(rows.map((row) => {
       const task = latestByItem.get(row.itemId);
       return {
@@ -103,6 +171,7 @@ router.get(
         taskId: task?.id ?? null,
         taskStatus: task?.status ?? null,
         pausedFromStatus: task?.pausedFromStatus ?? null,
+        referenceFiles: referenceFilesByItem.get(row.itemId) ?? [],
       };
     })));
   },

@@ -26,7 +26,10 @@ test("maps every authoritative ProductWorkflowStatus to the correct stage", () =
   assert.equal(mapWorkflowStatusToBoardStage("awaiting_design"), "order_reception");
 
   assert.equal(mapWorkflowStatusToBoardStage("in_design"), "design_and_customer");
+  assert.equal(mapWorkflowStatusToBoardStage("design_paused"), "design_and_customer");
+  assert.equal(mapWorkflowStatusToBoardStage("needs_revision"), "design_and_customer");
   assert.equal(mapWorkflowStatusToBoardStage("awaiting_customer_approval"), "design_and_customer");
+  assert.equal(mapWorkflowStatusToBoardStage("customer_approved_awaiting_submission"), "design_and_customer");
   assert.equal(mapWorkflowStatusToBoardStage("customer_changes_requested"), "design_and_customer");
   assert.equal(mapWorkflowStatusToBoardStage("management_changes_requested"), "design_and_customer");
 
@@ -64,6 +67,9 @@ test("excludes held and cancelled orders from active stages and places both sort
     mkOrder(1, "none", ["new"]),
     mkOrder(2, "none", ["awaiting_customer_approval"]),
     mkOrder(3, "none", ["customer_changes_requested"]),
+    mkOrder(10, "none", ["design_paused"]),
+    mkOrder(11, "none", ["needs_revision"]),
+    mkOrder(12, "none", ["customer_approved_awaiting_submission"]),
     mkOrder(4, "none", ["awaiting_management_approval"]),
     mkOrder(5, "none", ["awaiting_sorting"]),
     mkOrder(6, "none", ["preparing_plate"]),
@@ -73,7 +79,7 @@ test("excludes held and cancelled orders from active stages and places both sort
   ]);
 
   assert.deepEqual(grouped.stages.order_reception.map((o) => o.id), [1]);
-  assert.deepEqual(grouped.stages.design_and_customer.map((o) => o.id), [2, 3]);
+  assert.deepEqual(grouped.stages.design_and_customer.map((o) => o.id), [2, 3, 10, 11, 12]);
   assert.deepEqual(grouped.stages.admin_approval.map((o) => o.id), [4]);
   assert.deepEqual(grouped.stages.production.map((o) => o.id), [5, 6, 7]);
   assert.deepEqual(grouped.inactiveOrders.map((o) => o.id), [8, 9]);
@@ -89,6 +95,26 @@ test("multi-item active order never prematurely enters production while another 
       ],
     }),
     "admin_approval",
+  );
+  assert.equal(
+    resolveOrderBoardStage({
+      orderExceptionStatus: "none",
+      workflowItems: [
+        { id: 1, productName: "A", workflowStatus: "ready_for_printing" },
+        { id: 2, productName: "B", workflowStatus: "design_paused" },
+      ],
+    }),
+    "design_and_customer",
+  );
+  assert.equal(
+    resolveOrderBoardStage({
+      orderExceptionStatus: "none",
+      workflowItems: [
+        { id: 1, productName: "A", workflowStatus: "ready_for_printing" },
+        { id: 2, productName: "B", workflowStatus: "customer_approved_awaiting_submission" },
+      ],
+    }),
+    "design_and_customer",
   );
   assert.equal(
     resolveOrderBoardStage({

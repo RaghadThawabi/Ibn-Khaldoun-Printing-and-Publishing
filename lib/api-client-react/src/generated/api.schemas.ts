@@ -581,10 +581,25 @@ export const DesignerTaskStatus = {
   cancelled: 'cancelled',
 } as const;
 
+export interface Attachment {
+  id: number;
+  fileName: string;
+  objectPath: string;
+  contentType: string;
+  fileSize: number;
+  /** @nullable */
+  itemId?: number | null;
+  uploadedBy: string;
+  createdAt: string;
+}
+
 export interface DesignerTask {
   itemId: number;
   orderId: number;
   orderNumber: string;
+  orderSource: OrderSource;
+  /** @nullable */
+  orderSourceDetails: string | null;
   customerName: string;
   /** @nullable */
   customerPhone: string | null;
@@ -613,6 +628,7 @@ export interface DesignerTask {
   taskStatus: DesignerTaskStatus | null;
   /** @nullable */
   pausedFromStatus: string | null;
+  referenceFiles: Attachment[];
 }
 
 export interface DesignerTaskLifecycle {
@@ -1043,18 +1059,6 @@ export interface ActivityEvent {
   summary: string;
   actorName: string;
   occurredAt: string;
-}
-
-export interface Attachment {
-  id: number;
-  fileName: string;
-  objectPath: string;
-  contentType: string;
-  fileSize: number;
-  /** @nullable */
-  itemId?: number | null;
-  uploadedBy: string;
-  createdAt: string;
 }
 
 export interface AttachmentInput {

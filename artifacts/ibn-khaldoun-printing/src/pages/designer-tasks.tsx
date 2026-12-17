@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ClipboardCheck, Search } from 'lucide-react';
+import { ArrowDownToLine, ClipboardCheck, LoaderCircle, Search } from 'lucide-react';
 import { Link } from 'wouter';
 import {
   getGetDashboardSummaryQueryKey,
   getGetOrderQueryKey,
+  getGetPrivateStorageObjectQueryKey,
   getListDesignerTasksQueryKey,
   getListOrderActivityQueryKey,
   getListDesignerTaskEventsQueryKey,
+  useGetPrivateStorageObject,
   useListDesignerTaskEvents,
   getListOrdersQueryKey,
   getGetMyAppProfileQueryKey,
@@ -23,6 +25,7 @@ import {
   designerTaskStatusLabels,
   designStatusLabels,
   displayStageStatus,
+  orderSourceLabels,
 } from '@/lib/status-labels';
 import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 
@@ -56,6 +59,43 @@ function CustomerContactDetails({ phone }: { phone: string | null }) {
       {copied ? 'تم نسخ رقم التواصل' : copyFailed ? 'تعذّر النسخ، يرجى تحديد الرقم ونسخه يدوياً.' : ''}
     </span>
   </div>;
+}
+
+function ReferenceAttachmentButton({
+  attachment,
+}: {
+  attachment: { id: number; objectPath: string; fileName: string };
+}) {
+  const [enabled, setEnabled] = useState(false);
+  const key = attachment.objectPath.replace(/^\/objects\//, '');
+  const q = useGetPrivateStorageObject(key, {
+    query: {
+      enabled,
+      queryKey: getGetPrivateStorageObjectQueryKey(key),
+    },
+  });
+  useEffect(() => {
+    if (!enabled || !q.data) return;
+    const url = URL.createObjectURL(q.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = attachment.fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+    setEnabled(false);
+  }, [enabled, q.data, attachment.fileName]);
+  return (
+    <button
+      type="button"
+      className="btn btn-outline"
+      onClick={() => setEnabled(true)}
+      disabled={q.isLoading}
+      data-testid={`button-reference-file-${attachment.id}`}
+    >
+      {q.isLoading ? <LoaderCircle size={16} /> : <ArrowDownToLine size={16} />}
+      {attachment.fileName}
+    </button>
+  );
 }
 
 function TaskLifecycleControls({
@@ -280,6 +320,17 @@ export default function DesignerTasksPage() {
             <strong data-testid={`text-task-customer-${task.itemId}`}>{task.customerName}</strong>
             <CustomerContactDetails phone={task.customerPhone} />
           </div>
+          <div>
+            <span>مصدر الطلب</span>
+            <strong data-testid={`text-task-source-${task.itemId}`}>
+              {task.orderSource ? displayStageStatus(orderSourceLabels, task.orderSource) : 'غير محدد'}
+            </strong>
+            {task.orderSourceDetails && (
+              <small data-testid={`text-task-source-details-${task.itemId}`}>
+                {task.orderSourceDetails}
+              </small>
+            )}
+          </div>
           <div><span>المنتج</span><strong data-testid={`text-task-product-${task.itemId}`}>{task.productName}</strong></div>
           <div><span>الكمية</span><strong data-testid={`text-task-quantity-${task.itemId}`}>{task.quantity} {task.unit || ''}</strong></div>
           <div><span>الفرع</span><strong data-testid={`text-task-branch-${task.itemId}`}>{task.branchName}</strong></div>
@@ -291,6 +342,18 @@ export default function DesignerTasksPage() {
         {task.customerRequirements && <div className="task-intake-copy"><span>متطلبات العميل</span><p>{task.customerRequirements}</p></div>}
         {task.designInternalNotes && <div className="task-intake-copy"><span>ملاحظات داخلية للتصميم</span><p>{task.designInternalNotes}</p></div>}
         {task.assignmentNotes && <div className="task-intake-copy"><span>ملاحظات الإسناد</span><p>{task.assignmentNotes}</p></div>}
+        <div className="task-intake-copy" data-testid={`designer-task-reference-files-${task.itemId}`}>
+          <span>الملفات المرجعية الأصلية</span>
+          {task.referenceFiles.length ? (
+            <div className="inline" style={{ marginTop: 6, flexWrap: 'wrap', gap: 8 }}>
+              {task.referenceFiles.map((file) => (
+                <ReferenceAttachmentButton key={file.id} attachment={file} />
+              ))}
+            </div>
+          ) : (
+            <small>لا توجد ملفات مرجعية أصلية مرفقة بهذا المنتج.</small>
+          )}
+        </div>
         <div className="designer-task-update">
           <label htmlFor={`task-design-status-${task.itemId}`}>حالة التصميم</label>
           <select id={`task-design-status-${task.itemId}`} className="select"
@@ -328,6 +391,7 @@ export default function DesignerTasksPage() {
           designerUserId={profile.data?.user?.id || null}
           currentUserId={profile.data?.user?.id || ''}
           role="designer"
+          existingFiles={task.referenceFiles.map((file) => ({ id: file.id, fileName: file.fileName }))}
         />
         {feedback?.itemId === task.itemId && <p className={`designer-task-feedback ${feedback.kind}`} role={feedback.kind === 'error' ? 'alert' : 'status'} data-testid={`feedback-task-${task.itemId}`}>
           {updateItem.isPending ? 'جارٍ حفظ الحالة...' : feedback.text}

@@ -6,14 +6,19 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AssignmentPriority } from './assignmentPriority';
+import type { Attachment } from './attachment';
 import type { DesignerTaskStatus } from './designerTaskStatus';
 import type { DesignStatus } from './designStatus';
 import type { DesignType } from './designType';
+import type { OrderSource } from './orderSource';
 
 export interface DesignerTask {
   itemId: number;
   orderId: number;
   orderNumber: string;
+  orderSource: OrderSource;
+  /** @nullable */
+  orderSourceDetails: string | null;
   customerName: string;
   /** @nullable */
   customerPhone: string | null;
@@ -42,4 +47,5 @@ export interface DesignerTask {
   taskStatus: DesignerTaskStatus | null;
   /** @nullable */
   pausedFromStatus: string | null;
+  referenceFiles: Attachment[];
 }

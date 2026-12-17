@@ -43,7 +43,10 @@ export function mapWorkflowStatusToBoardStage(
     case "awaiting_design":
       return "order_reception";
     case "in_design":
+    case "design_paused":
+    case "needs_revision":
     case "awaiting_customer_approval":
+    case "customer_approved_awaiting_submission":
     case "customer_changes_requested":
     case "management_changes_requested":
       return "design_and_customer";

@@ -66,6 +66,16 @@ export const designerRequestStatusLabels: Record<string, string> = {
   information_requested: 'مطلوب معلومات إضافية',
 };
 
+export const orderSourceLabels: Record<string, string> = {
+  whatsapp: 'واتساب',
+  messenger: 'ماسنجر',
+  phone: 'اتصال هاتفي',
+  manager_phone: 'هاتف المدير',
+  in_person: 'حضوري',
+  internal: 'داخلي',
+  other: 'أخرى',
+};
+
 export const displayStageStatus = (
   labels: Record<string, string>,
   status: string,

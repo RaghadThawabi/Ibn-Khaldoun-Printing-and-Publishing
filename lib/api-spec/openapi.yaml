@@ -1791,7 +1791,7 @@ components:
               format: date-time
     DesignerTask:
       type: object
-      required: [itemId, orderId, orderNumber, customerName, customerPhone, branchId, branchName, productName, quantity, designStatus, designRequired, designType, designBrief, customerRequirements, designInternalNotes, assignmentPriority, assignmentDueDate, assignmentNotes, taskId, taskStatus, pausedFromStatus]
+      required: [itemId, orderId, orderNumber, orderSource, orderSourceDetails, customerName, customerPhone, branchId, branchName, productName, quantity, designStatus, designRequired, designType, designBrief, customerRequirements, designInternalNotes, assignmentPriority, assignmentDueDate, assignmentNotes, taskId, taskStatus, pausedFromStatus, referenceFiles]
       properties:
         itemId:
           type: integer
@@ -1799,6 +1799,10 @@ components:
           type: integer
         orderNumber:
           type: string
+        orderSource:
+          $ref: "#/components/schemas/OrderSource"
+        orderSourceDetails:
+          type: [string, "null"]
         customerName:
           type: string
         customerPhone:
@@ -1842,6 +1846,10 @@ components:
             - type: "null"
         pausedFromStatus:
           type: [string, "null"]
+        referenceFiles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Attachment"
     DesignerTaskStatus:
       type: string
       enum: [newly_assigned, in_design, waiting_for_customer_approval, requires_revisions, paused, completed, cancelled]
