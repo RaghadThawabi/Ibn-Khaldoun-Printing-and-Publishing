@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import test, { mock } from "node:test";
 import express from "express";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 assert.ok(testDatabaseUrl, "Set TEST_DATABASE_URL to an isolated local *_test PostgreSQL database.");
@@ -1544,7 +1544,12 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       addedBy: users.des1.id,
     });
 
-    await assertSyncedStatus(legacyOrder.id, legacyItem.id, "ready_for_printing", "legacy plated item");
+    await assertSyncedStatus(
+      legacyOrder.id,
+      legacyItem.id,
+      "awaiting_customer_approval",
+      "active plate link does not mask missing customer approval on latest revision",
+    );
 
     // Verify historical decisions were NOT modified or rewritten
     const preservedDecisions = await db
@@ -1556,5 +1561,196 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       ["management:approved", "technical:approved"],
       "historical technical and management decisions must remain intact",
     );
+  });
+
+  await t.test("blocks new design revision upload while linked to an active plate, and allows upload after authorized removal", async () => {
+    await cleanupAll();
+    const fixture = await setupFixture();
+    const { users, branchA, createApprovedOrderItem } = fixture;
+
+    const design = await createApprovedOrderItem({
+      branchId: branchA.id,
+      designerId: users.des1.id,
+      productName: "بروشور محمي بالبليت",
+      material: "كوشيه 170",
+      requiresSorting: true,
+    });
+
+    const plateRes = await request(users.des1.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كوشيه 170",
+      itemIds: [design.item.id],
+    });
+    assert.equal(plateRes.status, 201);
+    const plateId = plateRes.data.id;
+
+    // Attach a new file to attempt revision upload while on active preparing plate
+    const [newAttachment] = await db
+      .insert(schema.orderAttachments)
+      .values({
+        orderId: design.order.id,
+        itemId: design.item.id,
+        fileName: "v2-blocked.pdf",
+        objectPath: `/objects/uploads/${randomUUID()}`,
+        contentType: "application/pdf",
+        fileSize: 2048,
+        uploadedBy: users.des1.id,
+      })
+      .returning();
+
+    const blockedOnPreparing = await request(
+      users.des1.id,
+      "POST",
+      `/order-items/${design.item.id}/revisions`,
+      {
+        attachmentId: newAttachment.id,
+        revisionKind: "appearance_change",
+        notes: "محاولة رفع نسخة أثناء التجهيز",
+      },
+    );
+    assert.equal(blockedOnPreparing.status, 409);
+
+    // Authorized removal from preparing plate preserves plate history and unlocks revision upload
+    const removedRes = await request(
+      users.des1.id,
+      "DELETE",
+      `/prepress/plates/${plateId}/items/${design.item.id}`,
+    );
+    assert.equal(removedRes.status, 200);
+
+    const allowedAfterRemoval = await request(
+      users.des1.id,
+      "POST",
+      `/order-items/${design.item.id}/revisions`,
+      {
+        attachmentId: newAttachment.id,
+        revisionKind: "appearance_change",
+        notes: "نسخة جديدة بعد الإزالة المصرح بها",
+      },
+    );
+    assert.equal(allowedAfterRemoval.status, 201);
+    assert.equal(allowedAfterRemoval.data.revisionNumber, 2);
+  });
+
+  await t.test("unifies prepress eligibility for on_hold, delivered, cancelled items and held/cancelled orders while preserving plate history", async () => {
+    await cleanupAll();
+    const fixture = await setupFixture();
+    const { users, branchA, createApprovedOrderItem } = fixture;
+
+    const heldItemDesign = await createApprovedOrderItem({
+      branchId: branchA.id,
+      designerId: users.des1.id,
+      productName: "منتج معلّق",
+      material: "كرتون 350",
+      requiresSorting: true,
+    });
+    const deliveredItemDesign = await createApprovedOrderItem({
+      branchId: branchA.id,
+      designerId: users.des1.id,
+      productName: "منتج مُسلّم",
+      material: "كرتون 350",
+      requiresSorting: true,
+    });
+    const heldOrderDesign = await createApprovedOrderItem({
+      branchId: branchA.id,
+      designerId: users.des1.id,
+      productName: "منتج ضمن طلب معلّق",
+      material: "كرتون 350",
+      requiresSorting: true,
+    });
+    const platedThenHeldDesign = await createApprovedOrderItem({
+      branchId: branchA.id,
+      designerId: users.des1.id,
+      productName: "منتج على بليت ثم عُلّق طلبه",
+      material: "كرتون 350",
+      requiresSorting: true,
+    });
+
+    // Put platedThenHeldDesign onto a preparing plate BEFORE holding its parent order
+    const plateRes = await request(users.des1.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كرتون 350",
+      itemIds: [platedThenHeldDesign.item.id],
+    });
+    assert.equal(plateRes.status, 201);
+    const plateId = plateRes.data.id;
+
+    // Set item & order blocked statuses
+    await db
+      .update(schema.orderItems)
+      .set({ status: "on_hold" })
+      .where(eq(schema.orderItems.id, heldItemDesign.item.id));
+    await db
+      .update(schema.orderItems)
+      .set({ status: "delivered" })
+      .where(eq(schema.orderItems.id, deliveredItemDesign.item.id));
+    await db
+      .update(schema.orders)
+      .set({ statusOverride: "on_hold", statusReason: "طلب معلّق للاختبار" })
+      .where(eq(schema.orders.id, heldOrderDesign.order.id));
+    await db
+      .update(schema.orders)
+      .set({ statusOverride: "on_hold", statusReason: "تعليق بعد الإضافة للبليت" })
+      .where(eq(schema.orders.id, platedThenHeldDesign.order.id));
+
+    // 1. None of the blocked items may appear in prepress library
+    const libRes = await request(users.des1.id, "GET", "/prepress/library");
+    assert.equal(libRes.status, 200);
+    const libIds = libRes.data.items.map((entry) => entry.itemId);
+    assert.ok(!libIds.includes(heldItemDesign.item.id));
+    assert.ok(!libIds.includes(deliveredItemDesign.item.id));
+    assert.ok(!libIds.includes(heldOrderDesign.item.id));
+
+    // 2. None of them may be added to a plate
+    for (const blockedId of [
+      heldItemDesign.item.id,
+      deliveredItemDesign.item.id,
+      heldOrderDesign.item.id,
+    ]) {
+      const addRes = await request(users.des1.id, "POST", `/prepress/plates/${plateId}/items`, {
+        itemIds: [blockedId],
+      });
+      assert.equal(addRes.status, 409, `item ${blockedId} must be rejected from plate`);
+    }
+
+    // 3. Order-items prepress status must mark eligibleForSorting=false for held/delivered items and held orders
+    for (const entry of [heldItemDesign, deliveredItemDesign, heldOrderDesign]) {
+      const statusRes = await request(
+        users.admin.id,
+        "GET",
+        `/prepress/orders/${entry.order.id}/items-status`,
+      );
+      assert.equal(statusRes.status, 200);
+      assert.equal(statusRes.data[0].eligibleForSorting, false);
+    }
+
+    // 4. Held parent order is reflected in product workflow status even though active plate link is preserved
+    const orderDetail = await request(users.admin.id, "GET", `/orders/${platedThenHeldDesign.order.id}`);
+    assert.equal(orderDetail.status, 200);
+    assert.equal(orderDetail.data.items[0].workflowStatus, "on_hold");
+
+    const plateLinksAfterHold = await db
+      .select()
+      .from(schema.plateItems)
+      .where(and(eq(schema.plateItems.plateId, plateId), isNull(schema.plateItems.removedAt)));
+    assert.equal(plateLinksAfterHold.length, 1, "active plate link must be preserved when order is held");
+
+    // 5. Plate progression (mark-ready and urgent-exception) is blocked until authorized resolution
+    const markReadyBlocked = await request(users.des1.id, "POST", `/prepress/plates/${plateId}/mark-ready`, {});
+    assert.equal(markReadyBlocked.status, 409);
+
+    const urgentBlocked = await request(users.admin.id, "POST", `/prepress/plates/${plateId}/urgent-exception`, {
+      reason: "محاولة طباعة عاجلة رغم تعليق الطلب",
+    });
+    assert.equal(urgentBlocked.status, 409);
+
+    // 6. Resuming the order (statusOverride = none) restores progression
+    await db
+      .update(schema.orders)
+      .set({ statusOverride: "none", statusReason: null })
+      .where(eq(schema.orders.id, platedThenHeldDesign.order.id));
+    const markReadyAllowed = await request(users.des1.id, "POST", `/prepress/plates/${plateId}/mark-ready`, {});
+    assert.equal(markReadyAllowed.status, 200);
+    assert.equal(markReadyAllowed.data.status, "ready_for_printing");
   });
 });

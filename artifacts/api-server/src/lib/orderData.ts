@@ -22,6 +22,7 @@ import {
   userDesignerCapabilities,
 } from "@workspace/db";
 import { normalizeAppRole, type ActiveAppUser } from "./auth";
+import { ACTIVE_PLATE_STATUSES } from "./prepressRules";
 import {
   calculateProductWorkflowStatus,
   type ProductWorkflowStatus,
@@ -209,7 +210,8 @@ export async function fetchProductWorkflowStatuses(
 ): Promise<Map<number, ProductWorkflowStatus>> {
   if (!items.length) return new Map();
   const itemIds = items.map((item) => item.id);
-  const [tasks, revisions, activePlates, itemAttachments] = await Promise.all([
+  const orderIds = [...new Set(items.map((item) => item.orderId))];
+  const [tasks, revisions, activePlates, itemAttachments, orderRows] = await Promise.all([
     db
       .select({
         id: designerTasks.id,
@@ -231,6 +233,7 @@ export async function fetchProductWorkflowStatuses(
     db
       .select({
         itemId: plateItems.orderItemId,
+        revisionId: plateItems.revisionId,
         status: plates.status,
       })
       .from(plateItems)
@@ -239,7 +242,7 @@ export async function fetchProductWorkflowStatuses(
         and(
           inArray(plateItems.orderItemId, itemIds),
           isNull(plateItems.removedAt),
-          ne(plates.status, "cancelled"),
+          inArray(plates.status, [...ACTIVE_PLATE_STATUSES]),
         ),
       )
       .orderBy(desc(plateItems.addedAt), desc(plateItems.id)),
@@ -253,6 +256,13 @@ export async function fetchProductWorkflowStatuses(
           ne(orderAttachments.objectPath, ""),
         ),
       ),
+    db
+      .select({
+        id: orders.id,
+        statusOverride: orders.statusOverride,
+      })
+      .from(orders)
+      .where(inArray(orders.id, orderIds)),
   ]);
 
   const activeTaskByItem = new Map<number, (typeof tasks)[number]>();
@@ -269,6 +279,9 @@ export async function fetchProductWorkflowStatuses(
   for (const plate of activePlates) {
     if (!activePlateByItem.has(plate.itemId)) activePlateByItem.set(plate.itemId, plate);
   }
+  const orderOverrideByOrderId = new Map<number, string>(
+    orderRows.map((row) => [row.id, row.statusOverride]),
+  );
   const hasItemAttachment = new Set(
     itemAttachments.flatMap(({ itemId }) => (itemId === null ? [] : [itemId])),
   );
@@ -297,10 +310,20 @@ export async function fetchProductWorkflowStatuses(
     items.map((item) => {
       const revision = latestRevisionByItem.get(item.id);
       const task = activeTaskByItem.get(item.id);
+      const activePlate = activePlateByItem.get(item.id);
+      const activePlateRevisionMatchesLatest = !item.designRequired
+        ? true
+        : Boolean(
+            activePlate &&
+              revision &&
+              activePlate.revisionId !== null &&
+              activePlate.revisionId === revision.id,
+          );
       return [
         item.id,
         calculateProductWorkflowStatus({
           itemStatus: item.status,
+          orderStatusOverride: orderOverrideByOrderId.get(item.orderId) ?? "none",
           designRequired: item.designRequired,
           designStatus: item.designStatus,
           designType: item.designType,
@@ -308,7 +331,8 @@ export async function fetchProductWorkflowStatuses(
           hasDirectFile: hasItemAttachment.has(item.id),
           pausedTask: task?.status === "paused",
           taskStatus: task?.status ?? null,
-          activePlateStatus: activePlateByItem.get(item.id)?.status ?? null,
+          activePlateStatus: activePlate?.status ?? null,
+          activePlateRevisionMatchesLatest,
           decisions: revision
             ? (decisionsByRevision.get(revision.id) ?? []).map(
                 ({ id, reviewerType, outcome, createdAt }) => ({

@@ -73,3 +73,12 @@ test("designer task details show a clickable customer phone and handle missing n
   assert.ok(source.includes("navigator.clipboard.writeText(phone)"));
   assert.ok(source.includes("<CustomerContactDetails phone={task.customerPhone} />"));
 });
+
+test("productWorkflowLabels uses plate-neutral Arabic label for ready_for_printing", () => {
+  const source = fs.readFileSync(
+    new URL("./product-workflow.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(source.includes('ready_for_printing: "جاهز للطباعة"'));
+  assert.ok(!source.includes("البليت جاهز للطباعة"));
+});

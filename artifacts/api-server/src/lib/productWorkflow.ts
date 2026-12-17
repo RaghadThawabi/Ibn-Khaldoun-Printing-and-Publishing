@@ -1,4 +1,8 @@
 import {
+  isActivePlateStatus,
+  isPrintReadyPlateStatus,
+} from "./prepressRules";
+import {
   hasCustomerThenManagementApproval,
   latestReviewerDecisions,
   type ReviewerDecision,
@@ -27,6 +31,7 @@ export type ProductWorkflowStatus = (typeof productWorkflowStatuses)[number];
 
 export type ProductWorkflowInput = {
   itemStatus: string;
+  orderStatusOverride?: string | null;
   designRequired: boolean;
   designStatus: string;
   designType: string | null;
@@ -35,6 +40,7 @@ export type ProductWorkflowInput = {
   pausedTask: boolean;
   taskStatus?: string | null;
   activePlateStatus: string | null;
+  activePlateRevisionMatchesLatest?: boolean;
   decisions: ReviewerDecision[];
 };
 
@@ -72,18 +78,15 @@ function allRequiredApprovalsRecorded(input: ProductWorkflowInput): boolean {
 export function calculateProductWorkflowStatus(
   input: ProductWorkflowInput,
 ): ProductWorkflowStatus {
-  if (input.itemStatus === "cancelled") return "cancelled";
-  if (input.itemStatus === "on_hold") return "on_hold";
+  // Order-level cancellation/hold always takes precedence and cannot be hidden by an active plate.
+  if (input.orderStatusOverride === "cancelled" || input.itemStatus === "cancelled") {
+    return "cancelled";
+  }
+  if (input.orderStatusOverride === "on_hold" || input.itemStatus === "on_hold") {
+    return "on_hold";
+  }
   // Preserve explicit legacy terminal records without inventing any downstream stage.
   if (input.itemStatus === "delivered") return "outside_confirmed_scope";
-
-  // An active non-cancelled plate link is authoritative proof that a sorting
-  // product has already passed sorting-library entry into plate preparation or readiness.
-  if (input.requiresSorting && input.activePlateStatus) {
-    if (input.activePlateStatus === "preparing") return "preparing_plate";
-    // Printing events are intentionally capped at the last confirmed prepress stage.
-    return "ready_for_printing";
-  }
 
   if (input.designRequired) {
     if (
@@ -155,10 +158,20 @@ export function calculateProductWorkflowStatus(
   }
 
   if (input.requiresSorting) {
-    if (!input.activePlateStatus) return "awaiting_sorting";
-    if (input.activePlateStatus === "preparing") return "preparing_plate";
-    // Printing events are intentionally capped at the last confirmed prepress stage.
-    return "ready_for_printing";
+    if (!input.designRequired && !input.hasDirectFile) {
+      return "new";
+    }
+    const plateMatchesLatestRevision =
+      !input.designRequired || input.activePlateRevisionMatchesLatest !== false;
+    if (plateMatchesLatestRevision && isActivePlateStatus(input.activePlateStatus)) {
+      if (input.activePlateStatus === "preparing") return "preparing_plate";
+      // Confirmed printing plate statuses are capped at ready_for_printing;
+      // unknown plate statuses are rejected by the allowlist above.
+      if (isPrintReadyPlateStatus(input.activePlateStatus)) {
+        return "ready_for_printing";
+      }
+    }
+    return "awaiting_sorting";
   }
 
   if (input.designRequired || input.hasDirectFile) {

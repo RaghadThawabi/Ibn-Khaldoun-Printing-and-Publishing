@@ -13,7 +13,7 @@ export const productWorkflowLabels: Record<ProductWorkflowStatus, string> = {
   management_changes_requested: "مُعاد من الإدارة للتعديل",
   awaiting_sorting: "بانتظار الفرز",
   preparing_plate: "قيد تجهيز البليت",
-  ready_for_printing: "البليت جاهز للطباعة",
+  ready_for_printing: "جاهز للطباعة",
   on_hold: "معلّق",
   cancelled: "ملغي",
   outside_confirmed_scope: "خارج المراحل المؤكدة",

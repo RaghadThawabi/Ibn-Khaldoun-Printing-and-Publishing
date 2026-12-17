@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  canItemEnterPrepressSorting,
+  isActivePlateStatus,
+  isKnownPlateStatus,
+  isOrderAndItemEligibleForPrepress,
+} from "./prepressRules.ts";
+import {
   calculateProductWorkflowStatus,
   countProductWorkflowStatuses,
 } from "./productWorkflow.ts";
@@ -233,51 +239,187 @@ test("sorting products progress through plate preparation and stop at print read
   }
 });
 
-test("active plate status takes precedence over historical approval gaps without allowing unplated items to skip approvals", () => {
-  const prePolicyHistoricalPlatedItem = {
+test("stale active plate links never override newer revisions, missing approvals, or change requests", () => {
+  const approvedSorting = {
     ...base,
     itemStatus: "in_progress",
     designStatus: "approved",
     requiresSorting: true,
     decisions: [
+      { reviewerType: "customer", outcome: "approved" },
       { reviewerType: "management", outcome: "approved" },
-      { reviewerType: "technical", outcome: "approved" },
     ],
   };
 
-  // Without an active plate, missing customer approval still cannot skip ahead to awaiting_sorting.
+  // Newer revision exists (plate link points to an older revision) -> cannot stay preparing_plate or ready_for_printing
   assert.equal(
     calculateProductWorkflowStatus({
-      ...prePolicyHistoricalPlatedItem,
-      activePlateStatus: null,
+      ...approvedSorting,
+      activePlateStatus: "ready_for_printing",
+      activePlateRevisionMatchesLatest: false,
+    }),
+    "awaiting_sorting",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...approvedSorting,
+      designStatus: "in_progress",
+      decisions: [],
+      activePlateStatus: "preparing",
+      activePlateRevisionMatchesLatest: false,
+    }),
+    "in_design",
+  );
+
+  // Newer customer or management change requests after an earlier revision cannot be masked by an active plate
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...approvedSorting,
+      designStatus: "in_progress",
+      decisions: [{ reviewerType: "customer", outcome: "changes_requested" }],
+      activePlateStatus: "ready_for_printing",
+      activePlateRevisionMatchesLatest: true,
+    }),
+    "customer_changes_requested",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...approvedSorting,
+      designStatus: "requires_revision",
+      decisions: [
+        { reviewerType: "customer", outcome: "approved" },
+        { reviewerType: "management", outcome: "returned" },
+      ],
+      activePlateStatus: "preparing",
+      activePlateRevisionMatchesLatest: true,
+    }),
+    "management_changes_requested",
+  );
+
+  // Missing customer approval cannot be masked by an active plate
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...approvedSorting,
+      decisions: [
+        { reviewerType: "management", outcome: "approved" },
+        { reviewerType: "technical", outcome: "approved" },
+      ],
+      activePlateStatus: "ready_for_printing",
+      activePlateRevisionMatchesLatest: true,
     }),
     "awaiting_customer_approval",
   );
+});
 
-  // Once actively linked to a plate, the product reflects the plate's stage rather than reverting to awaiting_customer_approval.
+test("unknown or cancelled plate statuses never silently map to ready_for_printing", () => {
+  const approvedSorting = {
+    ...base,
+    designStatus: "approved",
+    requiresSorting: true,
+    decisions: [
+      { reviewerType: "customer", outcome: "approved" },
+      { reviewerType: "management", outcome: "approved" },
+    ],
+  };
+
+  assert.equal(isKnownPlateStatus("preparing"), true);
+  assert.equal(isKnownPlateStatus("cancelled"), true);
+  assert.equal(isKnownPlateStatus("unknown_state"), false);
+  assert.equal(isActivePlateStatus("preparing"), true);
+  assert.equal(isActivePlateStatus("cancelled"), false);
+  assert.equal(isActivePlateStatus("mystery_status"), false);
+
+  for (const invalidStatus of ["unknown_status", "draft", "cancelled", ""]) {
+    assert.equal(
+      calculateProductWorkflowStatus({
+        ...approvedSorting,
+        activePlateStatus: invalidStatus,
+        activePlateRevisionMatchesLatest: true,
+      }),
+      "awaiting_sorting",
+      `plate status "${invalidStatus}" must not map to ready_for_printing`,
+    );
+  }
+});
+
+test("order-level hold and cancellation overrides take precedence over active plates and design states", () => {
+  const platedApprovedItem = {
+    ...base,
+    itemStatus: "in_progress",
+    designStatus: "approved",
+    requiresSorting: true,
+    activePlateStatus: "ready_for_printing",
+    activePlateRevisionMatchesLatest: true,
+    decisions: [
+      { reviewerType: "customer", outcome: "approved" },
+      { reviewerType: "management", outcome: "approved" },
+    ],
+  };
+
   assert.equal(
     calculateProductWorkflowStatus({
-      ...prePolicyHistoricalPlatedItem,
-      activePlateStatus: "preparing",
+      ...platedApprovedItem,
+      orderStatusOverride: "on_hold",
     }),
-    "preparing_plate",
+    "on_hold",
   );
   assert.equal(
     calculateProductWorkflowStatus({
-      ...prePolicyHistoricalPlatedItem,
-      activePlateStatus: "ready_for_printing",
-    }),
-    "ready_for_printing",
-  );
-  // Terminal/hold item statuses still take precedence even when linked to a plate.
-  assert.equal(
-    calculateProductWorkflowStatus({
-      ...prePolicyHistoricalPlatedItem,
-      itemStatus: "cancelled",
-      activePlateStatus: "ready_for_printing",
+      ...platedApprovedItem,
+      orderStatusOverride: "cancelled",
     }),
     "cancelled",
   );
+  // Item-level cancelled/on_hold/delivered also take precedence over active plates
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...platedApprovedItem,
+      itemStatus: "cancelled",
+    }),
+    "cancelled",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...platedApprovedItem,
+      itemStatus: "on_hold",
+    }),
+    "on_hold",
+  );
+  assert.equal(
+    calculateProductWorkflowStatus({
+      ...platedApprovedItem,
+      itemStatus: "delivered",
+    }),
+    "outside_confirmed_scope",
+  );
+});
+
+test("unified prepress eligibility blocks cancelled, on_hold, and delivered items and held/cancelled orders", () => {
+  assert.equal(isOrderAndItemEligibleForPrepress("in_progress", "none").eligible, true);
+  assert.equal(isOrderAndItemEligibleForPrepress("new", "none").eligible, true);
+  assert.equal(isOrderAndItemEligibleForPrepress("cancelled", "none").eligible, false);
+  assert.equal(isOrderAndItemEligibleForPrepress("on_hold", "none").eligible, false);
+  assert.equal(isOrderAndItemEligibleForPrepress("delivered", "none").eligible, false);
+  assert.equal(isOrderAndItemEligibleForPrepress("in_progress", "on_hold").eligible, false);
+  assert.equal(isOrderAndItemEligibleForPrepress("in_progress", "cancelled").eligible, false);
+
+  const eligibleBase = {
+    requiresSorting: true,
+    itemStatus: "in_progress",
+    orderStatusOverride: "none",
+    designRequired: true,
+    hasApprovedLatestRevision: true,
+    hasDirectFile: false,
+    hasActivePlate: false,
+  };
+  assert.equal(canItemEnterPrepressSorting(eligibleBase), true);
+  assert.equal(canItemEnterPrepressSorting({ ...eligibleBase, itemStatus: "on_hold" }), false);
+  assert.equal(canItemEnterPrepressSorting({ ...eligibleBase, itemStatus: "delivered" }), false);
+  assert.equal(canItemEnterPrepressSorting({ ...eligibleBase, itemStatus: "cancelled" }), false);
+  assert.equal(canItemEnterPrepressSorting({ ...eligibleBase, orderStatusOverride: "on_hold" }), false);
+  assert.equal(canItemEnterPrepressSorting({ ...eligibleBase, orderStatusOverride: "cancelled" }), false);
+  assert.equal(canItemEnterPrepressSorting({ ...eligibleBase, requiresSorting: false }), false);
+  assert.equal(canItemEnterPrepressSorting({ ...eligibleBase, hasActivePlate: true }), false);
 });
 
 test("no-design direct printing requires an item-specific source file", () => {

@@ -47,11 +47,14 @@ import {
   orderAttachments,
   orderItems,
   orders,
+  plateItems,
+  plates,
   userBranches,
 } from "@workspace/db";
 import { requireAppUser } from "../lib/auth";
 import { orderForUser, toIso } from "../lib/orderData";
 import { nextRevisionNumber, resolveTaskTransition, shouldIntegrateApprovedRequest } from "../lib/designerWorkflowRules";
+import { ACTIVE_PLATE_STATUSES } from "../lib/prepressRules";
 import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
 
 const router: IRouter = Router();
@@ -438,20 +441,65 @@ router.post(
       res.status(400).json({ error: "Choose a private file already attached to this item." });
       return;
     }
-    let task = await latestTask(record.item.id);
-    if (!task || task.designerUserId !== record.item.designerUserId || terminalStatuses.includes(task.status as (typeof terminalStatuses)[number])) {
-      task = await createTask(record.item.id, record.item.designerUserId, actor.id);
-    }
-    const revision = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx) => {
       const [currentItem] = await tx
         .select({ id: orderItems.id, designStatus: orderItems.designStatus })
         .from(orderItems)
         .where(eq(orderItems.id, record.item.id))
         .for("update");
+      const [activePlateLink] = await tx
+        .select({
+          plateId: plates.id,
+          plateCode: plates.plateCode,
+          plateStatus: plates.status,
+        })
+        .from(plateItems)
+        .innerJoin(plates, eq(plateItems.plateId, plates.id))
+        .where(
+          and(
+            eq(plateItems.orderItemId, record.item.id),
+            isNull(plateItems.removedAt),
+            inArray(plates.status, [...ACTIVE_PLATE_STATUSES]),
+          ),
+        )
+        .limit(1);
+      if (activePlateLink) {
+        return {
+          kind: "active_plate_locked" as const,
+          plateCode: activePlateLink.plateCode,
+        };
+      }
+      let [task] = await tx
+        .select()
+        .from(designerTasks)
+        .where(eq(designerTasks.itemId, record.item.id))
+        .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id))
+        .limit(1);
+      if (!task || task.designerUserId !== record.item.designerUserId || terminalStatuses.includes(task.status as (typeof terminalStatuses)[number])) {
+        const [createdTask] = await tx
+          .insert(designerTasks)
+          .values({
+            itemId: record.item.id,
+            designerUserId: record.item.designerUserId!,
+            createdBy: actor.id,
+          })
+          .returning();
+        await tx.insert(designerTaskEvents).values({
+          taskId: createdTask.id,
+          itemId: record.item.id,
+          designerUserId: record.item.designerUserId!,
+          actorUserId: actor.id,
+          action: "task_created",
+          previousStatus: null,
+          nextStatus: "newly_assigned",
+          reason: null,
+        });
+        task = createdTask;
+      }
       const [latest] = await tx.select({ revisionNumber: designRevisions.revisionNumber }).from(designRevisions).where(eq(designRevisions.itemId, record.item.id)).orderBy(desc(designRevisions.revisionNumber)).limit(1);
       const [created] = await tx.insert(designRevisions).values({
         itemId: record.item.id,
-        taskId: task!.id,
+        taskId: task.id,
         revisionNumber: nextRevisionNumber(latest?.revisionNumber),
         attachmentId: attachment.id,
         revisionKind: body.data.revisionKind,
@@ -475,9 +523,16 @@ router.post(
         action: "design_revision_added",
         summary: `تمت إضافة النسخة ${created.revisionNumber} للمنتج «${record.item.productName}» (${body.data.revisionKind}).`,
       });
-      return created;
+      return { kind: "created" as const, revision: created, taskId: task.id };
     });
-    await notifyAdmins(actor.id, record.item.id, task.id, "revision_added", `أضاف المصمم نسخة جديدة للمنتج «${record.item.productName}».`);
+    if (outcome.kind === "active_plate_locked") {
+      res.status(409).json({
+        error: `لا يمكن رفع نسخة تصميم جديدة أثناء ارتباط المنتج بالبليت النشط ${outcome.plateCode}. يجب إزالة المنتج من البليت أولاً عبر إجراء مصرح به.`,
+      });
+      return;
+    }
+    const { revision, taskId } = outcome;
+    await notifyAdmins(actor.id, record.item.id, taskId, "revision_added", `أضاف المصمم نسخة جديدة للمنتج «${record.item.productName}».`);
     const rows = await getRevisionRows(record.item.id);
     const serialized = rows.find((row) => row.id === revision.id);
     res.status(201).json(CreateDesignRevisionResponse.parse(serialized));

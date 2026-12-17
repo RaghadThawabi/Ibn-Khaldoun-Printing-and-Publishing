@@ -22,9 +22,12 @@ import {
 import { canAccessBranch, requireAppUser, requireRoles, type ActiveAppUser } from "../lib/auth";
 import { orderForUser, toIso } from "../lib/orderData";
 import {
+  canItemEnterPrepressSorting,
   canTransitionPlateStatus,
   hasRequiredApprovalsForSorting,
+  isActivePlateStatus,
   isCompatibleMaterial,
+  isOrderAndItemEligibleForPrepress,
   normalizeMaterialName,
   PLATE_STATUSES,
   type PlateStatus,
@@ -184,8 +187,12 @@ async function getEligibleSortingItemForPlate(
   if (!record.item.requiresSorting) {
     return { error: "هذا المنتج غير مخصص للفرز ولا يمكن إضافته إلى بليت.", status: 409 as const };
   }
-  if (["cancelled", "completed"].includes(record.item.status) || record.order.statusOverride === "cancelled") {
-    return { error: "لا يمكن إضافة منتج ملغي أو مكتمل إلى البليت.", status: 409 as const };
+  const prepressEligibility = isOrderAndItemEligibleForPrepress(
+    record.item.status,
+    record.order.statusOverride,
+  );
+  if (!prepressEligibility.eligible) {
+    return { error: prepressEligibility.reason, status: 409 as const };
   }
   if (!isCompatibleMaterial(plate.materialName, record.item.material)) {
     return {
@@ -521,9 +528,7 @@ router.get(
       .orderBy(desc(orderItems.updatedAt));
 
     const activeRows = rows.filter(
-      (row) =>
-        !["cancelled", "completed"].includes(row.item.status) &&
-        row.order.statusOverride !== "cancelled",
+      (row) => isOrderAndItemEligibleForPrepress(row.item.status, row.order.statusOverride).eligible,
     );
     if (!activeRows.length) {
       res.json({ items: [], materialCategories: [], filters: { printerTypes: [], templateTypes: [], designers: [] } });
@@ -622,7 +627,7 @@ router.get(
         : !row.item.designRequired;
       if (!approved) return [];
       const activePlate = activePlateByItem.get(row.item.id);
-      const isAssignedToActivePlate = Boolean(activePlate && activePlate.plateStatus !== "cancelled");
+      const isAssignedToActivePlate = Boolean(activePlate && isActivePlateStatus(activePlate.plateStatus));
       // By default, exclude designs already assigned to an active plate unless includeAssigned=true
       if (isAssignedToActivePlate && !includeAssigned) return [];
 
@@ -1196,6 +1201,38 @@ router.delete(
   },
 );
 
+async function findBlockedPlateItem(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  plateId: number,
+): Promise<{ productName: string; orderNumber: string; reason: string } | null> {
+  const rows = await tx
+    .select({
+      productName: orderItems.productName,
+      itemStatus: orderItems.status,
+      orderNumber: orders.orderNumber,
+      orderStatusOverride: orders.statusOverride,
+    })
+    .from(plateItems)
+    .innerJoin(orderItems, eq(plateItems.orderItemId, orderItems.id))
+    .innerJoin(orders, eq(orderItems.orderId, orders.id))
+    .where(and(eq(plateItems.plateId, plateId), isNull(plateItems.removedAt)));
+
+  for (const row of rows) {
+    const eligibility = isOrderAndItemEligibleForPrepress(
+      row.itemStatus,
+      row.orderStatusOverride,
+    );
+    if (!eligibility.eligible) {
+      return {
+        productName: row.productName,
+        orderNumber: row.orderNumber,
+        reason: eligibility.reason,
+      };
+    }
+  }
+  return null;
+}
+
 router.post(
   "/prepress/plates/:plateId/mark-ready",
   requireAppUser,
@@ -1225,6 +1262,13 @@ router.post(
         .where(and(eq(plateItems.plateId, plateId), isNull(plateItems.removedAt)));
       if (!activeItems.length) {
         return { status: 400 as const, error: "أضف تصميماً واحداً على الأقل قبل تأكيد جاهزية البليت للطباعة." };
+      }
+      const blockedItem = await findBlockedPlateItem(tx, plateId);
+      if (blockedItem) {
+        return {
+          status: 409 as const,
+          error: `لا يمكن متابعة البليت لأن المنتج «${blockedItem.productName}» (${blockedItem.orderNumber}) معلّق أو ملغي أو مُسلّم. يجب إزالته من البليت أو معالجة حالة الطلب أولاً.`,
+        };
       }
 
       await tx
@@ -1292,6 +1336,13 @@ router.post(
         .where(and(eq(plateItems.plateId, plateId), isNull(plateItems.removedAt)));
       if (!activeItems.length) {
         return { status: 400 as const, error: "لا يمكن تفويض طباعة عاجلة لبليت فارغ." };
+      }
+      const blockedItem = await findBlockedPlateItem(tx, plateId);
+      if (blockedItem) {
+        return {
+          status: 409 as const,
+          error: `لا يمكن تفويض الطباعة العاجلة لأن المنتج «${blockedItem.productName}» (${blockedItem.orderNumber}) معلّق أو ملغي أو مُسلّم. يجب إزالته من البليت أو معالجة حالة الطلب أولاً.`,
+        };
       }
 
       const now = new Date();
@@ -1383,6 +1434,15 @@ router.post(
       if (!canTransitionPlateStatus(plate.status as PlateStatus, nextStatus)) {
         return { status: 409 as const, error: "لا يمكن الانتقال إلى هذه الحالة من حالة البليت الحالية." };
       }
+      if (nextStatus !== "cancelled") {
+        const blockedItem = await findBlockedPlateItem(tx, plateId);
+        if (blockedItem) {
+          return {
+            status: 409 as const,
+            error: `لا يمكن متابعة البليت لأن المنتج «${blockedItem.productName}» (${blockedItem.orderNumber}) معلّق أو ملغي أو مُسلّم. يجب إزالته من البليت أو معالجة حالة الطلب أولاً.`,
+          };
+        }
+      }
 
       if (nextStatus === "cancelled") {
         await tx
@@ -1465,9 +1525,7 @@ router.get(
       .orderBy(desc(orderItems.updatedAt));
 
     const activeRows = rows.filter(
-      (row) =>
-        !["cancelled", "completed"].includes(row.item.status) &&
-        row.order.statusOverride !== "cancelled",
+      (row) => isOrderAndItemEligibleForPrepress(row.item.status, row.order.statusOverride).eligible,
     );
     if (!activeRows.length) {
       res.json([]);
@@ -1656,7 +1714,7 @@ router.get(
     }
     const activePlateByItem = new Map(
       activeLinks
-        .filter((link) => link.plateStatus !== "cancelled")
+        .filter((link) => isActivePlateStatus(link.plateStatus))
         .map((link) => [link.orderItemId, link]),
     );
     const directFileItemIds = new Set(
@@ -1679,13 +1737,15 @@ router.get(
           .reverse()
           .find((d) => d.reviewerType === "management" && d.outcome === "approved");
         const activePlate = activePlateByItem.get(item.id) ?? null;
-        const eligibleForSorting =
-          item.requiresSorting &&
-          !["cancelled", "completed", "delivered"].includes(item.status) &&
-          order.statusOverride !== "cancelled" &&
-          managementApproved &&
-          (item.designRequired || hasDirectFile) &&
-          !activePlate;
+        const eligibleForSorting = canItemEnterPrepressSorting({
+          requiresSorting: item.requiresSorting,
+          itemStatus: item.status,
+          orderStatusOverride: order.statusOverride,
+          designRequired: item.designRequired,
+          hasApprovedLatestRevision: managementApproved,
+          hasDirectFile,
+          hasActivePlate: Boolean(activePlate),
+        });
 
         return {
           itemId: item.id,
