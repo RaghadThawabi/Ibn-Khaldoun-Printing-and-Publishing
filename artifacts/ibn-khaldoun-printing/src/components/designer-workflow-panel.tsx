@@ -76,6 +76,15 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
   const isAssignedDesigner = role === 'designer' && designerUserId === currentUserId;
   const canRecordCustomer = ['admin', 'order_reception'].includes(role) || isAssignedDesigner;
   const canRecordManagement = role === 'admin';
+  const isDesignPermanentlyLocked =
+    designStatus === 'approved' ||
+    Boolean(
+      revisions.data?.some((revision) => {
+        const customer = revision.decisions.filter((d) => d.reviewerType === 'customer').at(-1);
+        const management = revision.decisions.filter((d) => d.reviewerType === 'management').at(-1);
+        return customer?.outcome === 'approved' && management?.outcome === 'approved';
+      }),
+    );
   const availableOriginalFiles = existingFiles.filter(file =>
     !revisions.data?.some(revision => revision.attachmentId === file.id),
   );
@@ -328,7 +337,13 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
           })()}
         </article>)}</div>}
 
-    {isAssignedDesigner && <form className="workflow-form" onSubmit={addRevision}>
+    {isDesignPermanentlyLocked && (
+      <p className="designer-task-feedback" role="status" data-testid={`design-locked-notice-${itemId}`}>
+        تم اعتماد هذا التصميم نهائياً من الإدارة وقُفل بشكل دائم ضد أي نسخ أو تعديلات جديدة.
+      </p>
+    )}
+
+    {isAssignedDesigner && !isDesignPermanentlyLocked && <form className="workflow-form" onSubmit={addRevision}>
       <h4>إضافة نسخة جديدة</h4>
       <div className="field"><label>نوع التغيير</label><select className="select" value={revisionKind} onChange={(event) => setRevisionKind(event.target.value as typeof revisionKind)}>
         {designType === 'ready_to_print' && <option value="technical_correction">تصحيح فني</option>}
@@ -392,7 +407,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
         </article>)
         : <p>لا توجد طلبات عمل إضافي لهذا المنتج.</p>}
 
-    {isAssignedDesigner && <form className="workflow-form" onSubmit={submitRequest}>
+    {isAssignedDesigner && !isDesignPermanentlyLocked && <form className="workflow-form" onSubmit={submitRequest}>
       <h4>إرسال طلب عمل إضافي أو توضيح للإدارة</h4>
       <div className="field"><label>نوع الطلب</label><select className="select" value={requestType} onChange={(event) => setRequestType(event.target.value as typeof requestType)}><option value="additional_work">عمل إضافي</option><option value="modification">تعديل أو توضيح</option></select></div>
       <div className="field"><label>التفاصيل</label><textarea className="textarea" value={requestDetails} onChange={(event) => setRequestDetails(event.target.value)} required maxLength={3000} /></div>

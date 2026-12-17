@@ -620,7 +620,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       const first = await createRevision(fixture, item.orderId, item.id);
       assert.equal((await recordDecision(fixture.users.receptionA.id, first.id, "customer", "approved")).status, 201);
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
-      assert.equal((await recordDecision(fixture.users.managerA.id, first.id, "management", "approved")).status, 201);
+      assert.equal((await recordDecision(fixture.users.managerA.id, first.id, "management", "returned", "تعديل قبل الاعتماد")).status, 201);
 
       // Uploading revision 2 resets submission and requires fresh customer approval on revision 2
       const latest = await createRevision(fixture, item.orderId, item.id);
@@ -639,6 +639,55 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       const allowed = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(allowed.status, 200, JSON.stringify(allowed.data));
       assert.equal((await readItem(item.id)).status, "ready");
+    }),
+  );
+
+  await t.test("permanently locks direct-production design after Admin approval and confirms Order Reception order hold/cancel permissions", () =>
+    withFixture(async (fixture) => {
+      const { item, order } = await fixture.createItem({ requiresSorting: false });
+      const first = await createRevision(fixture, item.orderId, item.id);
+      assert.equal((await recordDecision(fixture.users.receptionA.id, first.id, "customer", "approved")).status, 201);
+      assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
+      assert.equal((await recordDecision(fixture.users.managerA.id, first.id, "management", "approved")).status, 201);
+
+      // 1. New revision upload is permanently blocked after Admin approval
+      const attachment = await fixture.createAttachment(item.orderId, item.id);
+      const blockedRevision = await request(fixture.users.designerA.id, "POST", `/order-items/${item.id}/revisions`, {
+        attachmentId: attachment.id,
+        revisionKind: "appearance_change",
+      });
+      assert.equal(blockedRevision.status, 409);
+
+      // 2. Further customer/management decisions are blocked
+      assert.equal((await recordDecision(fixture.users.receptionA.id, first.id, "customer", "changes_requested", "متأخر")).status, 409);
+      assert.equal((await recordDecision(fixture.users.managerA.id, first.id, "management", "returned", "متأخر")).status, 409);
+
+      // 3. Reopening designStatus or editing design fields via PATCH /order-items/:itemId is blocked
+      assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "in_progress" })).status, 409);
+      assert.equal((await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "requires_revision" })).status, 409);
+      assert.equal((await request(fixture.users.receptionA.id, "PATCH", `/order-items/${item.id}`, { designBrief: "تعديل بعد القفل" })).status, 409);
+
+      // 4. Reopening task or submitting additional-work request is blocked
+      assert.equal((await request(fixture.users.designerA.id, "POST", `/order-items/${item.id}/tasks`, {})).status, 409);
+      assert.equal((await request(fixture.users.designerA.id, "POST", `/order-items/${item.id}/designer-requests`, {
+        requestType: "modification",
+        details: "محاولة تعديل بعد الاعتماد النهائي",
+      })).status, 409);
+
+      // 5. Order Reception can hold and cancel orders (and Admin can resume)
+      const receptionHold = await request(fixture.users.receptionA.id, "PATCH", `/orders/${order.id}`, {
+        statusOverride: "on_hold",
+        statusReason: "تعليق من استقبال الطلبات",
+      });
+      assert.equal(receptionHold.status, 200);
+      assert.equal(receptionHold.data.orderExceptionStatus, "on_hold");
+
+      const receptionCancel = await request(fixture.users.receptionA.id, "PATCH", `/orders/${order.id}`, {
+        statusOverride: "cancelled",
+        statusReason: "إلغاء بطلب العميل",
+      });
+      assert.equal(receptionCancel.status, 200);
+      assert.equal(receptionCancel.data.orderExceptionStatus, "cancelled");
     }),
   );
 

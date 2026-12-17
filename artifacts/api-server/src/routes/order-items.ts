@@ -23,7 +23,7 @@ import {
   userBranches,
 } from "@workspace/db";
 import { requireAppUser, requireRoles } from "../lib/auth";
-import { getAppUsersByIds, orderForUser, serializeOrderItem } from "../lib/orderData";
+import { getAppUsersByIds, isItemDesignPermanentlyLocked, orderForUser, serializeOrderItem } from "../lib/orderData";
 import { recommendDesignersForItem } from "../lib/designerRecommendations";
 import { hasLatestRevisionApprovals } from "../lib/designerWorkflowRules";
 import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
@@ -287,6 +287,22 @@ router.patch(
         .where(eq(orderItems.id, item.id))
         .for("update");
       if (!current) return { missingReason: false, updated: false };
+      const designLockKeys = [
+        "designStatus",
+        "designRequired",
+        "designType",
+        "designBrief",
+        "customerRequirements",
+        "designInternalNotes",
+        "requiredCapabilityIds",
+        "designerUserId",
+      ];
+      if (
+        Object.keys(updates).some((key) => designLockKeys.includes(key)) &&
+        (await isItemDesignPermanentlyLocked(tx, current.id))
+      ) {
+        return { missingReason: false, updated: false, designPermanentlyLocked: true };
+      }
       if (
         updates.status === "cancelled" &&
         current.status !== "cancelled" &&
@@ -556,6 +572,12 @@ router.patch(
     }
     if ("cancellationBlocked" in transactionResult && transactionResult.cancellationBlocked) {
       res.status(400).json({ error: "Enter a reason when cancelling an item." });
+      return;
+    }
+    if ("designPermanentlyLocked" in transactionResult && transactionResult.designPermanentlyLocked) {
+      res.status(409).json({
+        error: "تم اعتماد التصميم نهائياً من الإدارة وقُفل بشكل دائم؛ لا يمكن تعديل حالة التصميم أو بياناته بعد الاعتماد النهائي.",
+      });
       return;
     }
     if ("missingRevisionAttachment" in transactionResult && transactionResult.missingRevisionAttachment) {

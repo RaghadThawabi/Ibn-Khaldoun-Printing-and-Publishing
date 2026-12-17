@@ -52,3 +52,21 @@ export function hasCustomerThenManagementApproval(
     management?.outcome === "approved" &&
     management.index > customer.index;
 }
+
+export function hasFinalAdminDesignApproval(
+  decisions: ReadonlyArray<ReviewerDecision & { revisionId: number }>,
+): boolean {
+  if (!decisions.length) return false;
+  const byRevision = new Map<number, ReviewerDecision[]>();
+  for (const decision of decisions) {
+    const list = byRevision.get(decision.revisionId) ?? [];
+    list.push(decision);
+    byRevision.set(decision.revisionId, list);
+  }
+  for (const revisionDecisions of byRevision.values()) {
+    if (hasCustomerThenManagementApproval(revisionDecisions)) {
+      return true;
+    }
+  }
+  return false;
+}

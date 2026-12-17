@@ -52,7 +52,7 @@ import {
   userBranches,
 } from "@workspace/db";
 import { requireAppUser } from "../lib/auth";
-import { orderForUser, toIso } from "../lib/orderData";
+import { isItemDesignPermanentlyLocked, orderForUser, toIso } from "../lib/orderData";
 import { nextRevisionNumber, resolveTaskTransition, shouldIntegrateApprovedRequest } from "../lib/designerWorkflowRules";
 import { ACTIVE_PLATE_STATUSES } from "../lib/prepressRules";
 import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
@@ -218,6 +218,12 @@ router.post(
     }
     if (actor.role !== "designer" && actor.role !== "admin") {
       res.status(403).json({ error: "This action is not available for your role." });
+      return;
+    }
+    if (await isItemDesignPermanentlyLocked(db, record.item.id)) {
+      res.status(409).json({
+        error: "تم اعتماد التصميم نهائياً من الإدارة وقُفل بشكل دائم؛ لا يمكن إعادة فتح مهمة التصميم.",
+      });
       return;
     }
     let task = await latestTask(record.item.id);
@@ -447,6 +453,9 @@ router.post(
         .from(orderItems)
         .where(eq(orderItems.id, record.item.id))
         .for("update");
+      if (await isItemDesignPermanentlyLocked(tx, record.item.id)) {
+        return { kind: "design_permanently_locked" as const };
+      }
       const [activePlateLink] = await tx
         .select({
           plateId: plates.id,
@@ -525,6 +534,12 @@ router.post(
       });
       return { kind: "created" as const, revision: created, taskId: task.id };
     });
+    if (outcome.kind === "design_permanently_locked") {
+      res.status(409).json({
+        error: "تم اعتماد التصميم نهائياً من الإدارة وقُفل بشكل دائم؛ لا يمكن رفع نسخة تصميم جديدة بعد الاعتماد النهائي.",
+      });
+      return;
+    }
     if (outcome.kind === "active_plate_locked") {
       res.status(409).json({
         error: `لا يمكن رفع نسخة تصميم جديدة أثناء ارتباط المنتج بالبليت النشط ${outcome.plateCode}. يجب إزالة المنتج من البليت أولاً عبر إجراء مصرح به.`,
@@ -604,6 +619,9 @@ router.post(
         .from(orderItems)
         .where(eq(orderItems.id, revision.itemId))
         .for("update");
+      if (await isItemDesignPermanentlyLocked(tx, revision.itemId)) {
+        return { kind: "design_permanently_locked" as const };
+      }
       const [latest] = await tx.select({ id: designRevisions.id }).from(designRevisions)
         .where(eq(designRevisions.itemId, revision.itemId))
         .orderBy(desc(designRevisions.revisionNumber))
@@ -692,6 +710,12 @@ router.post(
         decision,
       };
     });
+    if (decisionResult.kind === "design_permanently_locked") {
+      res.status(409).json({
+        error: "تم اعتماد التصميم نهائياً من الإدارة وقُفل بشكل دائم؛ لا يمكن تسجيل قرارات مراجعة جديدة على هذا التصميم.",
+      });
+      return;
+    }
     if (decisionResult.kind === "stale_revision") {
       res.status(409).json({ error: "Reviews can only be recorded against the latest revision." });
       return;
@@ -779,6 +803,12 @@ router.post(
       res.status(record ? 403 : 404).json({ error: "Only the assigned designer can submit a request." });
       return;
     }
+    if (await isItemDesignPermanentlyLocked(db, record.item.id)) {
+      res.status(409).json({
+        error: "تم اعتماد التصميم نهائياً من الإدارة وقُفل بشكل دائم؛ لا يمكن تقديم طلبات تعديل تصميم إضافية.",
+      });
+      return;
+    }
     let task = await latestTask(record.item.id);
     if (!task || task.designerUserId !== actor.id || terminalStatuses.includes(task.status as (typeof terminalStatuses)[number])) {
       task = await createTask(record.item.id, actor.id, actor.id);
@@ -862,6 +892,9 @@ router.post(
       }
       let integratedTaskId = current.integratedTaskId;
       if (body.data.outcome === "approved" && !integratedTaskId) {
+        if (await isItemDesignPermanentlyLocked(tx, current.itemId)) {
+          return { request: current, changed: false, locked: true as const };
+        }
         const [item] = await tx.select().from(orderItems).where(eq(orderItems.id, current.itemId)).for("update");
         if (!item.designerUserId) return null;
         const activeTasks = await tx.select().from(designerTasks).where(and(
@@ -924,6 +957,12 @@ router.post(
     });
     if (!result) {
       res.status(409).json({ error: "The request could not be integrated. Refresh and try again." });
+      return;
+    }
+    if ("locked" in result && result.locked) {
+      res.status(409).json({
+        error: "تم اعتماد التصميم نهائياً من الإدارة وقُفل بشكل دائم؛ لا يمكن دمج طلب تعديل في تصميم مقفل.",
+      });
       return;
     }
     if (result.changed) {

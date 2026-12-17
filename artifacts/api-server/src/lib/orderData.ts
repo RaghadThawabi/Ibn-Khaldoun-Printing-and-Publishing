@@ -27,6 +27,7 @@ import {
   calculateProductWorkflowStatus,
   type ProductWorkflowStatus,
 } from "./productWorkflow";
+import { hasFinalAdminDesignApproval } from "./reviewDecisionRules";
 
 export const toIso = (value: Date | string): string =>
   value instanceof Date ? value.toISOString() : value;
@@ -551,6 +552,29 @@ export async function orderForUser(orderId: number, user: ActiveAppUser) {
   if (!order) return null;
   if (user.role !== "admin" && !user.branchIds.includes(order.branchId)) return null;
   return order;
+}
+
+export async function isItemDesignPermanentlyLocked(
+  executor: Pick<typeof db, "select">,
+  itemId: number,
+): Promise<boolean> {
+  const decisionRows = await executor
+    .select({
+      revisionId: designRevisionDecisions.revisionId,
+      reviewerType: designRevisionDecisions.reviewerType,
+      outcome: designRevisionDecisions.outcome,
+      id: designRevisionDecisions.id,
+      createdAt: designRevisionDecisions.createdAt,
+    })
+    .from(designRevisionDecisions)
+    .innerJoin(
+      designRevisions,
+      eq(designRevisionDecisions.revisionId, designRevisions.id),
+    )
+    .where(eq(designRevisions.itemId, itemId))
+    .orderBy(designRevisionDecisions.createdAt, designRevisionDecisions.id);
+
+  return hasFinalAdminDesignApproval(decisionRows);
 }
 
 export async function recordOrderActivity(

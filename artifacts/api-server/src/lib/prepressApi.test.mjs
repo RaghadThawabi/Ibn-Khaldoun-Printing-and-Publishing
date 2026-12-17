@@ -1563,7 +1563,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     );
   });
 
-  await t.test("blocks new design revision upload while linked to an active plate, and allows upload after authorized removal", async () => {
+  await t.test("permanently locks Admin-approved sorting designs across sorting, plate removal, plate completion, and plate cancellation", async () => {
     await cleanupAll();
     const fixture = await setupFixture();
     const { users, branchA, createApprovedOrderItem } = fixture;
@@ -1571,26 +1571,17 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     const design = await createApprovedOrderItem({
       branchId: branchA.id,
       designerId: users.des1.id,
-      productName: "بروشور محمي بالبليت",
+      productName: "بروشور مقفل بعد اعتماد الإدارة",
       material: "كوشيه 170",
       requiresSorting: true,
     });
 
-    const plateRes = await request(users.des1.id, "POST", "/prepress/plates", {
-      branchId: branchA.id,
-      materialName: "كوشيه 170",
-      itemIds: [design.item.id],
-    });
-    assert.equal(plateRes.status, 201);
-    const plateId = plateRes.data.id;
-
-    // Attach a new file to attempt revision upload while on active preparing plate
     const [newAttachment] = await db
       .insert(schema.orderAttachments)
       .values({
         orderId: design.order.id,
         itemId: design.item.id,
-        fileName: "v2-blocked.pdf",
+        fileName: "v2-permanently-locked.pdf",
         objectPath: `/objects/uploads/${randomUUID()}`,
         contentType: "application/pdf",
         fileSize: 2048,
@@ -1598,38 +1589,65 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       })
       .returning();
 
-    const blockedOnPreparing = await request(
-      users.des1.id,
-      "POST",
-      `/order-items/${design.item.id}/revisions`,
-      {
+    const attemptRevision = () =>
+      request(users.des1.id, "POST", `/order-items/${design.item.id}/revisions`, {
         attachmentId: newAttachment.id,
         revisionKind: "appearance_change",
-        notes: "محاولة رفع نسخة أثناء التجهيز",
-      },
-    );
-    assert.equal(blockedOnPreparing.status, 409);
+        notes: "محاولة رفع نسخة بعد الاعتماد النهائي",
+      });
 
-    // Authorized removal from preparing plate preserves plate history and unlocks revision upload
+    // 1. Locked immediately after Admin approval (awaiting_sorting, before any plate)
+    assert.equal((await attemptRevision()).status, 409);
+
+    // 2. Locked while on a preparing plate
+    const plateRes = await request(users.des1.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كوشيه 170",
+      itemIds: [design.item.id],
+    });
+    assert.equal(plateRes.status, 201);
+    const plateId = plateRes.data.id;
+    assert.equal((await attemptRevision()).status, 409);
+
+    // 3. Removing item from preparing plate must NOT reopen the design
     const removedRes = await request(
       users.des1.id,
       "DELETE",
       `/prepress/plates/${plateId}/items/${design.item.id}`,
     );
     assert.equal(removedRes.status, 200);
+    assert.equal((await attemptRevision()).status, 409);
 
-    const allowedAfterRemoval = await request(
-      users.des1.id,
-      "POST",
-      `/order-items/${design.item.id}/revisions`,
-      {
-        attachmentId: newAttachment.id,
-        revisionKind: "appearance_change",
-        notes: "نسخة جديدة بعد الإزالة المصرح بها",
-      },
-    );
-    assert.equal(allowedAfterRemoval.status, 201);
-    assert.equal(allowedAfterRemoval.data.revisionNumber, 2);
+    // 4. Cancelling a plate must NOT reopen the design
+    const reAddRes = await request(users.des1.id, "POST", `/prepress/plates/${plateId}/items`, {
+      itemIds: [design.item.id],
+    });
+    assert.equal(reAddRes.status, 200);
+    const cancelPlateRes = await request(users.des1.id, "POST", `/prepress/plates/${plateId}/status`, {
+      status: "cancelled",
+      reason: "إلغاء بليت للاختبار",
+    });
+    assert.equal(cancelPlateRes.status, 200);
+    assert.equal((await attemptRevision()).status, 409);
+
+    // 5. Completing a plate must NOT reopen the design
+    const plate2Res = await request(users.des1.id, "POST", "/prepress/plates", {
+      branchId: branchA.id,
+      materialName: "كوشيه 170",
+      itemIds: [design.item.id],
+    });
+    assert.equal(plate2Res.status, 201);
+    const plate2Id = plate2Res.data.id;
+    assert.equal((await request(users.des1.id, "POST", `/prepress/plates/${plate2Id}/mark-ready`, {})).status, 200);
+    assert.equal((await request(users.admin.id, "POST", `/prepress/plates/${plate2Id}/status`, { status: "printing_in_progress" })).status, 200);
+    assert.equal((await request(users.admin.id, "POST", `/prepress/plates/${plate2Id}/status`, { status: "printing_completed" })).status, 200);
+    assert.equal((await attemptRevision()).status, 409);
+
+    // 6. Trying to reset designStatus back to in_progress via PATCH /order-items/:itemId is also blocked
+    const resetDesignStatus = await request(users.admin.id, "PATCH", `/order-items/${design.item.id}`, {
+      designStatus: "in_progress",
+    });
+    assert.equal(resetDesignStatus.status, 409);
   });
 
   await t.test("unifies prepress eligibility for on_hold, delivered, cancelled items and held/cancelled orders while preserving plate history", async () => {
