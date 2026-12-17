@@ -20,10 +20,13 @@ import {
   UpdateOrderResponse,
 } from "@workspace/api-zod";
 import {
+  appNotifications,
   appUsers,
   customers,
   db,
   designerCapabilities,
+  designerTaskEvents,
+  designerTasks,
   incomingReferences,
   materials,
   orderActivity,
@@ -198,6 +201,55 @@ router.post(
         return;
       }
     }
+    const requestedDesignerIds = [
+      ...new Set(
+        input.items
+          .map((item) => item.designerUserId)
+          .filter((id): id is string => typeof id === "string" && id.trim().length > 0),
+      ),
+    ];
+    const designerMap = new Map<
+      string,
+      { id: string; firstName: string | null; lastName: string | null; email: string }
+    >();
+    if (requestedDesignerIds.length) {
+      const [designerRows, branchMemberships] = await Promise.all([
+        db
+          .select({
+            id: appUsers.id,
+            role: appUsers.role,
+            status: appUsers.status,
+            firstName: appUsers.firstName,
+            lastName: appUsers.lastName,
+            email: appUsers.email,
+          })
+          .from(appUsers)
+          .where(inArray(appUsers.id, requestedDesignerIds)),
+        db
+          .select({ userId: userBranches.userId, branchId: userBranches.branchId })
+          .from(userBranches)
+          .where(
+            and(
+              inArray(userBranches.userId, requestedDesignerIds),
+              eq(userBranches.branchId, input.branchId),
+            ),
+          ),
+      ]);
+      const branchMemberSet = new Set(branchMemberships.map((row) => row.userId));
+      for (const designerId of requestedDesignerIds) {
+        const designer = designerRows.find((row) => row.id === designerId);
+        if (
+          !designer ||
+          designer.role !== "designer" ||
+          designer.status !== "active" ||
+          !branchMemberSet.has(designerId)
+        ) {
+          res.status(400).json({ error: "Choose an active designer assigned to this branch." });
+          return;
+        }
+        designerMap.set(designer.id, designer);
+      }
+    }
     const orderId = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(orders)
@@ -274,10 +326,18 @@ router.post(
           designBrief: item.designBrief?.trim() || null,
           customerRequirements: item.customerRequirements?.trim() || null,
           designInternalNotes: item.designInternalNotes?.trim() || null,
+          designerUserId: item.designerUserId?.trim() || null,
           designStatus: item.designType || item.designRequired ? "waiting" : "not_required",
         });
       }
-      const createdItems = await tx.insert(orderItems).values(resolvedItems).returning({ id: orderItems.id });
+      const createdItems = await tx
+        .insert(orderItems)
+        .values(resolvedItems)
+        .returning({
+          id: orderItems.id,
+          productName: orderItems.productName,
+          designerUserId: orderItems.designerUserId,
+        });
       const requiredCapabilityLinks = input.items.flatMap((item, index) =>
         (item.requiredCapabilityIds ?? []).map((capabilityId) => ({
           itemId: createdItems[index].id,
@@ -293,6 +353,45 @@ router.post(
         action: "order_created",
         summary: `تم تسجيل الطلب ${orderNumber}`,
       });
+      for (const createdItem of createdItems) {
+        if (!createdItem.designerUserId) continue;
+        const [createdTask] = await tx
+          .insert(designerTasks)
+          .values({
+            itemId: createdItem.id,
+            designerUserId: createdItem.designerUserId,
+            createdBy: user.id,
+          })
+          .returning({ id: designerTasks.id });
+        await tx.insert(designerTaskEvents).values({
+          taskId: createdTask.id,
+          itemId: createdItem.id,
+          designerUserId: createdItem.designerUserId,
+          actorUserId: user.id,
+          action: "assigned",
+          previousStatus: null,
+          nextStatus: "newly_assigned",
+        });
+        await tx.insert(appNotifications).values({
+          recipientUserId: createdItem.designerUserId,
+          actorUserId: user.id,
+          itemId: createdItem.id,
+          taskId: createdTask.id,
+          kind: "task_assigned",
+          message: `تم إسناد المنتج «${createdItem.productName}» إليك.`,
+        });
+        const assignedProfile = designerMap.get(createdItem.designerUserId);
+        const assignedLabel = assignedProfile
+          ? [assignedProfile.firstName, assignedProfile.lastName].filter(Boolean).join(" ") ||
+            assignedProfile.email
+          : "مصمم غير معروف";
+        await tx.insert(orderActivity).values({
+          orderId: created.id,
+          actorUserId: user.id,
+          action: "designer_assigned",
+          summary: `تم إسناد تصميم المنتج «${createdItem.productName}» إلى ${assignedLabel} عند تسجيل الطلب.`,
+        });
+      }
       return created.id;
     });
     const detail = await fetchOrderDetail(orderId);

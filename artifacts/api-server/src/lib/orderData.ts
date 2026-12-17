@@ -510,7 +510,10 @@ export async function fetchOrderSummaries({
     list.push(item);
     itemsByOrder.set(item.orderId, list);
   }
-  const users = await getAppUsersByIds(records.map(({ order }) => order.responsibleUserId));
+  const users = await getAppUsersByIds([
+    ...records.map(({ order }) => order.responsibleUserId),
+    ...items.map((item) => item.designerUserId),
+  ]);
   const workflowStatuses = await fetchProductWorkflowStatuses(items);
   const mapped = records.map(({ order, customer, branch }) => {
     const orderItems = itemsByOrder.get(order.id) ?? [];
@@ -527,11 +530,19 @@ export async function fetchOrderSummaries({
         : null,
       requestedDeliveryDate: order.requestedDeliveryDate,
       itemCount: orderItems.length,
-      workflowItems: orderItems.map((item) => ({
-        id: item.id,
-        productName: item.productName,
-        workflowStatus: workflowStatuses.get(item.id) ?? "new",
-      })),
+      workflowItems: orderItems.map((item) => {
+        const designer = item.designerUserId ? users.get(item.designerUserId) : undefined;
+        const designerName = designer
+          ? [designer.firstName, designer.lastName].filter(Boolean).join(" ") || designer.email
+          : null;
+        return {
+          id: item.id,
+          productName: item.productName,
+          workflowStatus: workflowStatuses.get(item.id) ?? "new",
+          designerUserId: item.designerUserId ?? null,
+          designerName,
+        };
+      }),
       createdAt: toIso(order.createdAt),
     };
   });

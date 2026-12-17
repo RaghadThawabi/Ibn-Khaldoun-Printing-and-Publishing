@@ -62,6 +62,7 @@ export default function PrepressApprovalsPage() {
         qc.invalidateQueries({ queryKey: ["prepress-order-items-status", item.orderId] }),
         qc.invalidateQueries({ queryKey: getGetOrderQueryKey(item.orderId) }),
         qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+        qc.invalidateQueries({ queryKey: ["/api/orders/project-board"] }),
         qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
         qc.invalidateQueries({ queryKey: DESIGNER_DASHBOARD_QUERY_KEY }),
       ]);

@@ -128,11 +128,14 @@ router.get(
     }
 
     const orderIds = records.map(({ order }) => order.id);
-    const [items, users] = await Promise.all([
-      db.select().from(orderItems).where(inArray(orderItems.orderId, orderIds)),
-      getAppUsersByIds(records.map(({ order }) => order.responsibleUserId)),
+    const items = await db.select().from(orderItems).where(inArray(orderItems.orderId, orderIds));
+    const [users, workflowStatuses] = await Promise.all([
+      getAppUsersByIds([
+        ...records.map(({ order }) => order.responsibleUserId),
+        ...items.map((item) => item.designerUserId),
+      ]),
+      fetchProductWorkflowStatuses(items),
     ]);
-    const workflowStatuses = await fetchProductWorkflowStatuses(items);
     const itemsByOrder = new Map<number, typeof items>();
     for (const item of items) {
       const group = itemsByOrder.get(item.orderId) ?? [];
@@ -144,11 +147,19 @@ router.get(
     const boardOrders = records.flatMap(({ order, customerName, branchName }) => {
       const productItems = itemsByOrder.get(order.id) ?? [];
       if (query.status && derivedOrderStatus(order.statusOverride, productItems) !== query.status) return [];
-      const workflowItems = productItems.map((item) => ({
-        id: item.id,
-        productName: item.productName,
-        workflowStatus: workflowStatuses.get(item.id) ?? "new",
-      }));
+      const workflowItems = productItems.map((item) => {
+        const designer = item.designerUserId ? users.get(item.designerUserId) : undefined;
+        const designerName = designer
+          ? [designer.firstName, designer.lastName].filter(Boolean).join(" ") || designer.email
+          : null;
+        return {
+          id: item.id,
+          productName: item.productName,
+          workflowStatus: workflowStatuses.get(item.id) ?? "new",
+          designerUserId: item.designerUserId ?? null,
+          designerName,
+        };
+      });
       if (
         query.workflowStatus &&
         !workflowItems.some((item) => item.workflowStatus === query.workflowStatus)

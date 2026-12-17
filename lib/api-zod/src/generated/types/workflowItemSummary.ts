@@ -11,4 +11,8 @@ export interface WorkflowItemSummary {
   id: number;
   productName: string;
   workflowStatus: ProductWorkflowStatus;
+  /** @nullable */
+  designerUserId?: string | null;
+  /** @nullable */
+  designerName?: string | null;
 }

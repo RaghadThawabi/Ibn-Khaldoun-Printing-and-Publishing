@@ -1676,6 +1676,10 @@ components:
           type: string
         workflowStatus:
           $ref: "#/components/schemas/ProductWorkflowStatus"
+        designerUserId:
+          type: [string, "null"]
+        designerName:
+          type: [string, "null"]
     OrderItemInput:
       type: object
       required: [productName, quantity]
@@ -1729,6 +1733,8 @@ components:
           items:
             type: integer
             minimum: 1
+        designerUserId:
+          type: [string, "null"]
         designRequired:
           type: boolean
           default: false

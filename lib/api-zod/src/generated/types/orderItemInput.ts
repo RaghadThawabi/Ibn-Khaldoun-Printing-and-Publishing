@@ -66,5 +66,7 @@ export interface OrderItemInput {
   designInternalNotes?: string | null;
   /** @items.minimum 1 */
   requiredCapabilityIds?: number[];
+  /** @nullable */
+  designerUserId?: string | null;
   designRequired?: boolean;
 }

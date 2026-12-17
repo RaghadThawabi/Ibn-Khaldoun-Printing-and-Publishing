@@ -385,11 +385,14 @@ function Orders() {
   return <><PageTitle title="الطلبات" subtitle="تابع حالة كل منتج داخل الطلب، مع بقاء تعليق الطلب أو إلغائه كاستثناء منفصل." action={<div className="inline">{canUseBoard && <Link href="/orders/board" className="btn btn-outline" data-testid="link-orders-board">لوحة متابعة الطلبات</Link>}{canCreateOrder ? <Link href="/orders/new" className="btn btn-primary" data-testid="button-new-order"><Plus size={18} />طلب جديد</Link> : undefined}</div>} />
     <div className="toolbar"><div style={{ position: 'relative', flex: 1 }}><Search size={18} style={{ position: 'absolute', right: 13, top: 14, color: '#758480' }} /><input className="input" style={{ paddingRight: 40 }} placeholder="رقم الطلب أو اسم العميل" value={search} onChange={e => setSearch(e.target.value)} data-testid="input-search-orders" /></div><select className="select" style={{ maxWidth: 280 }} value={workflowStatus} onChange={e => setWorkflowStatus(e.target.value)} data-testid="select-order-status"><option value="">كل حالات المنتجات</option>{Object.entries(productWorkflowLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div>
     {q.isLoading ? <Busy /> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : !q.data?.length ? <div className="panel"><Empty title={search || workflowStatus ? 'لا توجد نتائج مطابقة' : 'لا توجد طلبات حتى الآن'} detail={search || workflowStatus ? 'جرّب تغيير كلمات البحث أو حالة المنتج.' : 'سيظهر هنا كل طلب جديد يتم تسجيله في النظام.'} action={canCreateOrder && !search && !workflowStatus ? <Link href="/orders/new" className="btn btn-primary">إنشاء طلب</Link> : undefined} /></div> :
-      <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>حالة المنتجات</th><th>المسؤول</th><th>الموعد المطلوب</th></tr></thead><tbody>{q.data.map(o => <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}{o.orderExceptionStatus !== 'none' && <div><span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span></div>}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><div className="workflow-product-list">{o.workflowItems.map(item => <div className="workflow-product-row" key={item.id}><span>{item.productName}</span><ProductWorkflowBadge status={item.workflowStatus} /></div>)}{!o.workflowItems.length && <span className="board-no-products">لا توجد منتجات.</span>}</div></td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td></tr>)}</tbody></table></div>}
+      <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>حالة المنتجات</th><th>المصمم</th><th>المسؤول</th><th>الموعد المطلوب</th></tr></thead><tbody>{q.data.map(o => {
+        const assignedDesigners = [...new Set(o.workflowItems.map(item => item.designerName?.trim()).filter(Boolean))];
+        return <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}{o.orderExceptionStatus !== 'none' && <div><span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span></div>}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><div className="workflow-product-list">{o.workflowItems.map(item => <div className="workflow-product-row" key={item.id}><span>{item.productName}</span><ProductWorkflowBadge status={item.workflowStatus} /></div>)}{!o.workflowItems.length && <span className="board-no-products">لا توجد منتجات.</span>}</div></td><td>{assignedDesigners.length ? assignedDesigners.join('، ') : 'غير معيّن'}</td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td></tr>;
+      })}</tbody></table></div>}
   </>;
 }
-type ItemDraft = { productName: string; quantity: string; unit: string; specifications: string; dimensions: string; material: string; requiresSorting: boolean; printerType: string; templateType: string; designType: 'new_design' | 'modification' | 'ready_to_print' | ''; designBrief: string; customerRequirements: string; designInternalNotes: string; requiredCapabilityIds: number[]; files: File[] };
-const blankItem = (): ItemDraft => ({ productName: '', quantity: '1', unit: '', specifications: '', dimensions: '', material: '', requiresSorting: false, printerType: '', templateType: '', designType: '', designBrief: '', customerRequirements: '', designInternalNotes: '', requiredCapabilityIds: [], files: [] });
+type ItemDraft = { productName: string; quantity: string; unit: string; specifications: string; dimensions: string; material: string; requiresSorting: boolean; printerType: string; templateType: string; designType: 'new_design' | 'modification' | 'ready_to_print' | ''; designBrief: string; customerRequirements: string; designInternalNotes: string; requiredCapabilityIds: number[]; designerUserId: string; files: File[] };
+const blankItem = (): ItemDraft => ({ productName: '', quantity: '1', unit: '', specifications: '', dimensions: '', material: '', requiresSorting: false, printerType: '', templateType: '', designType: '', designBrief: '', customerRequirements: '', designInternalNotes: '', requiredCapabilityIds: [], designerUserId: '', files: [] });
 function NewOrder() {
   const qc = useQueryClient(); const [, setLoc] = useLocation();
   const [customerId, setCustomerId] = useState(''); const [isNewCustomer, setIsNewCustomer] = useState(false);
@@ -398,6 +401,11 @@ function NewOrder() {
   const [delivery, setDelivery] = useState(''); const [notes, setNotes] = useState(''); const [items, setItems] = useState<ItemDraft[]>([blankItem()]);
   const [files, setFiles] = useState<File[]>([]); const [formError, setFormError] = useState(''); const [createdOrderId, setCreatedOrderId] = useState<number | null>(null);
   const customers = useListCustomers({ limit: 100 }); const branches = useListBranches({ includeInactive: false });
+  const team = useListAppUsers({ query: { queryKey: getListAppUsersQueryKey() } });
+  const branchDesigners = useMemo(
+    () => (branchId ? eligibleDesignersForBranch(team.data || [], Number(branchId)) : []),
+    [team.data, branchId],
+  );
   const capabilities = useListDesignerCapabilities({ query: { queryKey: getListDesignerCapabilitiesQueryKey() } });
   const materialsList = useQuery({ queryKey: ['prepress-materials'], queryFn: () => prepressFetch<MaterialEntry[]>('/materials') });
   const createCustomer = useCreateCustomer(); const createOrder = useCreateOrder(); const requestUpload = useRequestUploadUrl(); const attach = useAddOrderAttachment();
@@ -418,7 +426,7 @@ function NewOrder() {
         await qc.invalidateQueries({ queryKey: getListCustomersQueryKey() });
       }
       if (!id || !branchId) { setFormError('اختر العميل والفرع قبل المتابعة.'); return; }
-      const order = await createOrder.mutateAsync({ data: { customerId: id, branchId: Number(branchId), source: source as never, sourceDetails: sourceDetails || null, requestedDeliveryDate: delivery || null, notes: notes || null, items: items.map(i => ({ productName: i.productName.trim(), quantity: Number(i.quantity), unit: i.unit || null, specifications: i.specifications || null, dimensions: i.dimensions || null, material: i.material || null, requiresSorting: i.requiresSorting, printerType: i.printerType || null, templateType: i.templateType || null, designType: i.designType || null, designRequired: !!i.designType, designBrief: i.designType ? i.designBrief || null : null, customerRequirements: i.designType ? i.customerRequirements || null : null, designInternalNotes: i.designType ? i.designInternalNotes || null : null, requiredCapabilityIds: i.designType ? i.requiredCapabilityIds : [] })) } });
+      const order = await createOrder.mutateAsync({ data: { customerId: id, branchId: Number(branchId), source: source as never, sourceDetails: sourceDetails || null, requestedDeliveryDate: delivery || null, notes: notes || null, items: items.map(i => ({ productName: i.productName.trim(), quantity: Number(i.quantity), unit: i.unit || null, specifications: i.specifications || null, dimensions: i.dimensions || null, material: i.material || null, requiresSorting: i.requiresSorting, printerType: i.printerType || null, templateType: i.templateType || null, designType: i.designType || null, designRequired: !!i.designType, designBrief: i.designType ? i.designBrief || null : null, customerRequirements: i.designType ? i.customerRequirements || null : null, designInternalNotes: i.designType ? i.designInternalNotes || null : null, requiredCapabilityIds: i.designType ? i.requiredCapabilityIds : [], designerUserId: i.designerUserId || null })) } });
       savedOrderId = order.id;
       setCreatedOrderId(order.id);
       const failedUploads: string[] = [];
@@ -437,7 +445,13 @@ function NewOrder() {
         if (!createdItem && item.files.length) { failedUploads.push(...item.files.map(file => `${file.name} (تعذّر تحديد المنتج)`)); continue; }
         for (const file of item.files) await uploadFile(file, createdItem?.id);
       }
-      await Promise.all([qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }), qc.invalidateQueries({ queryKey: getGetOrderQueryKey(order.id) })]);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+        qc.invalidateQueries({ queryKey: ['/api/orders/project-board'] }),
+        qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
+        qc.invalidateQueries({ queryKey: getGetOrderQueryKey(order.id) }),
+        qc.invalidateQueries({ queryKey: getListDesignerTasksQueryKey() }),
+      ]);
       if (failedUploads.length) {
         setFormError(`تم حفظ الطلب ${order.id}، لكن تعذّر إرفاق الملفات التالية: ${failedUploads.join('، ')}. افتح الطلب لمتابعة الملفات؛ لا تُعد إنشاء الطلب.`);
         return;
@@ -455,7 +469,16 @@ function NewOrder() {
       <div className="form-grid">
         <div className="field"><label>العميل</label>{isNewCustomer ? <div className="inline"><input required className="input" placeholder="اسم العميل" value={customerName} onChange={e => setCustomerName(e.target.value)} data-testid="input-new-customer-name" /><button type="button" className="btn btn-quiet" onClick={() => setIsNewCustomer(false)}>اختيار مسجل</button></div> : <div className="inline"><select className="select" value={customerId} onChange={e => setCustomerId(e.target.value)} data-testid="select-order-customer"><option value="">اختر العميل</option>{(customers.data || []).map(c => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}</select><button type="button" className="btn btn-quiet" onClick={() => setIsNewCustomer(true)}><Plus size={16} />عميل جديد</button></div>}</div>
         <div className="field"><label>رقم الهاتف <span style={{ color: '#758480', fontWeight: 400 }}>للتواصل والتحقق من طلبات سابقة</span></label><input className="input" value={phone} onChange={e => setPhone(e.target.value)} placeholder="رقم الهاتف" data-testid="input-order-phone" /></div>
-        <div className="field"><label>الفرع</label><select required className="select" value={branchId} onChange={e => setBranchId(e.target.value)} data-testid="select-order-branch"><option value="">اختر الفرع</option>{(branches.data || []).filter(b => b.isActive).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+        <div className="field"><label>الفرع</label><select required className="select" value={branchId} onChange={e => {
+          const nextBranchId = e.target.value;
+          setBranchId(nextBranchId);
+          const nextEligible = nextBranchId ? eligibleDesignersForBranch(team.data || [], Number(nextBranchId)) : [];
+          setItems(current => current.map(item => (
+            item.designerUserId && !nextEligible.some(u => u.id === item.designerUserId)
+              ? { ...item, designerUserId: '' }
+              : item
+          )));
+        }} data-testid="select-order-branch"><option value="">اختر الفرع</option>{(branches.data || []).filter(b => b.isActive).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
         <div className="field"><label>مصدر الطلب</label><select className="select" value={source} onChange={e => setSource(e.target.value)} data-testid="select-order-source">{['whatsapp','messenger','phone','manager_phone','in_person','internal','other'].map(s => <option key={s} value={s}>{displayStatus(s)}</option>)}</select></div>
         <div className="field"><label>تفاصيل المصدر</label><input className="input" value={sourceDetails} onChange={e => setSourceDetails(e.target.value)} placeholder="مثال: اسم جهة التواصل" data-testid="input-source-details" /></div>
         <div className="field"><label>موعد التسليم المطلوب</label><input type="date" className="input" value={delivery} onChange={e => setDelivery(e.target.value)} data-testid="input-requested-date" /></div>
@@ -482,6 +505,7 @@ function NewOrder() {
             ...(changedDesignRequirement ? { files: [] } : {}),
           };
         }))} data-testid={`select-item-design-type-${i}`}><option value="">لا يتطلب تصميماً</option><option value="new_design">تصميم جديد</option><option value="modification">تعديل تصميم</option><option value="ready_to_print">جاهز للطباعة</option></select></div>
+        <div className="field"><label htmlFor={`select-item-designer-new-${i}`}>المصمم المعيّن (اختياري)</label><select id={`select-item-designer-new-${i}`} className="select" value={it.designerUserId} disabled={!branchId || team.isLoading} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, designerUserId: e.target.value } : x))} data-testid={`select-new-item-designer-${i}`}><option value="">{!branchId ? 'اختر الفرع أولاً' : 'بدون مصمم'}</option>{branchDesigners.map(user => <option key={user.id} value={user.id}>{[user.firstName, user.lastName].filter(Boolean).join(' ') || user.email}</option>)}</select>{branchId && !team.isLoading && branchDesigners.length === 0 && <small>لا يوجد مصممون نشطون في هذا الفرع.</small>}</div>
         {it.designType && <div className="field"><label htmlFor={`select-item-capabilities-${i}`}>المهارات المطلوبة (اختياري)</label><select id={`select-item-capabilities-${i}`} multiple className="select capability-select" value={it.requiredCapabilityIds.map(String)} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, requiredCapabilityIds: Array.from(e.target.selectedOptions, option => Number(option.value)) } : x))} data-testid={`select-item-capabilities-${i}`}>{(capabilities.data || []).filter(capability => capability.isActive).map(capability => <option value={capability.id} key={capability.id}>{capability.name} · {capability.category === 'skill' ? 'مهارة' : 'تخصص'}</option>)}</select><small>يمكن اختيار أكثر من مهارة بالضغط المطوّل أو باستخدام Ctrl/⌘.</small></div>}
         {it.designType && <>
           <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor={`input-item-design-brief-${i}`}>ملخص التصميم والتعليمات</label><textarea id={`input-item-design-brief-${i}`} className="textarea" value={it.designBrief} onChange={e => setItems(items.map((x, n) => n === i ? { ...x, designBrief: e.target.value } : x))} data-testid={`input-item-design-brief-${i}`} /></div>
@@ -593,7 +617,7 @@ function OrderDetail() {
   const profile = useGetMyAppProfile();
   const role = profile.data?.user?.role || '';
   const canEditOrder = ['admin', 'order_reception'].includes(role);
-  const canAssignDesigner = role === 'admin';
+  const canAssignDesigner = ['admin', 'order_reception'].includes(role);
   const canEditDesign = role === 'admin' || role === 'designer';
   const canEditProduction = role === 'admin' || role === 'production_employee';
   const canAssignOrder = canEditOrder;
@@ -634,6 +658,7 @@ function OrderDetail() {
       qc.invalidateQueries({ queryKey: getGetOrderQueryKey(id) }),
       qc.invalidateQueries({ queryKey: getListOrderActivityQueryKey(id) }),
       qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+      qc.invalidateQueries({ queryKey: ['/api/orders/project-board'] }),
       qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
       qc.invalidateQueries({ queryKey: ['prepress-order-items-status', id] }),
       qc.invalidateQueries({ queryKey: ['prepress-approval-queue'] }),

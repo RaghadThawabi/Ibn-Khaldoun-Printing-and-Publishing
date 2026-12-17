@@ -197,7 +197,7 @@ async function setupFixture() {
     assert.equal(revRes.status, 201, JSON.stringify(revRes.data));
 
     if (approveManagement) {
-      const customerDecision = await request(users.recA.id, "POST", `/design-revisions/${revRes.data.id}/decisions`, {
+      const customerDecision = await request(designerId, "POST", `/design-revisions/${revRes.data.id}/decisions`, {
         reviewerType: "customer",
         outcome: "approved",
       });
@@ -655,7 +655,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal(prematureApproval.status, 409);
 
     // 2b. Customer approves the latest revision -> must NOT silently submit to management or appear in queue
-    const customerApproved = await request(users.recA.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
+    const customerApproved = await request(users.des1.id, "POST", `/design-revisions/${design.revision.id}/decisions`, {
       reviewerType: "customer",
       outcome: "approved",
     });
@@ -1057,7 +1057,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     });
     const mgmtAwaitRev = await attachRevision(users.des1.id, mgmtAwaitItem.order.id, mgmtAwaitItem.item.id, "await-mgmt.pdf");
     assert.equal(
-      (await request(users.recA.id, "POST", `/design-revisions/${mgmtAwaitRev.id}/decisions`, {
+      (await request(users.des1.id, "POST", `/design-revisions/${mgmtAwaitRev.id}/decisions`, {
         reviewerType: "customer",
         outcome: "approved",
       })).status,
@@ -1077,7 +1077,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       designerUserId: users.des1.id,
     });
     const mgmtRev = await attachRevision(users.des1.id, mgmtRevItem.order.id, mgmtRevItem.item.id, "mgmt.pdf");
-    const mgmtCustApprove = await request(users.recA.id, "POST", `/design-revisions/${mgmtRev.id}/decisions`, {
+    const mgmtCustApprove = await request(users.des1.id, "POST", `/design-revisions/${mgmtRev.id}/decisions`, {
       reviewerType: "customer",
       outcome: "approved",
     });
@@ -1097,7 +1097,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       designerUserId: users.des1.id,
     });
     const custRev = await attachRevision(users.des1.id, custRevItem.order.id, custRevItem.item.id, "cust.pdf");
-    const custReturn = await request(users.recA.id, "POST", `/design-revisions/${custRev.id}/decisions`, {
+    const custReturn = await request(users.des1.id, "POST", `/design-revisions/${custRev.id}/decisions`, {
       reviewerType: "customer",
       outcome: "changes_requested",
       notes: "تغيير اللون",
@@ -1128,7 +1128,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       designerUserId: users.des1.id,
     });
     const sortRev = await attachRevision(users.des1.id, sortingReadyItem.order.id, sortingReadyItem.item.id, "sort1.pdf");
-    const sortCustApprove = await request(users.recA.id, "POST", `/design-revisions/${sortRev.id}/decisions`, {
+    const sortCustApprove = await request(users.des1.id, "POST", `/design-revisions/${sortRev.id}/decisions`, {
       reviewerType: "customer",
       outcome: "approved",
     });
@@ -1150,7 +1150,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       designerUserId: users.des1.id,
     });
     const rtpRev = await attachRevision(users.des1.id, rtpSortingReady.order.id, rtpSortingReady.item.id, "rtp.pdf");
-    await request(users.recA.id, "POST", `/design-revisions/${rtpRev.id}/decisions`, {
+    await request(users.des1.id, "POST", `/design-revisions/${rtpRev.id}/decisions`, {
       reviewerType: "customer",
       outcome: "approved",
     });
@@ -1169,7 +1169,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
       designerUserId: users.des2.id,
     });
     const otherRev = await attachRevision(users.des2.id, otherDesignerSortItem.order.id, otherDesignerSortItem.item.id, "other.pdf");
-    await request(users.recA.id, "POST", `/design-revisions/${otherRev.id}/decisions`, {
+    await request(users.des2.id, "POST", `/design-revisions/${otherRev.id}/decisions`, {
       reviewerType: "customer",
       outcome: "approved",
     });
@@ -1409,7 +1409,7 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
 
     // 2. Customer approves -> Designer submits -> Admin approves -> enters sorting library as awaiting_sorting
     assert.equal(
-      (await request(users.recA.id, "POST", `/design-revisions/${revision.id}/decisions`, {
+      (await request(users.des1.id, "POST", `/design-revisions/${revision.id}/decisions`, {
         reviewerType: "customer",
         outcome: "approved",
       })).status,

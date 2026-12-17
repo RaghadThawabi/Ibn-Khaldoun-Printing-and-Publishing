@@ -35,7 +35,7 @@ const dateOnly = (value: Date | null | undefined): string | null | undefined =>
 router.get(
   "/order-items/:itemId/designer-recommendations",
   requireAppUser,
-  requireRoles("admin"),
+  requireRoles("admin", "order_reception"),
   async (req, res): Promise<void> => {
     const params = UpdateOrderItemParams.safeParse(req.params);
     if (!params.success) {
@@ -87,7 +87,8 @@ router.patch(
     }
 
     const updates = parsed.data;
-    const canManageDesignerAssignment = actor.role === "admin";
+    const canManageDesignerAssignment =
+      actor.role === "admin" || actor.role === "order_reception";
     const assignmentKeys = [
       "designerUserId",
       "assignmentPriority",
@@ -99,7 +100,7 @@ router.patch(
       Object.keys(updates).some((key) => assignmentKeys.includes(key)) &&
       !canManageDesignerAssignment
     ) {
-      res.status(403).json({ error: "Only administrators and managers can assign designers." });
+      res.status(403).json({ error: "Only Admin and Order Reception can assign designers." });
       return;
     }
     if (updates.reassignmentReason !== undefined && updates.designerUserId === undefined) {
@@ -410,12 +411,19 @@ router.patch(
         : null;
       await tx.update(orderItems).set(update).where(eq(orderItems.id, current.id));
       if (designerAssignmentChanged && current.designerUserId) {
-        const [oldTask] = await tx.select().from(designerTasks)
-          .where(and(eq(designerTasks.itemId, current.id), eq(designerTasks.designerUserId, current.designerUserId)))
-          .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id))
-          .limit(1);
-        if (oldTask && !["completed", "cancelled"].includes(oldTask.status)) {
-          await tx.update(designerTasks).set({ status: "cancelled", pausedFromStatus: null, updatedAt: new Date() }).where(eq(designerTasks.id, oldTask.id));
+        const openTasks = await tx
+          .select()
+          .from(designerTasks)
+          .where(eq(designerTasks.itemId, current.id))
+          .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id));
+        const activeOpenTasks = openTasks.filter(
+          (task) => !["completed", "cancelled"].includes(task.status),
+        );
+        for (const oldTask of activeOpenTasks) {
+          await tx
+            .update(designerTasks)
+            .set({ status: "cancelled", pausedFromStatus: null, updatedAt: new Date() })
+            .where(eq(designerTasks.id, oldTask.id));
           await tx.insert(designerTaskEvents).values({
             taskId: oldTask.id,
             itemId: current.id,
@@ -427,11 +435,14 @@ router.patch(
             reason: updates.reassignmentReason?.trim() || null,
           });
         }
+        const latestPreviousTask = openTasks.find(
+          (task) => task.designerUserId === current.designerUserId,
+        );
         await tx.insert(appNotifications).values({
           recipientUserId: current.designerUserId,
           actorUserId: actor.id,
           itemId: current.id,
-          taskId: oldTask?.id ?? null,
+          taskId: latestPreviousTask?.id ?? null,
           kind: updates.designerUserId ? "task_reassigned" : "task_unassigned",
           message: updates.designerUserId
             ? `تم إسناد المنتج «${current.productName}» إلى مصمم آخر. السبب: ${updates.reassignmentReason?.trim()}`

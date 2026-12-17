@@ -112,6 +112,7 @@ export default function PrepressLibraryPage() {
         qc.invalidateQueries({ queryKey: ["prepress-library"] }),
         qc.invalidateQueries({ queryKey: ["prepress-plates"] }),
         qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+        qc.invalidateQueries({ queryKey: ["/api/orders/project-board"] }),
         qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
         qc.invalidateQueries({ queryKey: DESIGNER_DASHBOARD_QUERY_KEY }),
         ...affectedOrderIds.flatMap((orderId) => [
@@ -156,6 +157,7 @@ export default function PrepressLibraryPage() {
         qc.invalidateQueries({ queryKey: ["prepress-library"] }),
         qc.invalidateQueries({ queryKey: ["prepress-plates"] }),
         qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+        qc.invalidateQueries({ queryKey: ["/api/orders/project-board"] }),
         qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
         qc.invalidateQueries({ queryKey: DESIGNER_DASHBOARD_QUERY_KEY }),
         ...affectedOrderIds.flatMap((orderId) => [

@@ -74,7 +74,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const isAssignedDesigner = role === 'designer' && designerUserId === currentUserId;
-  const canRecordCustomer = ['admin', 'order_reception'].includes(role) || isAssignedDesigner;
+  const canRecordCustomer = role === 'admin' || isAssignedDesigner;
   const canRecordManagement = role === 'admin';
   const isDesignPermanentlyLocked =
     designStatus === 'approved' ||
@@ -95,6 +95,8 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
       qc.invalidateQueries({ queryKey: getListDesignerRequestsQueryKey(itemId) }),
       qc.invalidateQueries({ queryKey: getGetOrderQueryKey(orderId) }),
       qc.invalidateQueries({ queryKey: getListOrderActivityQueryKey(orderId) }),
+      qc.invalidateQueries({ queryKey: ['/api/orders/project-board'] }),
+      qc.invalidateQueries({ queryKey: ['/api/orders'] }),
       qc.invalidateQueries({ queryKey: ['/api/designer-tasks'] }),
       qc.invalidateQueries({ queryKey: ['prepress-order-items-status', orderId] }),
       qc.invalidateQueries({ queryKey: ['prepress-approval-queue'] }),

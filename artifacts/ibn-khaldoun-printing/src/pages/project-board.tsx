@@ -1,14 +1,11 @@
 import { useMemo, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import {
   AlertTriangle,
   ArrowLeft,
-  CalendarDays,
   FilterX,
   LayoutGrid,
   Search,
-  UserRound,
-  UsersRound,
 } from "lucide-react";
 import {
   getGetMyAppProfileQueryKey,
@@ -22,13 +19,14 @@ import {
 } from "@workspace/api-client-react";
 import type {
   GetProjectBoardParams,
-  ProductWorkflowStatus,
   ProjectBoardOrder,
 } from "@workspace/api-client-react";
 import {
-  productWorkflowLabels,
-  ProductWorkflowBadge,
-} from "@/lib/product-workflow";
+  PROJECT_BOARD_STAGES,
+  formatOrderDesigners,
+  formatOrderProductsBrief,
+  groupOrdersByBoardStage,
+} from "@/lib/project-board-stages";
 
 const dateLabel = (value?: string | null) =>
   value
@@ -37,67 +35,76 @@ const dateLabel = (value?: string | null) =>
         month: "short",
         year: "numeric",
       }).format(new Date(value))
-    : "غير محدد";
+    : "—";
 
-const exceptionLabels = {
-  none: "",
-  on_hold: "الطلب معلّق",
-  cancelled: "الطلب ملغي",
-};
+function StageOrderTable({
+  orders,
+  showExceptionBadge = false,
+  emptyMessage,
+}: {
+  orders: ProjectBoardOrder[];
+  showExceptionBadge?: boolean;
+  emptyMessage: string;
+}) {
+  const [, setLocation] = useLocation();
 
-function BoardCard({ order }: { order: ProjectBoardOrder }) {
+  if (!orders.length) {
+    return <p className="board-stage-empty">{emptyMessage}</p>;
+  }
+
   return (
-    <Link
-      href={`/orders/${order.id}`}
-      className={`board-card ${order.isOverdue ? "is-overdue" : ""}`}
-      data-testid={`board-order-${order.id}`}
-    >
-      <div className="board-card-top">
-        <span className="board-order-number">{order.orderNumber}</span>
-        <div className="board-card-badges">
-          {order.orderExceptionStatus !== "none" && (
-            <span
-              className={`badge ${order.orderExceptionStatus === "cancelled" ? "badge-red" : "badge-warn"}`}
-              data-testid={`exception-order-${order.id}`}
+    <div className="table-wrap board-stage-table-wrap">
+      <table className="board-stage-table">
+        <thead>
+          <tr>
+            <th>رقم الطلب</th>
+            <th>العميل</th>
+            <th>المنتج / الوصف</th>
+            <th>المصمم</th>
+            <th>تاريخ الإنشاء</th>
+          </tr>
+        </thead>
+        <tbody>
+          {orders.map((order) => (
+            <tr
+              key={order.id}
+              data-clickable="true"
+              tabIndex={0}
+              data-testid={`board-order-${order.id}`}
+              onClick={() => setLocation(`/orders/${order.id}`)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  setLocation(`/orders/${order.id}`);
+                }
+              }}
             >
-              {exceptionLabels[order.orderExceptionStatus]}
-            </span>
-          )}
-          {order.isOverdue && (
-            <span className="board-overdue" data-testid={`overdue-order-${order.id}`}>
-              <AlertTriangle size={14} />
-              تجاوز الموعد المطلوب
-            </span>
-          )}
-        </div>
-      </div>
-      <strong className="board-customer" data-testid={`customer-order-${order.id}`}>
-        {order.customerName}
-      </strong>
-      <div className="board-card-meta">
-        <span><UsersRound size={14} />{order.branchName}</span>
-        <span><UserRound size={14} />{order.responsibleName || "غير معيّن"}</span>
-      </div>
-      <div className="board-product-statuses" aria-label="حالة كل منتج">
-        {order.workflowItems.length ? order.workflowItems.map((item) => (
-          <div className="board-product-status-row" key={item.id}>
-            <span>{item.productName}</span>
-            <ProductWorkflowBadge status={item.workflowStatus} />
-          </div>
-        )) : <span className="board-no-products">لا توجد منتجات مسجلة</span>}
-      </div>
-      <div className="board-card-foot">
-        <span className="board-created-date">
-          <CalendarDays size={14} />
-          <span>التسجيل: {dateLabel(order.createdAt)}</span>
-        </span>
-        <span className="board-delivery-date">
-          <CalendarDays size={14} />
-          <span>الموعد المطلوب: {dateLabel(order.requestedDeliveryDate)}</span>
-        </span>
-        <span className="board-item-total">{order.itemCount} منتجات</span>
-      </div>
-    </Link>
+              <td className="board-col-number">
+                <span>{order.orderNumber}</span>
+                {showExceptionBadge && order.orderExceptionStatus !== "none" && (
+                  <span
+                    className={`badge ${order.orderExceptionStatus === "cancelled" ? "badge-red" : "badge-warn"}`}
+                    data-testid={`exception-order-${order.id}`}
+                  >
+                    {order.orderExceptionStatus === "cancelled" ? "ملغي" : "معلّق"}
+                  </span>
+                )}
+              </td>
+              <td className="board-col-customer" data-testid={`customer-order-${order.id}`}>
+                {order.customerName}
+              </td>
+              <td className="board-col-product">
+                {formatOrderProductsBrief(order.workflowItems)}
+              </td>
+              <td className="board-col-designer">
+                {formatOrderDesigners(order.workflowItems)}
+              </td>
+              <td className="board-col-date">{dateLabel(order.createdAt)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -109,6 +116,7 @@ export default function ProjectBoardPage() {
   const branchIds = profile.data?.user?.branchIds ?? [];
   const isAdmin = role === "admin";
   const canUseBoard = isAdmin;
+
   const branches = useListBranches(
     { includeInactive: true },
     { query: { queryKey: getListBranchesQueryKey({ includeInactive: true }) } },
@@ -116,96 +124,79 @@ export default function ProjectBoardPage() {
   const users = useListAppUsers({
     query: { queryKey: getListAppUsersQueryKey() },
   });
+
   const [branchId, setBranchId] = useState("");
   const [responsibleUserId, setResponsibleUserId] = useState("");
-  const [workflowStatus, setWorkflowStatus] = useState<ProductWorkflowStatus | "">("");
   const [createdFrom, setCreatedFrom] = useState("");
   const [createdTo, setCreatedTo] = useState("");
-  const [deliveryFrom, setDeliveryFrom] = useState("");
-  const [deliveryTo, setDeliveryTo] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");
   const [orderNumberSearch, setOrderNumberSearch] = useState("");
-  const [exceptionsOpen, setExceptionsOpen] = useState(false);
-  const invalidDateRange =
-    (createdFrom && createdTo && createdFrom > createdTo) ||
-    (deliveryFrom && deliveryTo && deliveryFrom > deliveryTo);
-  const params = useMemo<GetProjectBoardParams>(() => ({
-    branchId: branchId ? Number(branchId) : undefined,
-    responsibleUserId: responsibleUserId || undefined,
-    workflowStatus: workflowStatus || undefined,
-    createdFrom: createdFrom || undefined,
-    createdTo: createdTo || undefined,
-    deliveryFrom: deliveryFrom || undefined,
-    deliveryTo: deliveryTo || undefined,
-    customerSearch: customerSearch.trim() || undefined,
-    orderNumberSearch: orderNumberSearch.trim() || undefined,
-  }), [
-    branchId,
-    responsibleUserId,
-    workflowStatus,
-    createdFrom,
-    createdTo,
-    deliveryFrom,
-    deliveryTo,
-    customerSearch,
-    orderNumberSearch,
-  ]);
+  const [inactiveOpen, setInactiveOpen] = useState(false);
+
+  const invalidDateRange = Boolean(createdFrom && createdTo && createdFrom > createdTo);
+
+  const params = useMemo<GetProjectBoardParams>(
+    () => ({
+      branchId: branchId ? Number(branchId) : undefined,
+      responsibleUserId: responsibleUserId || undefined,
+      createdFrom: createdFrom || undefined,
+      createdTo: createdTo || undefined,
+      customerSearch: customerSearch.trim() || undefined,
+      orderNumberSearch: orderNumberSearch.trim() || undefined,
+    }),
+    [branchId, responsibleUserId, createdFrom, createdTo, customerSearch, orderNumberSearch],
+  );
+
   const board = useGetProjectBoard(params, {
     query: {
       queryKey: getGetProjectBoardQueryKey(params),
       enabled: canUseBoard && !invalidDateRange,
     },
   });
+
   const visibleBranches = useMemo(
-    () => (branches.data ?? []).filter(
-      (branch) => isAdmin || branchIds.includes(branch.id),
-    ),
+    () => (branches.data ?? []).filter((branch) => isAdmin || branchIds.includes(branch.id)),
     [branches.data, isAdmin, branchIds],
   );
+
   const visibleUsers = useMemo(
-    () => (users.data ?? []).filter(
-      (user) => user.status === "active" && (isAdmin
-        ? (!branchId || user.branchIds.includes(Number(branchId)))
-        : user.branchIds.some((id) => branchIds.includes(id) && (!branchId || id === Number(branchId)))),
-    ),
+    () =>
+      (users.data ?? []).filter(
+        (user) =>
+          user.status === "active" &&
+          (isAdmin
+            ? !branchId || user.branchIds.includes(Number(branchId))
+            : user.branchIds.some(
+                (id) => branchIds.includes(id) && (!branchId || id === Number(branchId)),
+              )),
+      ),
     [users.data, isAdmin, branchIds, branchId],
   );
+
   const orders = board.data?.orders ?? [];
-  const exceptions = orders.filter(
-    (order) => order.orderExceptionStatus !== "none",
-  );
-  const activeOrders = orders.filter(
-    (order) => order.orderExceptionStatus === "none",
-  );
+  const { stages, inactiveOrders } = useMemo(() => groupOrdersByBoardStage(orders), [orders]);
+
   const resetFilters = () => {
     setBranchId("");
     setResponsibleUserId("");
-    setWorkflowStatus("");
     setCreatedFrom("");
     setCreatedTo("");
-    setDeliveryFrom("");
-    setDeliveryTo("");
     setCustomerSearch("");
     setOrderNumberSearch("");
   };
+
   const hasFilters = Boolean(
-    branchId ||
-      responsibleUserId ||
-      workflowStatus ||
-      createdFrom ||
-      createdTo ||
-      deliveryFrom ||
-      deliveryTo ||
-      customerSearch ||
-      orderNumberSearch,
+    branchId || responsibleUserId || createdFrom || createdTo || customerSearch || orderNumberSearch,
   );
 
   if (!profile.isLoading && !canUseBoard) {
     return (
       <section className="panel board-denied" data-testid="board-access-denied">
-        <div className="board-empty-symbol"><LayoutGrid size={25} /></div>
+        <div className="board-empty-symbol">
+          <LayoutGrid size={25} />
+        </div>
         <h2>هذه اللوحة مخصصة للإدارة</h2>
-        <p>يمكن لمدير النظام ومديري الفروع متابعة سير الطلبات من هنا.</p>
+        <p>يمكن للإدارة متابعة مراحل سير الطلبات من هنا.</p>
         <Link href="/orders" className="btn btn-outline" data-testid="link-back-orders">
           العودة إلى قائمة الطلبات
         </Link>
@@ -217,13 +208,18 @@ export default function ProjectBoardPage() {
     <div className="project-board" data-testid="project-board">
       <div className="board-heading">
         <div>
-          <div className="board-eyebrow"><span />متابعة سير العمل <span className="board-eyebrow-line" /></div>
+          <div className="board-eyebrow">
+            <span />
+            نظرة عامة على سير العمل
+            <span className="board-eyebrow-line" />
+          </div>
           <h1>لوحة متابعة الطلبات</h1>
-          <p>يعرض كل طلب منتجاته وحالة كل منتج على حدة حتى البليت الجاهز للطباعة.</p>
+          <p>عرض مبسّط للطلبات النشطة موزّعة على المراحل الأربع الرئيسية؛ اضغط على أي طلب لفتح تفاصيله.</p>
         </div>
         <div className="board-heading-actions">
           <Link href="/orders" className="btn btn-outline" data-testid="link-orders-list">
-            <ArrowLeft size={17} />عرض القائمة
+            <ArrowLeft size={17} />
+            عرض القائمة
           </Link>
           <span className="board-scope">{isAdmin ? "جميع الفروع" : "فروعك المسندة"}</span>
         </div>
@@ -231,100 +227,229 @@ export default function ProjectBoardPage() {
 
       {board.isLoading || profile.isLoading ? (
         <div className="board-summary-skeleton" aria-label="جارٍ تحميل اللوحة">
-          {[1, 2, 3, 4, 5].map((n) => <div className="skeleton" key={n} />)}
+          {[1, 2, 3, 4].map((n) => (
+            <div className="skeleton" key={n} />
+          ))}
         </div>
       ) : invalidDateRange ? (
         <div className="panel board-error" role="alert" data-testid="board-date-range-error">
-          <div className="board-empty-symbol"><AlertTriangle /></div>
+          <div className="board-empty-symbol">
+            <AlertTriangle />
+          </div>
           <h2>تحقق من نطاق التاريخ</h2>
           <p>يجب ألا يتجاوز تاريخ البداية تاريخ النهاية.</p>
         </div>
       ) : board.isError ? (
         <div className="panel board-error" role="alert" data-testid="board-error">
-          <div className="board-empty-symbol"><AlertTriangle /></div>
+          <div className="board-empty-symbol">
+            <AlertTriangle />
+          </div>
           <h2>تعذّر تحميل لوحة الطلبات</h2>
           <p>تحقق من الاتصال ثم أعد المحاولة.</p>
-          <button className="btn btn-primary" onClick={() => void board.refetch()} data-testid="button-retry-board">
+          <button
+            className="btn btn-primary"
+            onClick={() => void board.refetch()}
+            data-testid="button-retry-board"
+          >
             إعادة المحاولة
           </button>
         </div>
-      ) : board.data && (
-        <>
-          <div className="board-summary" data-testid="board-summary">
-            <div className="board-summary-lead">
-              <span className="summary-icon"><LayoutGrid size={18} /></span>
-              <div><small>طلبات نشطة</small><strong data-testid="summary-active">{board.data.summary.totalActiveOrders}</strong></div>
-            </div>
-            <div className="board-summary-stat"><span>طلبات معلّقة</span><strong>{board.data.summary.onHoldOrders}</strong></div>
-            <div className="board-summary-stat"><span>طلبات ملغاة</span><strong>{board.data.summary.cancelledOrders}</strong></div>
-            <div className="board-summary-stat"><span><CalendarDays size={16} />تجاوزت الموعد</span><strong>{board.data.summary.overdueOrders}</strong></div>
-          </div>
-
-          <section className="panel workflow-count-panel" aria-label="عدد المنتجات حسب الحالة">
-            <div className="board-section-caption">
-              <div><span className="board-section-mark"><LayoutGrid size={16} /></span><div><h2>حالات المنتجات</h2><p>الأعداد تخص المنتجات في الطلبات غير المعلّقة أو الملغاة.</p></div></div>
-            </div>
-            <div className="workflow-count-grid">
-              {(Object.entries(board.data.summary.productWorkflowCounts) as Array<[ProductWorkflowStatus, number]>)
-                .filter(([, count]) => count > 0)
-                .map(([status, count]) => (
-                  <div className="workflow-count-item" key={status}>
-                    <ProductWorkflowBadge status={status} />
-                    <strong>{count}</strong>
+      ) : (
+        board.data && (
+          <>
+            <div className="board-stage-summary" data-testid="board-summary">
+              {PROJECT_BOARD_STAGES.map((stage, index) => (
+                <a
+                  key={stage.key}
+                  href={`#board-stage-${stage.key}`}
+                  className="board-stage-summary-card"
+                  data-testid={`summary-stage-${stage.key}`}
+                >
+                  <span className="board-stage-step">{index + 1}</span>
+                  <div>
+                    <small>{stage.title}</small>
+                    <strong>{stages[stage.key].length}</strong>
                   </div>
-                ))}
-              {!Object.values(board.data.summary.productWorkflowCounts).some((count) => count > 0) && (
-                <span className="board-no-products">لا توجد منتجات في الطلبات النشطة.</span>
+                </a>
+              ))}
+            </div>
+
+            <section className="board-filters" aria-label="تصفية الطلبات">
+              <div className="board-filter-heading">
+                <div>
+                  <span className="filter-kicker">تصفية العرض</span>
+                  <strong>اعثر على طلب بسرعة</strong>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-quiet board-reset"
+                  onClick={resetFilters}
+                  disabled={!hasFilters}
+                  data-testid="button-reset-board-filters"
+                >
+                  <FilterX size={16} />
+                  إعادة ضبط
+                </button>
+              </div>
+              <div className="board-filter-grid">
+                <label className="board-filter search-filter">
+                  <span>اسم العميل</span>
+                  <span className="filter-input-wrap">
+                    <Search size={16} />
+                    <input
+                      className="input"
+                      value={customerSearch}
+                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      placeholder="ابحث باسم العميل"
+                      data-testid="input-board-customer"
+                    />
+                  </span>
+                </label>
+                <label className="board-filter search-filter">
+                  <span>رقم الطلب</span>
+                  <span className="filter-input-wrap">
+                    <Search size={16} />
+                    <input
+                      className="input"
+                      value={orderNumberSearch}
+                      onChange={(e) => setOrderNumberSearch(e.target.value)}
+                      placeholder="مثال: IK-2026-000001"
+                      data-testid="input-board-order-number"
+                    />
+                  </span>
+                </label>
+                <label className="board-filter">
+                  <span>الفرع</span>
+                  <select
+                    className="select"
+                    value={branchId}
+                    onChange={(e) => setBranchId(e.target.value)}
+                    data-testid="select-board-branch"
+                  >
+                    <option value="">كل الفروع المتاحة</option>
+                    {visibleBranches.map((branch) => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="board-filter">
+                  <span>المسؤول</span>
+                  <select
+                    className="select"
+                    value={responsibleUserId}
+                    onChange={(e) => setResponsibleUserId(e.target.value)}
+                    data-testid="select-board-assignee"
+                  >
+                    <option value="">كل المسؤولين</option>
+                    <option value="unassigned">غير معيّن</option>
+                    {visibleUsers.map((user) => (
+                      <option key={user.id} value={user.id}>
+                        {[user.firstName, user.lastName].filter(Boolean).join(" ") || user.email}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="board-filter">
+                  <span>من تاريخ الإنشاء</span>
+                  <input
+                    type="date"
+                    className="input"
+                    value={createdFrom}
+                    onChange={(e) => setCreatedFrom(e.target.value)}
+                    data-testid="input-board-created-from"
+                  />
+                </label>
+                <label className="board-filter">
+                  <span>إلى تاريخ الإنشاء</span>
+                  <input
+                    type="date"
+                    className="input"
+                    value={createdTo}
+                    onChange={(e) => setCreatedTo(e.target.value)}
+                    data-testid="input-board-created-to"
+                  />
+                </label>
+              </div>
+              {(branches.isError || users.isError) && (
+                <p className="board-filter-error" role="alert">
+                  تعذّر تحميل خيارات الفروع أو المسؤولين؛ يمكنك استخدام بقية عوامل التصفية.
+                </p>
               )}
-            </div>
-          </section>
+            </section>
 
-          <section className="board-filters" aria-label="تصفية الطلبات">
-            <div className="board-filter-heading">
-              <div><span className="filter-kicker">تصفية العرض</span><strong>اعثر على طلب أو منتج</strong></div>
-              <button type="button" className="btn btn-quiet board-reset" onClick={resetFilters} disabled={!hasFilters} data-testid="button-reset-board-filters">
-                <FilterX size={16} />إعادة ضبط
+            <div className="board-stages-stack" data-testid="board-stages">
+              {PROJECT_BOARD_STAGES.map((stage, index) => {
+                const stageOrders = stages[stage.key];
+                return (
+                  <section
+                    key={stage.key}
+                    id={`board-stage-${stage.key}`}
+                    className="panel board-stage-section"
+                    data-testid={`board-stage-${stage.key}`}
+                  >
+                    <header className="board-stage-header">
+                      <div className="board-stage-title-group">
+                        <span className="board-stage-badge-index">{index + 1}</span>
+                        <div>
+                          <h2>{stage.title}</h2>
+                          <p>{stage.subtitle}</p>
+                        </div>
+                      </div>
+                      <span
+                        className="board-count"
+                        data-testid={`board-stage-count-${stage.key}`}
+                      >
+                        {stageOrders.length} طلب
+                      </span>
+                    </header>
+                    <StageOrderTable
+                      orders={stageOrders}
+                      emptyMessage="لا توجد طلبات في هذه المرحلة حالياً."
+                    />
+                  </section>
+                );
+              })}
+            </div>
+
+            <section
+              className={`board-exceptions ${inactiveOpen ? "is-open" : ""}`}
+              data-testid="board-exceptions"
+            >
+              <button
+                className="board-exception-toggle"
+                type="button"
+                aria-expanded={inactiveOpen}
+                onClick={() => setInactiveOpen((value) => !value)}
+                data-testid="button-toggle-exceptions"
+              >
+                <span className="exception-title">
+                  <span className="exception-icon">
+                    <AlertTriangle size={17} />
+                  </span>
+                  <span>
+                    <strong>الطلبات المعلّقة والملغاة</strong>
+                    <small>لا تظهر هذه الطلبات ضمن المراحل النشطة الأربع وتبقى متاحة هنا للمراجعة.</small>
+                  </span>
+                </span>
+                <span className="exception-count" data-testid="board-inactive-count">
+                  {inactiveOrders.length}
+                </span>
+                <span className="exception-expand">{inactiveOpen ? "إخفاء" : "عرض الطلبات"}</span>
               </button>
-            </div>
-            <div className="board-filter-grid">
-              <label className="board-filter search-filter"><span>اسم العميل</span><span className="filter-input-wrap"><Search size={16} /><input className="input" value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} placeholder="ابحث باسم العميل" data-testid="input-board-customer" /></span></label>
-              <label className="board-filter search-filter"><span>رقم الطلب</span><span className="filter-input-wrap"><Search size={16} /><input className="input" value={orderNumberSearch} onChange={(e) => setOrderNumberSearch(e.target.value)} placeholder="مثال: IK-204" data-testid="input-board-order-number" /></span></label>
-              <label className="board-filter"><span>الفرع</span><select className="select" value={branchId} onChange={(e) => setBranchId(e.target.value)} data-testid="select-board-branch"><option value="">كل الفروع المتاحة</option>{visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
-              <label className="board-filter"><span>المسؤول</span><select className="select" value={responsibleUserId} onChange={(e) => setResponsibleUserId(e.target.value)} data-testid="select-board-assignee"><option value="">كل المسؤولين</option><option value="unassigned">غير معيّن</option>{visibleUsers.map((user) => <option key={user.id} value={user.id}>{[user.firstName, user.lastName].filter(Boolean).join(" ") || user.email}</option>)}</select></label>
-              <label className="board-filter"><span>حالة المنتج</span><select className="select" value={workflowStatus} onChange={(e) => setWorkflowStatus(e.target.value as ProductWorkflowStatus | "")} data-testid="select-board-status"><option value="">كل الحالات</option>{Object.entries(productWorkflowLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-              <label className="board-filter"><span>من تاريخ الإنشاء</span><input type="date" className="input" value={createdFrom} onChange={(e) => setCreatedFrom(e.target.value)} data-testid="input-board-created-from" /></label>
-              <label className="board-filter"><span>إلى تاريخ الإنشاء</span><input type="date" className="input" value={createdTo} onChange={(e) => setCreatedTo(e.target.value)} data-testid="input-board-created-to" /></label>
-              <label className="board-filter"><span>الموعد المطلوب من</span><input type="date" className="input" value={deliveryFrom} onChange={(e) => setDeliveryFrom(e.target.value)} data-testid="input-board-delivery-from" /></label>
-              <label className="board-filter"><span>الموعد المطلوب إلى</span><input type="date" className="input" value={deliveryTo} onChange={(e) => setDeliveryTo(e.target.value)} data-testid="input-board-delivery-to" /></label>
-            </div>
-            {(branches.isError || users.isError) && <p className="board-filter-error" role="alert">تعذّر تحميل خيارات الفروع أو المسؤولين؛ يمكنك استخدام بقية عوامل التصفية.</p>}
-          </section>
-
-          <div className="board-section-caption">
-            <div><span className="board-section-mark"><LayoutGrid size={16} /></span><div><h2>الطلبات والمنتجات</h2><p>لا يفرض النظام حالة واحدة على الطلب ذي المنتجات المتعددة.</p></div></div>
-            <span className="board-count">{activeOrders.length} طلب نشط · {activeOrders.reduce((total, order) => total + order.workflowItems.length, 0)} منتج</span>
-          </div>
-          <div className="board-product-order-grid" data-testid="board-product-orders">
-            {activeOrders.map((order) => <BoardCard key={order.id} order={order} />)}
-          </div>
-
-          <section className={`board-exceptions ${exceptionsOpen ? "is-open" : ""}`} data-testid="board-exceptions">
-            <button className="board-exception-toggle" type="button" aria-expanded={exceptionsOpen} onClick={() => setExceptionsOpen((value) => !value)} data-testid="button-toggle-exceptions">
-              <span className="exception-title"><span className="exception-icon"><AlertTriangle size={17} /></span><span><strong>استثناءات الطلبات</strong><small>تُعرض حالات تعليق أو إلغاء الطلب منفصلة عن حالات المنتجات.</small></span></span>
-              <span className="exception-count">{exceptions.length}</span>
-              <span className="exception-expand">{exceptionsOpen ? "إخفاء" : "عرض الطلبات"}</span>
-            </button>
-            {exceptionsOpen && <div className="board-exception-list">{exceptions.length ? exceptions.map((order) => <BoardCard key={order.id} order={order} />) : <div className="exception-empty">لا توجد طلبات معلّقة أو ملغاة تطابق عوامل التصفية.</div>}</div>}
-          </section>
-          {!activeOrders.length && !exceptions.length && (
-            <div className="board-empty-result" data-testid="board-empty-result">
-              <div className="board-empty-symbol"><Search size={23} /></div>
-              <h3>{hasFilters ? "لا توجد نتائج مطابقة" : "لا توجد طلبات على اللوحة"}</h3>
-              <p>{hasFilters ? "عدّل عوامل التصفية أو أعد ضبطها لعرض الطلبات." : "ستظهر الطلبات هنا عند تسجيلها في الفروع المتاحة."}</p>
-              {hasFilters && <button className="btn btn-outline" onClick={resetFilters} data-testid="button-clear-empty-filters">إعادة ضبط عوامل التصفية</button>}
-            </div>
-          )}
-        </>
+              {inactiveOpen && (
+                <div className="board-exception-list">
+                  <StageOrderTable
+                    orders={inactiveOrders}
+                    showExceptionBadge
+                    emptyMessage="لا توجد طلبات معلّقة أو ملغاة تطابق عوامل التصفية."
+                  />
+                </div>
+              )}
+            </section>
+          </>
+        )
       )}
     </div>
   );

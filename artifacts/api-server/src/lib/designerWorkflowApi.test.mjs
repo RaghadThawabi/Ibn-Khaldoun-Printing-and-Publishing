@@ -108,8 +108,9 @@ before(async () => {
   }
 
   const express = (await import("express")).default;
-  const [ordersRouter, orderItemsRouter, designerTasksRouter, workflowRouter, storageRouter] =
+  const [projectBoardRouter, ordersRouter, orderItemsRouter, designerTasksRouter, workflowRouter, storageRouter] =
     await Promise.all([
+      import("../routes/project-board.ts"),
       import("../routes/orders.ts"),
       import("../routes/order-items.ts"),
       import("../routes/designer-tasks.ts"),
@@ -125,6 +126,7 @@ before(async () => {
   });
   app.use(
     "/api",
+    projectBoardRouter.default,
     ordersRouter.default,
     orderItemsRouter.default,
     designerTasksRouter.default,
@@ -362,7 +364,12 @@ async function createFixture() {
     for (const path of filePaths) storedObjects.delete(path);
   }
 
-  return { prefix, branchA, branchB, users, createItem, createAttachment, createRequiredCapability, cleanup };
+  function trackOrder(orderId, itemId) {
+    orderIds.push(orderId);
+    if (itemId) itemIds.push(itemId);
+  }
+
+  return { prefix, branchA, branchB, customer, users, createItem, createAttachment, createRequiredCapability, trackOrder, cleanup };
 }
 
 async function withFixture(run) {
@@ -618,7 +625,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
     withFixture(async (fixture) => {
       const { item } = await fixture.createItem();
       const first = await createRevision(fixture, item.orderId, item.id);
-      assert.equal((await recordDecision(fixture.users.receptionA.id, first.id, "customer", "approved")).status, 201);
+      assert.equal((await recordDecision(fixture.users.designerA.id, first.id, "customer", "approved")).status, 201);
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
       assert.equal((await recordDecision(fixture.users.managerA.id, first.id, "management", "returned", "تعديل قبل الاعتماد")).status, 201);
 
@@ -626,14 +633,14 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       const latest = await createRevision(fixture, item.orderId, item.id);
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 409);
       // Customer requests changes on revision 2 -> revision 2 still cannot be submitted to management
-      assert.equal((await recordDecision(fixture.users.receptionA.id, latest.id, "customer", "changes_requested", "تعديل المقاس")).status, 201);
+      assert.equal((await recordDecision(fixture.users.designerA.id, latest.id, "customer", "changes_requested", "تعديل المقاس")).status, 201);
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 409);
       const staleDecision = await recordDecision(fixture.users.managerA.id, first.id, "management", "approved");
       assert.equal(staleDecision.status, 409);
       const blocked = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(blocked.status, 409);
 
-      assert.equal((await recordDecision(fixture.users.receptionA.id, latest.id, "customer", "approved")).status, 201);
+      assert.equal((await recordDecision(fixture.users.designerA.id, latest.id, "customer", "approved")).status, 201);
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
       assert.equal((await recordDecision(fixture.users.managerA.id, latest.id, "management", "approved")).status, 201);
       const allowed = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
@@ -646,7 +653,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
     withFixture(async (fixture) => {
       const { item, order } = await fixture.createItem({ requiresSorting: false });
       const first = await createRevision(fixture, item.orderId, item.id);
-      assert.equal((await recordDecision(fixture.users.receptionA.id, first.id, "customer", "approved")).status, 201);
+      assert.equal((await recordDecision(fixture.users.designerA.id, first.id, "customer", "approved")).status, 201);
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
       assert.equal((await recordDecision(fixture.users.managerA.id, first.id, "management", "approved")).status, 201);
 
@@ -659,7 +666,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.equal(blockedRevision.status, 409);
 
       // 2. Further customer/management decisions are blocked
-      assert.equal((await recordDecision(fixture.users.receptionA.id, first.id, "customer", "changes_requested", "متأخر")).status, 409);
+      assert.equal((await recordDecision(fixture.users.designerA.id, first.id, "customer", "changes_requested", "متأخر")).status, 409);
       assert.equal((await recordDecision(fixture.users.managerA.id, first.id, "management", "returned", "متأخر")).status, 409);
 
       // 3. Reopening designStatus or editing design fields via PATCH /order-items/:itemId is blocked
@@ -695,7 +702,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
     withFixture(async (fixture) => {
       const { item } = await fixture.createItem({ designType: "ready_to_print" });
       const revision = await createRevision(fixture, item.orderId, item.id);
-      assert.equal((await recordDecision(fixture.users.receptionA.id, revision.id, "customer", "approved")).status, 201);
+      assert.equal((await recordDecision(fixture.users.designerA.id, revision.id, "customer", "approved")).status, 201);
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
       assert.equal((await recordDecision(fixture.users.managerA.id, revision.id, "management", "approved")).status, 201);
 
@@ -761,8 +768,10 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       const revision = await createRevision(fixture, item.orderId, item.id);
       const receptionOutsideBranch = await recordDecision(fixture.users.receptionB.id, revision.id, "customer", "approved");
       assert.equal(receptionOutsideBranch.status, 404);
+      const receptionCustomerDecision = await recordDecision(fixture.users.receptionA.id, revision.id, "customer", "approved");
+      assert.equal(receptionCustomerDecision.status, 403, "Order Reception must NOT record customer approvals");
       const receptionManagementDecision = await recordDecision(fixture.users.receptionA.id, revision.id, "management", "approved");
-      assert.equal(receptionManagementDecision.status, 403);
+      assert.equal(receptionManagementDecision.status, 403, "Order Reception must NOT record Admin approvals");
       const unassignedDesignerCustomerDecision = await recordDecision(fixture.users.designerOtherA.id, revision.id, "customer", "approved");
       assert.equal(unassignedDesignerCustomerDecision.status, 404);
       const designerManagementDecision = await recordDecision(fixture.users.designerA.id, revision.id, "management", "approved");
@@ -774,12 +783,124 @@ test("designer workflow API authorization, isolation, and approval contracts", a
         .where(eq(schema.designRevisionDecisions.revisionId, revision.id));
       assert.equal(decisionsAfterRejected.length, 0);
 
-      const customerDecision = await recordDecision(fixture.users.receptionA.id, revision.id, "customer", "approved");
+      const customerDecision = await recordDecision(fixture.users.designerA.id, revision.id, "customer", "approved");
       assert.equal(customerDecision.status, 201);
       const submitForMgmt = await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" });
       assert.equal(submitForMgmt.status, 200);
       const adminDecision = await recordDecision(fixture.users.managerB.id, revision.id, "management", "approved");
       assert.equal(adminDecision.status, 201, "legacy manager has unified Admin approval authority across branches");
+    }),
+  );
+
+  await t.test("allows Order Reception to assign on creation and reassign with preserved history, no duplicate tasks, and Project Board sync", () =>
+    withFixture(async (fixture) => {
+      // 1. Reject ineligible out-of-branch designer on creation
+      const badCreate = await request(fixture.users.receptionA.id, "POST", "/orders", {
+        customerId: fixture.customer.id,
+        branchId: fixture.branchA.id,
+        source: "whatsapp",
+        items: [
+          {
+            productName: "منتج بمصمم غير مؤهل",
+            quantity: 100,
+            designType: "new_design",
+            designRequired: true,
+            designerUserId: fixture.users.designerB.id,
+          },
+        ],
+      });
+      assert.equal(badCreate.status, 400);
+
+      // 2. Order Reception creates order with eligible branch designer assigned
+      const created = await request(fixture.users.receptionA.id, "POST", "/orders", {
+        customerId: fixture.customer.id,
+        branchId: fixture.branchA.id,
+        source: "whatsapp",
+        items: [
+          {
+            productName: "بروشور إسناد من الاستقبال",
+            quantity: 500,
+            designType: "new_design",
+            designRequired: true,
+            requiresSorting: false,
+            designerUserId: fixture.users.designerA.id,
+          },
+        ],
+      });
+      assert.equal(created.status, 201, JSON.stringify(created.data));
+      const orderId = created.data.id;
+      const itemId = created.data.items[0].id;
+      fixture.trackOrder(orderId, itemId);
+      assert.equal(created.data.items[0].designerUserId, fixture.users.designerA.id);
+
+      // Assigned designer appears immediately in Designer Tasks, Orders List, and Project Board
+      const designerATasks = await request(fixture.users.designerA.id, "GET", "/designer-tasks");
+      assert.equal(designerATasks.status, 200);
+      assert.ok(designerATasks.data.some((t) => t.itemId === itemId));
+
+      const boardInitial = await request(fixture.users.managerA.id, "GET", "/orders/project-board");
+      assert.equal(boardInitial.status, 200);
+      const boardOrderInitial = boardInitial.data.orders.find((o) => o.id === orderId);
+      assert.ok(boardOrderInitial);
+      assert.equal(boardOrderInitial.workflowItems[0].designerUserId, fixture.users.designerA.id);
+      assert.ok(boardOrderInitial.workflowItems[0].designerName);
+
+      // 3. Designer A uploads revision & records customer changes_requested
+      const rev1 = await createRevision(fixture, orderId, itemId, fixture.users.designerA.id);
+      assert.equal((await recordDecision(fixture.users.designerA.id, rev1.id, "customer", "changes_requested", "تعديل العنوان")).status, 201);
+
+      // Order Reception still cannot record customer or management approvals
+      assert.equal((await recordDecision(fixture.users.receptionA.id, rev1.id, "customer", "approved")).status, 403);
+      assert.equal((await recordDecision(fixture.users.receptionA.id, rev1.id, "management", "approved")).status, 403);
+
+      // 4. Order Reception reassigns item to designerOtherA with reason
+      const reassigned = await request(fixture.users.receptionA.id, "PATCH", `/order-items/${itemId}`, {
+        designerUserId: fixture.users.designerOtherA.id,
+        reassignmentReason: "توزيع ضغط العمل بين المصممين",
+      });
+      assert.equal(reassigned.status, 200, JSON.stringify(reassigned.data));
+      assert.equal(reassigned.data.designerUserId, fixture.users.designerOtherA.id);
+
+      // Verify zero duplicate active tasks and full preservation of revisions + decisions
+      const allTasks = await db
+        .select()
+        .from(schema.designerTasks)
+        .where(eq(schema.designerTasks.itemId, itemId));
+      const activeTasks = allTasks.filter((t) => !["completed", "cancelled"].includes(t.status));
+      assert.equal(activeTasks.length, 1, "reassignment must leave exactly one active task");
+      assert.equal(activeTasks[0].designerUserId, fixture.users.designerOtherA.id);
+
+      const preservedRevs = await request(fixture.users.managerA.id, "GET", `/order-items/${itemId}/revisions`);
+      assert.equal(preservedRevs.status, 200);
+      assert.equal(preservedRevs.data.length, 1);
+      assert.equal(preservedRevs.data[0].decisions.length, 1);
+
+      // 5. Project Board reflects updated designer immediately, then Admin approval moves it to production (ready_for_printing)
+      const boardAfterReassign = await request(fixture.users.managerA.id, "GET", "/orders/project-board");
+      const boardOrderAfterReassign = boardAfterReassign.data.orders.find((o) => o.id === orderId);
+      assert.equal(boardOrderAfterReassign.workflowItems[0].designerUserId, fixture.users.designerOtherA.id);
+
+      const rev2 = await createRevision(fixture, orderId, itemId, fixture.users.designerOtherA.id);
+      assert.equal((await recordDecision(fixture.users.designerOtherA.id, rev2.id, "customer", "approved")).status, 201);
+      assert.equal((await request(fixture.users.designerOtherA.id, "PATCH", `/order-items/${itemId}`, { designStatus: "under_review" })).status, 200);
+
+      const boardPendingAdmin = await request(fixture.users.managerA.id, "GET", "/orders/project-board");
+      assert.equal(
+        boardPendingAdmin.data.orders.find((o) => o.id === orderId).workflowItems[0].workflowStatus,
+        "awaiting_management_approval",
+      );
+
+      assert.equal((await recordDecision(fixture.users.managerA.id, rev2.id, "management", "approved")).status, 201);
+      const boardProduction = await request(fixture.users.managerA.id, "GET", "/orders/project-board");
+      assert.equal(
+        boardProduction.data.orders.find((o) => o.id === orderId).workflowItems[0].workflowStatus,
+        "ready_for_printing",
+      );
+
+      // Holding the order via Order Reception marks it on_hold on Project Board (excluded from active stages)
+      assert.equal((await request(fixture.users.receptionA.id, "PATCH", `/orders/${orderId}`, { statusOverride: "on_hold", statusReason: "تعليق مؤقت" })).status, 200);
+      const boardHeld = await request(fixture.users.managerA.id, "GET", "/orders/project-board");
+      assert.equal(boardHeld.data.orders.find((o) => o.id === orderId).orderExceptionStatus, "on_hold");
     }),
   );
 

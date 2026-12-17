@@ -132,6 +132,7 @@ export default function PrepressPlatesPage() {
       qc.invalidateQueries({ queryKey: ["prepress-library"] }),
       qc.invalidateQueries({ queryKey: ["prepress-materials"] }),
       qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+      qc.invalidateQueries({ queryKey: ["/api/orders/project-board"] }),
       qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
       qc.invalidateQueries({ queryKey: DESIGNER_DASHBOARD_QUERY_KEY }),
       ...affectedOrderIds.flatMap((orderId) => [

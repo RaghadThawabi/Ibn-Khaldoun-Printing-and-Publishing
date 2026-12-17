@@ -579,7 +579,7 @@ router.post(
     if (
       (reviewerType === "management" && actor.role !== "admin") ||
       (reviewerType === "customer" &&
-        !["admin", "order_reception"].includes(actor.role) &&
+        actor.role !== "admin" &&
         !isAssignedDesigner)
     ) {
       res.status(403).json({ error: "You cannot record this type of review." });

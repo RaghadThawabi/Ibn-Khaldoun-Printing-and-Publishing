@@ -186,6 +186,7 @@ export default function DesignerTasksPage() {
         queryClient.invalidateQueries({ queryKey: getGetOrderQueryKey(orderId) }),
         queryClient.invalidateQueries({ queryKey: getListOrderActivityQueryKey(orderId) }),
         queryClient.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: ["/api/orders/project-board"] }),
         queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
       ]);
       setFeedback({ itemId, kind: 'success', text: 'تم تحديث حالة التصميم.' });

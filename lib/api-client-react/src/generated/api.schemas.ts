@@ -470,6 +470,10 @@ export interface WorkflowItemSummary {
   id: number;
   productName: string;
   workflowStatus: ProductWorkflowStatus;
+  /** @nullable */
+  designerUserId?: string | null;
+  /** @nullable */
+  designerName?: string | null;
 }
 
 export interface OrderItemInput {
@@ -531,6 +535,8 @@ export interface OrderItemInput {
   designInternalNotes?: string | null;
   /** @items.minimum 1 */
   requiredCapabilityIds?: number[];
+  /** @nullable */
+  designerUserId?: string | null;
   designRequired?: boolean;
 }
 
