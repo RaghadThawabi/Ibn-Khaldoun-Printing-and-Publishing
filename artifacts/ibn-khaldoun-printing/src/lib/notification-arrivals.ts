@@ -19,6 +19,35 @@ export function trackNotificationArrivals(
   return { seenIds, newIds };
 }
 
+export function queueNotificationSoundBatch(
+  pendingIds: Set<number>,
+  newIds: readonly number[],
+  suppressedIds: ReadonlySet<number>,
+  isVisible: boolean,
+): void {
+  if (!isVisible) {
+    pendingIds.clear();
+    return;
+  }
+  for (const id of newIds) {
+    if (!suppressedIds.has(id)) pendingIds.add(id);
+  }
+}
+
+export function takeNotificationSoundBatch(
+  pendingIds: Set<number>,
+  isVisible: boolean,
+  audioRunning: boolean,
+): boolean {
+  if (!isVisible) {
+    pendingIds.clear();
+    return false;
+  }
+  if (!audioRunning || pendingIds.size === 0) return false;
+  pendingIds.clear();
+  return true;
+}
+
 export function playNotificationTone(context: AudioContext, delaySeconds = 0): boolean {
   try {
     const startAt = context.currentTime + Math.max(0, delaySeconds);
