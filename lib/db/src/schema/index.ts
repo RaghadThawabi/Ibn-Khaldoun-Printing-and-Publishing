@@ -13,6 +13,7 @@ import {
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
+import { createPushTables } from "./push";
 
 const createdAt = () =>
   timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -509,6 +510,12 @@ export const appNotifications = pgTable(
     index("app_notifications_unread_idx").on(table.recipientUserId, table.readAt),
   ],
 );
+
+export const {
+  pushSubscriptions,
+  pushNotificationOutbox,
+  pushDeliveryAttempts,
+} = createPushTables(appUsers.id, appNotifications.id);
 
 export const plates = pgTable(
   "plates",

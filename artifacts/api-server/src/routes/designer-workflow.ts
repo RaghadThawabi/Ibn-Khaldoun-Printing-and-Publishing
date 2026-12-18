@@ -9,6 +9,8 @@ import {
   CreateDesignerRequestResponse,
   EnsureDesignerTaskParams,
   EnsureDesignerTaskResponse,
+  GetNotificationParams,
+  GetNotificationResponse,
   ListDesignRevisionsParams,
   ListDesignRevisionsResponse,
   ListDesignerTaskEventsParams,
@@ -56,6 +58,10 @@ import { isItemDesignPermanentlyLocked, orderForUser, toIso } from "../lib/order
 import { nextRevisionNumber, resolveTaskTransition, shouldIntegrateApprovedRequest } from "../lib/designerWorkflowRules";
 import { ACTIVE_PLATE_STATUSES } from "../lib/prepressRules";
 import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
+import {
+  createNotificationWithPushOutbox,
+  dispatchNotificationPushBestEffort,
+} from "../lib/notificationPush";
 
 const router: IRouter = Router();
 const terminalStatuses = ["completed", "cancelled"] as const;
@@ -141,6 +147,7 @@ async function notify({
   taskId,
   kind,
   message,
+  log,
 }: {
   recipientUserId: string;
   actorUserId: string | null;
@@ -148,18 +155,27 @@ async function notify({
   taskId?: number | null;
   kind: string;
   message: string;
+  log: Pick<import("pino").Logger, "warn">;
 }) {
-  await db.insert(appNotifications).values({
+  const notification = await createNotificationWithPushOutbox({
     recipientUserId,
     actorUserId,
     itemId: itemId ?? null,
     taskId: taskId ?? null,
     kind,
     message,
-  });
+  }, log);
+  dispatchNotificationPushBestEffort(notification.id, log);
 }
 
-async function notifyAdmins(actorUserId: string, itemId: number, taskId: number, kind: string, message: string) {
+async function notifyAdmins(
+  actorUserId: string,
+  itemId: number,
+  taskId: number,
+  kind: string,
+  message: string,
+  log: Pick<import("pino").Logger, "warn">,
+) {
   const recipients = await db
     .select({ id: appUsers.id })
     .from(appUsers)
@@ -169,7 +185,7 @@ async function notifyAdmins(actorUserId: string, itemId: number, taskId: number,
     ));
   const unique = [...new Set(recipients.map(({ id }) => id).filter((id) => id !== actorUserId))];
   for (const recipientUserId of unique) {
-    await notify({ recipientUserId, actorUserId, itemId, taskId, kind, message });
+    await notify({ recipientUserId, actorUserId, itemId, taskId, kind, message, log });
   }
 }
 
@@ -238,6 +254,7 @@ router.post(
         taskId: task.id,
         kind: "task_assigned",
         message: `تم إنشاء مهمة تصميم للمنتج «${record.item.productName}».`,
+        log: req.log,
       });
       await logOrderEvent(record.order.id, actor.id, "designer_task_created", `تم إنشاء مهمة تصميم للمنتج «${record.item.productName}».`);
     }
@@ -331,9 +348,9 @@ router.post(
       return;
     }
     if (actor.id !== task.designerUserId) {
-      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: task.itemId, taskId: task.id, kind: "task_updated", message: `تم تحديث مهمة «${record.item.productName}» إلى ${result.status}.` });
+      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: task.itemId, taskId: task.id, kind: "task_updated", message: `تم تحديث مهمة «${record.item.productName}» إلى ${result.status}.`, log: req.log });
     } else {
-      await notifyAdmins(actor.id, task.itemId, task.id, "task_updated", `تم تحديث مهمة «${record.item.productName}» إلى ${result.status}.`);
+      await notifyAdmins(actor.id, task.itemId, task.id, "task_updated", `تم تحديث مهمة «${record.item.productName}» إلى ${result.status}.`, req.log);
     }
     res.json(TransitionDesignerTaskResponse.parse(serializeTask(result)));
   },
@@ -554,7 +571,7 @@ router.post(
       return;
     }
     const { revision, taskId } = outcome;
-    await notifyAdmins(actor.id, record.item.id, taskId, "revision_added", `أضاف المصمم نسخة جديدة للمنتج «${record.item.productName}».`);
+    await notifyAdmins(actor.id, record.item.id, taskId, "revision_added", `أضاف المصمم نسخة جديدة للمنتج «${record.item.productName}».`, req.log);
     const rows = await getRevisionRows(record.item.id);
     const serialized = rows.find((row) => row.id === revision.id);
     res.status(201).json(CreateDesignRevisionResponse.parse(serialized));
@@ -737,11 +754,11 @@ router.post(
     }
     const savedDecision = decisionResult.decision;
     if (reviewerType === "customer" && outcome === "changes_requested" && task) {
-      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: "customer_changes_requested", message: `طُلبت تعديلات على النسخة ${revision.revisionNumber} للمنتج «${item!.productName}».` });
+      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: "customer_changes_requested", message: `طُلبت تعديلات على النسخة ${revision.revisionNumber} للمنتج «${item!.productName}».`, log: req.log });
     } else if (reviewerType === "customer" && outcome === "approved" && task) {
-      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: "customer_approved", message: `وافق العميل على النسخة ${revision.revisionNumber} للمنتج «${item!.productName}». يمكنك الآن إرسال التصميم لموافقة الإدارة.` });
+      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: "customer_approved", message: `وافق العميل على النسخة ${revision.revisionNumber} للمنتج «${item!.productName}». يمكنك الآن إرسال التصميم لموافقة الإدارة.`, log: req.log });
     } else if (reviewerType === "management" && task) {
-      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: outcome === "approved" ? "revision_approved" : "revision_returned", message: `تمت مراجعة النسخة ${revision.revisionNumber}: ${outcome}.` });
+      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: item!.id, taskId: task.id, kind: outcome === "approved" ? "revision_approved" : "revision_returned", message: `تمت مراجعة النسخة ${revision.revisionNumber}: ${outcome}.`, log: req.log });
     }
     res.status(201).json(RecordDesignRevisionDecisionResponse.parse({
       ...savedDecision,
@@ -857,7 +874,7 @@ router.post(
       });
       return [created];
     });
-    await notifyAdmins(actor.id, record.item.id, task.id, "designer_request", `قدّم المصمم طلب عمل إضافي للمنتج «${record.item.productName}».`);
+    await notifyAdmins(actor.id, record.item.id, task.id, "designer_request", `قدّم المصمم طلب عمل إضافي للمنتج «${record.item.productName}».`, req.log);
     const response = await getRequestResponse(request.id);
     res.status(201).json(CreateDesignerRequestResponse.parse(response));
   },
@@ -974,9 +991,9 @@ router.post(
     }
     if (result.changed) {
       if (result.request.status === "approved" && result.request.integratedTaskId) {
-        await notify({ recipientUserId: result.request.requestedBy, actorUserId: actor.id, itemId: result.request.itemId, taskId: result.request.integratedTaskId, kind: "request_approved", message: `تمت الموافقة على طلبك #${result.request.id} وربطه بمهمة التصميم.` });
+        await notify({ recipientUserId: result.request.requestedBy, actorUserId: actor.id, itemId: result.request.itemId, taskId: result.request.integratedTaskId, kind: "request_approved", message: `تمت الموافقة على طلبك #${result.request.id} وربطه بمهمة التصميم.`, log: req.log });
       } else {
-        await notify({ recipientUserId: result.request.requestedBy, actorUserId: actor.id, itemId: result.request.itemId, taskId: result.request.taskId, kind: `request_${result.request.status}`, message: `تم تحديث طلبك #${result.request.id}: ${result.request.status}${result.request.managementNotes ? `؛ ${result.request.managementNotes}` : ""}.` });
+        await notify({ recipientUserId: result.request.requestedBy, actorUserId: actor.id, itemId: result.request.itemId, taskId: result.request.taskId, kind: `request_${result.request.status}`, message: `تم تحديث طلبك #${result.request.id}: ${result.request.status}${result.request.managementNotes ? `؛ ${result.request.managementNotes}` : ""}.`, log: req.log });
       }
     }
     const response = await getRequestResponse(result.request.id);
@@ -1039,7 +1056,7 @@ router.patch(
       res.status(409).json({ error: "The request changed. Refresh and try again." });
       return;
     }
-    await notifyAdmins(actor.id, request.itemId, request.taskId, "designer_request_information", `أرسل المصمم معلومات إضافية للطلب #${request.id}.`);
+    await notifyAdmins(actor.id, request.itemId, request.taskId, "designer_request_information", `أرسل المصمم معلومات إضافية للطلب #${request.id}.`, req.log);
     const response = await getRequestResponse(request.id);
     res.json(RespondToDesignerRequestInformationResponse.parse(response));
   },
@@ -1057,6 +1074,34 @@ router.get("/notifications", requireAppUser, async (req, res): Promise<void> => 
     createdAt: toIso(row.createdAt),
   }))));
 });
+
+router.get(
+  "/notifications/:notificationId",
+  requireAppUser,
+  async (req, res): Promise<void> => {
+    const params = GetNotificationParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const [notification] = await db
+      .select()
+      .from(appNotifications)
+      .where(
+        and(
+          eq(appNotifications.id, params.data.notificationId),
+          eq(appNotifications.recipientUserId, req.appUser!.id),
+        ),
+      )
+      .limit(1);
+    if (!notification) {
+      res.status(404).json({ error: "Notification not found." });
+      return;
+    }
+    const [withOrderId] = await attachOrderIdsToNotifications([notification]);
+    res.json(GetNotificationResponse.parse(withOrderId));
+  },
+);
 
 router.patch("/notifications/:notificationId/read", requireAppUser, async (req, res): Promise<void> => {
   const params = MarkNotificationReadParams.safeParse(req.params);

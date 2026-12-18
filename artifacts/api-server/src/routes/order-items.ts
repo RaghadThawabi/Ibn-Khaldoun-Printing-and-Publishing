@@ -8,7 +8,6 @@ import {
 } from "@workspace/api-zod";
 import {
   appUsers,
-  appNotifications,
   db,
   designRevisionDecisions,
   designRevisions,
@@ -27,6 +26,10 @@ import { getAppUsersByIds, isItemDesignPermanentlyLocked, orderForUser, serializ
 import { recommendDesignersForItem } from "../lib/designerRecommendations";
 import { hasLatestRevisionApprovals } from "../lib/designerWorkflowRules";
 import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
+import {
+  createNotificationInTransaction,
+  dispatchNotificationPushBestEffort,
+} from "../lib/notificationPush";
 
 const router: IRouter = Router();
 const dateOnly = (value: Date | null | undefined): string | null | undefined =>
@@ -281,6 +284,7 @@ router.patch(
       update.designStatus = "waiting";
     }
     let managementHandoffPending = false;
+    const pushNotificationIds: number[] = [];
     const transactionResult = await db.transaction(async (tx) => {
       const [current] = await tx
         .select()
@@ -438,7 +442,7 @@ router.patch(
         const latestPreviousTask = openTasks.find(
           (task) => task.designerUserId === current.designerUserId,
         );
-        await tx.insert(appNotifications).values({
+        const notification = await createNotificationInTransaction(tx, {
           recipientUserId: current.designerUserId,
           actorUserId: actor.id,
           itemId: current.id,
@@ -447,7 +451,8 @@ router.patch(
           message: updates.designerUserId
             ? `تم إسناد المنتج «${current.productName}» إلى مصمم آخر. السبب: ${updates.reassignmentReason?.trim()}`
             : `تم إلغاء إسناد المنتج «${current.productName}» منك. السبب: ${updates.reassignmentReason?.trim()}`,
-        });
+        }, req.log);
+        pushNotificationIds.push(notification.id);
       }
       if (designerAssignmentChanged && updates.designerUserId) {
         const [createdTask] = await tx.insert(designerTasks).values({
@@ -464,14 +469,15 @@ router.patch(
           previousStatus: null,
           nextStatus: "newly_assigned",
         });
-        await tx.insert(appNotifications).values({
+        const notification = await createNotificationInTransaction(tx, {
           recipientUserId: updates.designerUserId,
           actorUserId: actor.id,
           itemId: current.id,
           taskId: createdTask.id,
           kind: updates.assignmentPriority === "urgent" ? "urgent_assignment" : "task_assigned",
           message: `تم إسناد المنتج «${current.productName}» إليك${updates.assignmentPriority === "urgent" ? " كأولوية عاجلة" : ""}.`,
-        });
+        }, req.log);
+        pushNotificationIds.push(notification.id);
       }
       if (
         !designerAssignmentChanged &&
@@ -483,14 +489,15 @@ router.patch(
           .where(and(eq(designerTasks.itemId, current.id), eq(designerTasks.designerUserId, current.designerUserId)))
           .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id))
           .limit(1);
-        await tx.insert(appNotifications).values({
+        const notification = await createNotificationInTransaction(tx, {
           recipientUserId: current.designerUserId,
           actorUserId: actor.id,
           itemId: current.id,
           taskId: currentTask?.id ?? null,
           kind: "urgent_assignment",
           message: `تم رفع أولوية المنتج «${current.productName}» إلى عاجلة.`,
-        });
+        }, req.log);
+        pushNotificationIds.push(notification.id);
       }
       if (requestedCapabilityIds !== undefined) {
         await tx
@@ -565,14 +572,15 @@ router.patch(
           ));
         const uniqueRecipients = [...new Set(adminRecipients.map((r) => r.id).filter((id) => id !== actor.id))];
         for (const recipientUserId of uniqueRecipients) {
-          await tx.insert(appNotifications).values({
+          const notification = await createNotificationInTransaction(tx, {
             recipientUserId,
             actorUserId: actor.id,
             itemId: current.id,
             taskId: null,
             kind: "design_submitted_for_approval",
             message: `وافق العميل على التصميم «${current.productName}» في الطلب ${order.orderNumber}، وهو بانتظار موافقة الإدارة.`,
-          });
+          }, req.log);
+          pushNotificationIds.push(notification.id);
         }
       }
       return { missingReason: false, updated: true };
@@ -612,6 +620,9 @@ router.patch(
     if (!transactionResult.updated) {
       res.status(404).json({ error: "Order item not found." });
       return;
+    }
+    for (const notificationId of pushNotificationIds) {
+      dispatchNotificationPushBestEffort(notificationId, req.log);
     }
     const [updated] = await db
       .select()

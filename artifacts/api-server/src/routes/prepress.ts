@@ -2,7 +2,6 @@ import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import {
-  appNotifications,
   appUsers,
   branches,
   customers,
@@ -33,6 +32,10 @@ import {
   type PlateStatus,
 } from "../lib/prepressRules";
 import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
+import {
+  createNotificationWithPushOutbox,
+  dispatchNotificationPushBestEffort,
+} from "../lib/notificationPush";
 
 const router: IRouter = Router();
 
@@ -135,6 +138,7 @@ async function notifyBranchStaff(
   actorUserId: string,
   kind: string,
   message: string,
+  log: Pick<import("pino").Logger, "warn">,
   itemId?: number | null,
 ) {
   const recipients = await db
@@ -152,14 +156,15 @@ async function notifyBranchStaff(
     );
   const uniqueIds = [...new Set(recipients.map((row) => row.id).filter((id) => id !== actorUserId))];
   for (const recipientUserId of uniqueIds) {
-    await db.insert(appNotifications).values({
+    const notification = await createNotificationWithPushOutbox({
       recipientUserId,
       actorUserId,
       itemId: itemId ?? null,
       taskId: null,
       kind,
       message,
-    });
+    }, log);
+    dispatchNotificationPushBestEffort(notification.id, log);
   }
 }
 
@@ -1302,6 +1307,7 @@ router.post(
       user.id,
       "plate_ready",
       `البليت ${outcome.plate.plateCode} (${outcome.plate.materialName}) جاهز الآن للطباعة.`,
+      req.log,
     );
 
     res.json(await fetchPlateDetail(plateId));
@@ -1381,16 +1387,18 @@ router.post(
       user.id,
       "plate_urgent_exception",
       `تم تفويض طباعة عاجلة للبليت غير المكتمل ${outcome.plate.plateCode}. السبب: ${reason}`,
+      req.log,
     );
     if (outcome.plate.responsibleDesignerId !== user.id) {
-      await db.insert(appNotifications).values({
+      const notification = await createNotificationWithPushOutbox({
         recipientUserId: outcome.plate.responsibleDesignerId,
         actorUserId: user.id,
         itemId: null,
         taskId: null,
         kind: "plate_urgent_exception",
         message: `فوّضت الإدارة طباعة عاجلة للبليت ${outcome.plate.plateCode} قبل اكتماله. السبب: ${reason}`,
-      });
+      }, req.log);
+      dispatchNotificationPushBestEffort(notification.id, req.log);
     }
 
     res.json(await fetchPlateDetail(plateId));
@@ -1483,6 +1491,7 @@ router.post(
         user.id,
         "plate_printing_completed",
         `اكتملت طباعة البليت ${outcome.plate.plateCode} (${outcome.plate.materialName}).`,
+        req.log,
       );
     }
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { after, before, mock, test } from "node:test";
 
@@ -89,6 +89,19 @@ const db = drizzle(pool, { schema });
 mock.module("@workspace/db", {
   exports: { ...schema, db, pool },
 });
+let pushProviderSend = async () => ({ statusCode: 201 });
+mock.module("web-push", {
+  exports: {
+    setVapidDetails() {},
+    sendNotification(subscription, payload, options) {
+      return pushProviderSend(subscription, payload, options);
+    },
+  },
+});
+const {
+  createNotificationWithPushOutbox,
+  dispatchNotificationPush,
+} = await import("./notificationPush.ts");
 mock.module(import.meta.resolve("./objectStorage.ts"), {
   exports: {
     ObjectNotFoundError: TestObjectNotFoundError,
@@ -108,7 +121,7 @@ before(async () => {
   }
 
   const express = (await import("express")).default;
-  const [projectBoardRouter, ordersRouter, orderItemsRouter, designerTasksRouter, workflowRouter, storageRouter] =
+  const [projectBoardRouter, ordersRouter, orderItemsRouter, designerTasksRouter, workflowRouter, storageRouter, pushRouter] =
     await Promise.all([
       import("../routes/project-board.ts"),
       import("../routes/orders.ts"),
@@ -116,6 +129,7 @@ before(async () => {
       import("../routes/designer-tasks.ts"),
       import("../routes/designer-workflow.ts"),
       import("../routes/storage.ts"),
+      import("../routes/push.ts"),
     ]);
 
   const app = express();
@@ -132,6 +146,7 @@ before(async () => {
     designerTasksRouter.default,
     workflowRouter.default,
     storageRouter.default,
+    pushRouter.default,
   );
 
   server = await new Promise((resolve, reject) => {
@@ -151,8 +166,8 @@ after(async () => {
   if (pool) await pool.end();
 });
 
-async function request(userId, method, path, body) {
-  const headers = {};
+async function request(userId, method, path, body, extraHeaders = {}) {
+  const headers = { origin: new URL(baseUrl).origin, ...extraHeaders };
   if (userId) headers["x-test-clerk-user"] = userId;
   if (body !== undefined) headers["content-type"] = "application/json";
   const response = await fetch(`${baseUrl}${path}`, {
@@ -405,7 +420,7 @@ async function readItem(itemId) {
   return item;
 }
 
-const { eq, inArray, or } = await import("drizzle-orm");
+const { eq, inArray, or, sql } = await import("drizzle-orm");
 
 test("designer workflow API authorization, isolation, and approval contracts", async (t) => {
   await t.test("returns the customer's stored phone only in the authorized designer task response", () =>
@@ -450,6 +465,394 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       const suspended = await request(inactiveUser.id, "PATCH", `/order-items/${item.id}`, { notes: "test" });
       assert.equal(suspended.status, 403);
       await db.delete(schema.appUsers).where(eq(schema.appUsers.id, inactiveUser.id));
+    }),
+  );
+
+  await t.test("scopes push subscriptions to the authenticated user and rejects cross-origin mutations", () =>
+    withFixture(async (fixture) => {
+      const endpoint = `https://fcm.googleapis.com/send/${randomUUID()}`;
+      const endpointHash = createHash("sha256").update(endpoint).digest("hex");
+      const unauthenticated = await request(null, "POST", "/push/subscriptions/status", { endpoint });
+      assert.equal(unauthenticated.status, 401);
+      const crossOrigin = await request(
+        fixture.users.managerA.id,
+        "POST",
+        "/push/subscriptions/status",
+        { endpoint },
+        { origin: "https://attacker.example" },
+      );
+      assert.equal(crossOrigin.status, 403);
+
+      const [subscription] = await db
+        .insert(schema.pushSubscriptions)
+        .values({
+          userId: fixture.users.managerA.id,
+          endpoint,
+          endpointHash,
+          p256dh: "test-public-key",
+          auth: "test-auth-key",
+        })
+        .returning();
+      const ownerStatus = await request(
+        fixture.users.managerA.id,
+        "POST",
+        "/push/subscriptions/status",
+        { endpoint },
+      );
+      const otherStatus = await request(
+        fixture.users.managerB.id,
+        "POST",
+        "/push/subscriptions/status",
+        { endpoint },
+      );
+      assert.equal(ownerStatus.status, 200);
+      assert.deepEqual(ownerStatus.data, {
+        subscribed: true,
+        subscriptionId: subscription.id,
+        expired: false,
+      });
+      assert.deepEqual(otherStatus.data, {
+        subscribed: false,
+        subscriptionId: null,
+        expired: false,
+      });
+      await db
+        .update(schema.pushSubscriptions)
+        .set({
+          endpoint: "",
+          p256dh: "",
+          auth: "",
+          revokedAt: new Date(),
+        })
+        .where(eq(schema.pushSubscriptions.id, subscription.id));
+      const expiredStatus = await request(
+        fixture.users.managerA.id,
+        "POST",
+        "/push/subscriptions/status",
+        { endpoint },
+      );
+      assert.deepEqual(expiredStatus.data, {
+        subscribed: false,
+        subscriptionId: null,
+        expired: true,
+      });
+
+      const otherDelete = await request(
+        fixture.users.managerB.id,
+        "DELETE",
+        `/push/subscriptions/${subscription.id}`,
+      );
+      assert.equal(otherDelete.status, 404);
+      const ownerDelete = await request(
+        fixture.users.managerA.id,
+        "DELETE",
+        `/push/subscriptions/${subscription.id}`,
+      );
+      assert.equal(ownerDelete.status, 200);
+      assert.deepEqual(ownerDelete.data, { deleted: true });
+    }),
+  );
+
+  await t.test("protects the idempotent outbox drain endpoint with its bearer token", async () => {
+    const previous = {
+      drainToken: process.env.WEB_PUSH_DRAIN_TOKEN,
+      enabled: process.env.WEB_PUSH_ENABLED,
+      publicKey: process.env.WEB_PUSH_VAPID_PUBLIC_KEY,
+      privateKey: process.env.WEB_PUSH_VAPID_PRIVATE_KEY,
+      subject: process.env.WEB_PUSH_VAPID_SUBJECT,
+    };
+    delete process.env.WEB_PUSH_DRAIN_TOKEN;
+    process.env.WEB_PUSH_ENABLED = "true";
+    process.env.WEB_PUSH_VAPID_PUBLIC_KEY = "test-public-key";
+    process.env.WEB_PUSH_VAPID_PRIVATE_KEY = "test-private-key";
+    process.env.WEB_PUSH_VAPID_SUBJECT = "mailto:push-test@example.test";
+    try {
+      const unconfigured = await request(null, "POST", "/push/outbox/drain");
+      assert.equal(unconfigured.status, 503);
+      process.env.WEB_PUSH_DRAIN_TOKEN = "test-only-drain-token";
+      const invalid = await request(
+        null,
+        "POST",
+        "/push/outbox/drain",
+        undefined,
+        { authorization: "Bearer wrong-test-token" },
+      );
+      assert.equal(invalid.status, 401);
+      const authorized = await request(
+        null,
+        "POST",
+        "/push/outbox/drain",
+        undefined,
+        { authorization: "Bearer test-only-drain-token" },
+      );
+      assert.equal(authorized.status, 200, JSON.stringify(authorized.data));
+      assert.deepEqual(authorized.data, { configured: true, examined: 0 });
+    } finally {
+      for (const [key, value] of Object.entries({
+        WEB_PUSH_DRAIN_TOKEN: previous.drainToken,
+        WEB_PUSH_ENABLED: previous.enabled,
+        WEB_PUSH_VAPID_PUBLIC_KEY: previous.publicKey,
+        WEB_PUSH_VAPID_PRIVATE_KEY: previous.privateKey,
+        WEB_PUSH_VAPID_SUBJECT: previous.subject,
+      })) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  await t.test("delivers once per recipient device, retries transient failures, and revokes expired endpoints", () =>
+    withFixture(async (fixture) => {
+      const previousConfig = {
+        enabled: process.env.WEB_PUSH_ENABLED,
+        publicKey: process.env.WEB_PUSH_VAPID_PUBLIC_KEY,
+        privateKey: process.env.WEB_PUSH_VAPID_PRIVATE_KEY,
+        subject: process.env.WEB_PUSH_VAPID_SUBJECT,
+      };
+      const originalProvider = pushProviderSend;
+      process.env.WEB_PUSH_ENABLED = "true";
+      process.env.WEB_PUSH_VAPID_PUBLIC_KEY = "test-public-key";
+      process.env.WEB_PUSH_VAPID_PRIVATE_KEY = "test-private-key";
+      process.env.WEB_PUSH_VAPID_SUBJECT = "mailto:push-test@example.test";
+      try {
+        const publicConfig = await request(
+          fixture.users.managerA.id,
+          "GET",
+          "/push/config",
+        );
+        assert.deepEqual(publicConfig.data, {
+          enabled: true,
+          vapidPublicKey: "test-public-key",
+        });
+        const recipientEndpoints = [
+          `https://fcm.googleapis.com/send/${randomUUID()}`,
+          `https://fcm.googleapis.com/send/${randomUUID()}`,
+        ];
+        const otherEndpoint = `https://fcm.googleapis.com/send/${randomUUID()}`;
+        const createSubscription = async (userId, endpoint) =>
+          request(userId, "POST", "/push/subscriptions", {
+            endpoint,
+            keys: { p256dh: "test-p256dh", auth: "test-auth" },
+          });
+        const recipientSubscriptions = [];
+        for (const endpoint of recipientEndpoints) {
+          const result = await createSubscription(fixture.users.managerA.id, endpoint);
+          assert.equal(result.status, 201, JSON.stringify(result.data));
+          recipientSubscriptions.push(result.data.id);
+        }
+        const otherSubscription = await createSubscription(
+          fixture.users.managerB.id,
+          otherEndpoint,
+        );
+        assert.equal(otherSubscription.status, 201);
+
+        const notification = await createNotificationWithPushOutbox(
+          {
+            recipientUserId: fixture.users.managerA.id,
+            actorUserId: fixture.users.managerB.id,
+            itemId: null,
+            taskId: null,
+            kind: "push_test",
+            message: "private test notification body",
+          },
+          { warn() {} },
+        );
+        const successfulSends = [];
+        pushProviderSend = async (subscription, payload, options) => {
+          successfulSends.push({
+            endpoint: subscription.endpoint,
+            payload: JSON.parse(payload),
+            options,
+          });
+          return { statusCode: 201 };
+        };
+        const log = { warn() {} };
+        await dispatchNotificationPush(notification.id, log);
+        await dispatchNotificationPush(notification.id, log);
+        assert.equal(successfulSends.length, 2);
+        assert.deepEqual(
+          new Set(successfulSends.map((send) => send.endpoint)),
+          new Set(recipientEndpoints),
+        );
+        assert.ok(successfulSends.every((send) =>
+          JSON.stringify(send.payload) === JSON.stringify({
+            notificationId: notification.id,
+            url: `/dashboard?pushNotificationId=${notification.id}`,
+          }),
+        ));
+        assert.equal(
+          successfulSends.some((send) => send.endpoint === otherEndpoint),
+          false,
+        );
+        assert.ok(successfulSends.every((send) => send.options.TTL === 3600));
+        const firstAttempts = await db
+          .select()
+          .from(schema.pushDeliveryAttempts)
+          .where(eq(schema.pushDeliveryAttempts.notificationId, notification.id));
+        assert.equal(firstAttempts.length, 2);
+        assert.ok(firstAttempts.every((attempt) => attempt.status === "delivered"));
+
+        const transientNotification = await createNotificationWithPushOutbox(
+          {
+            recipientUserId: fixture.users.managerA.id,
+            actorUserId: fixture.users.managerB.id,
+            itemId: null,
+            taskId: null,
+            kind: "push_retry_test",
+            message: "transient failure test",
+          },
+          log,
+        );
+        let transientCalls = 0;
+        pushProviderSend = async () => {
+          transientCalls += 1;
+          if (transientCalls === 1) {
+            const error = new Error("provider transient failure");
+            error.statusCode = 503;
+            throw error;
+          }
+          return { statusCode: 201 };
+        };
+        await dispatchNotificationPush(transientNotification.id, log);
+        assert.equal(transientCalls, 2);
+        const retryOutbox = await db
+          .select()
+          .from(schema.pushNotificationOutbox)
+          .where(eq(
+            schema.pushNotificationOutbox.notificationId,
+            transientNotification.id,
+          ));
+        assert.equal(retryOutbox[0].status, "retry");
+        await db
+          .update(schema.pushNotificationOutbox)
+          .set({ availableAt: new Date(0) })
+          .where(eq(schema.pushNotificationOutbox.id, retryOutbox[0].id));
+        await db
+          .update(schema.pushDeliveryAttempts)
+          .set({ availableAt: new Date(0) })
+          .where(eq(
+            schema.pushDeliveryAttempts.notificationId,
+            transientNotification.id,
+          ));
+        await dispatchNotificationPush(transientNotification.id, log);
+        assert.equal(transientCalls, 3);
+        const retriedAttempts = await db
+          .select()
+          .from(schema.pushDeliveryAttempts)
+          .where(eq(
+            schema.pushDeliveryAttempts.notificationId,
+            transientNotification.id,
+          ));
+        assert.ok(retriedAttempts.every((attempt) => attempt.status === "delivered"));
+
+        const expiredNotification = await createNotificationWithPushOutbox(
+          {
+            recipientUserId: fixture.users.managerA.id,
+            actorUserId: fixture.users.managerB.id,
+            itemId: null,
+            taskId: null,
+            kind: "push_expired_test",
+            message: "expired endpoint test",
+          },
+          log,
+        );
+        pushProviderSend = async () => {
+          const error = new Error("provider subscription expired");
+          error.statusCode = 410;
+          throw error;
+        };
+        await dispatchNotificationPush(expiredNotification.id, log);
+        const expiredAttempts = await db
+          .select()
+          .from(schema.pushDeliveryAttempts)
+          .where(eq(
+            schema.pushDeliveryAttempts.notificationId,
+            expiredNotification.id,
+          ));
+        assert.equal(expiredAttempts.length, 2);
+        assert.ok(expiredAttempts.every((attempt) => attempt.status === "expired"));
+        const expiredSubscriptions = await db
+          .select()
+          .from(schema.pushSubscriptions)
+          .where(inArray(schema.pushSubscriptions.id, recipientSubscriptions));
+        assert.ok(expiredSubscriptions.every((subscription) =>
+          subscription.revokedAt &&
+          subscription.endpoint === "" &&
+          subscription.p256dh === "" &&
+          subscription.auth === "",
+        ));
+        const expiredDeviceStatus = await request(
+          fixture.users.managerA.id,
+          "POST",
+          "/push/subscriptions/status",
+          { endpoint: recipientEndpoints[0] },
+        );
+        assert.deepEqual(expiredDeviceStatus.data, {
+          subscribed: false,
+          subscriptionId: null,
+          expired: true,
+        });
+      } finally {
+        pushProviderSend = originalProvider;
+        for (const [key, value] of Object.entries({
+          WEB_PUSH_ENABLED: previousConfig.enabled,
+          WEB_PUSH_VAPID_PUBLIC_KEY: previousConfig.publicKey,
+          WEB_PUSH_VAPID_PRIVATE_KEY: previousConfig.privateKey,
+          WEB_PUSH_VAPID_SUBJECT: previousConfig.subject,
+        })) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    }),
+  );
+
+  await t.test("preserves the in-app notification and business action if outbox insertion fails", () =>
+    withFixture(async (fixture) => {
+      await db.execute(sql`
+        CREATE OR REPLACE FUNCTION reject_push_outbox_for_test()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        BEGIN
+          RAISE EXCEPTION 'test-only outbox failure';
+        END;
+        $$
+      `);
+      await db.execute(sql`
+        CREATE TRIGGER reject_push_outbox_for_test
+        BEFORE INSERT ON push_notification_outbox
+        FOR EACH ROW EXECUTE FUNCTION reject_push_outbox_for_test()
+      `);
+      try {
+        const { item } = await fixture.createItem();
+        const result = await request(
+          fixture.users.managerA.id,
+          "PATCH",
+          `/order-items/${item.id}`,
+          {
+            designerUserId: fixture.users.designerOtherA.id,
+            reassignmentReason: "test isolated push failure",
+          },
+        );
+        assert.equal(result.status, 200, JSON.stringify(result.data));
+        const notifications = await db
+          .select()
+          .from(schema.appNotifications)
+          .where(eq(schema.appNotifications.itemId, item.id));
+        assert.equal(notifications.length, 2);
+        const outbox = await db
+          .select()
+          .from(schema.pushNotificationOutbox)
+          .where(inArray(
+            schema.pushNotificationOutbox.notificationId,
+            notifications.map((notification) => notification.id),
+          ));
+        assert.equal(outbox.length, 0);
+      } finally {
+        await db.execute(sql`DROP TRIGGER IF EXISTS reject_push_outbox_for_test ON push_notification_outbox`);
+        await db.execute(sql`DROP FUNCTION IF EXISTS reject_push_outbox_for_test()`);
+      }
     }),
   );
 
@@ -1007,6 +1410,14 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.ok(reassignmentNotifications.some((notice) =>
         notice.recipientUserId === fixture.users.designerOtherA.id && notice.kind === "task_assigned",
       ));
+      const reassignmentOutbox = await db
+        .select()
+        .from(schema.pushNotificationOutbox)
+        .where(inArray(
+          schema.pushNotificationOutbox.notificationId,
+          reassignmentNotifications.map((notification) => notification.id),
+        ));
+      assert.equal(reassignmentOutbox.length, reassignmentNotifications.length);
       const assignmentActivity = await db.select().from(schema.orderActivity)
         .where(eq(schema.orderActivity.orderId, order.id));
       assert.ok(assignmentActivity.some((event) =>
@@ -1088,6 +1499,19 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.ok(matching.some((entry) => entry.kind === "designer_request"));
       assert.deepEqual(receptionBInbox.data.filter((entry) => entry.itemId === item.id), []);
       const notification = matching.find((entry) => entry.kind === "designer_request");
+      const recipientDetail = await request(
+        fixture.users.managerA.id,
+        "GET",
+        `/notifications/${notification.id}`,
+      );
+      const otherRecipientDetail = await request(
+        fixture.users.receptionB.id,
+        "GET",
+        `/notifications/${notification.id}`,
+      );
+      assert.equal(recipientDetail.status, 200);
+      assert.equal(recipientDetail.data.id, notification.id);
+      assert.equal(otherRecipientDetail.status, 404);
       const otherRecipientRead = await request(fixture.users.receptionB.id, "PATCH", `/notifications/${notification.id}/read`, {});
       assert.equal(otherRecipientRead.status, 404);
       const recipientRead = await request(fixture.users.managerA.id, "PATCH", `/notifications/${notification.id}/read`, {});

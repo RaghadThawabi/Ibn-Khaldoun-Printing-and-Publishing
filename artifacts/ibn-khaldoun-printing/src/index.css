@@ -363,6 +363,11 @@ span.designer-task-order:hover{text-decoration:none}
 .notification-state { justify-self: start; color: #286d64; font-size: 12px; font-weight: 700; }
 .notification-row.is-read .notification-state { color: #718080; font-weight: 500; }
 .notification-row small { color: #718080; }
+.browser-push-control { display: grid; gap: 8px; padding: 10px; border: 1px solid #e1e8e2; border-radius: 9px; background: #f7faf7; }
+.browser-push-copy { display: grid; gap: 3px; }
+.browser-push-copy strong { color: #203b45; font-size: 13px; }
+.browser-push-copy span, .browser-push-message { color: #647570; font-size: 12px; line-height: 1.5; }
+.browser-push-control .btn { justify-self: start; min-height: 36px; }
 .paused-task-count { padding: 4px 8px; border-radius: 99px; background: #fff2d9; color: #84550a; font-size: 12px; }
 .paused-task-badge { padding: 5px 9px; border: 1px solid #ead39e; border-radius: 999px; background: #fff2d9; color: #84550a; font-size: 12px; font-weight: 700; }
 .pause-task-control { padding-top: 10px; border-top: 1px solid #e6ebe5; }

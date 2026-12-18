@@ -17,6 +17,7 @@ import {
   getGetDesignerRecommendationsQueryOptions, getGetDesignerRecommendationsQueryKey,
   getListDesignerTasksQueryKey,
   getListNotificationsQueryKey, useListNotifications, useMarkNotificationRead,
+  getGetNotificationQueryKey, useGetNotification,
   useListOrderActivity, getListOrderActivityQueryKey, useRequestUploadUrl, useGetPrivateStorageObject, getGetPrivateStorageObjectQueryKey,
 } from '@workspace/api-client-react';
 import type { GetDesignerRecommendationsQueryResult } from '@workspace/api-client-react';
@@ -45,6 +46,8 @@ import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 import { productWorkflowLabels, ProductWorkflowBadge } from '@/lib/product-workflow';
 import { designerSelectOptionLabel, eligibleDesignersForBranch } from '@/lib/designer-assignment';
 import { playNotificationTone, trackNotificationArrivals } from '@/lib/notification-arrivals';
+import { consumeSystemAlertIds } from '@/lib/browser-push';
+import { BrowserPushControl } from '@/components/browser-push-control';
 import { designerDesignStatusKeys, designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus, selectableDesignStatusKeys } from '@/lib/status-labels';
 import '@/index.css';
 
@@ -290,10 +293,26 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   const [, setLocation] = useLocation();
   const inboxRef = useRef<HTMLDivElement | null>(null);
   const seenNotificationIds = useRef<Set<number> | null>(null);
+  const systemAlertIds = useRef<Set<number>>(new Set());
+  const handledPushNotificationId = useRef<number | null>(null);
   const pendingSoundIds = useRef<number[]>([]);
   const audioContext = useRef<AudioContext | null>(null);
   const audioUnlocked = useRef(false);
-  const notificationQueryKey = [...getListNotificationsQueryKey(), userId];
+  const notificationQueryKey = useMemo(
+    () => [...getListNotificationsQueryKey(), userId],
+    [userId],
+  );
+  const pushNotificationId = useMemo(() => {
+    const rawId = new URLSearchParams(window.location.search).get('pushNotificationId');
+    const id = Number(rawId);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }, []);
+  const pushedNotification = useGetNotification(pushNotificationId ?? 0, {
+    query: {
+      queryKey: getGetNotificationQueryKey(pushNotificationId ?? 0),
+      enabled: pushNotificationId !== null,
+    },
+  });
   const notifications = useListNotifications({
     query: {
       queryKey: notificationQueryKey,
@@ -341,13 +360,52 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   };
   useEffect(() => {
     if (!notifications.data || !notifications.isFetchedAfterMount) return;
-    const tracked = trackNotificationArrivals(seenNotificationIds.current, notifications.data);
-    seenNotificationIds.current = tracked.seenIds;
-    if (tracked.newIds.length && typeof window !== 'undefined' && window.AudioContext) {
-      pendingSoundIds.current.push(...tracked.newIds);
-      flushPendingSounds();
-    }
+    let active = true;
+    void consumeSystemAlertIds().then((storedSystemAlertIds) => {
+      if (!active) {
+        storedSystemAlertIds.forEach((id) => systemAlertIds.current.add(id));
+        return;
+      }
+      const suppressedIds = new Set([
+        ...storedSystemAlertIds,
+        ...systemAlertIds.current,
+      ]);
+      systemAlertIds.current.clear();
+      const tracked = trackNotificationArrivals(
+        seenNotificationIds.current,
+        notifications.data,
+      );
+      seenNotificationIds.current = tracked.seenIds;
+      const audibleIds = tracked.newIds.filter((id) => !suppressedIds.has(id));
+      if (audibleIds.length && typeof window !== 'undefined' && window.AudioContext) {
+        pendingSoundIds.current.push(...audibleIds);
+        flushPendingSounds();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [notifications.data, notifications.isFetchedAfterMount]);
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onWorkerMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (
+        !data ||
+        data.type !== 'push-notification-arrived' ||
+        !Number.isSafeInteger(data.notificationId)
+      ) return;
+      if (data.systemNotificationShown) {
+        systemAlertIds.current.add(data.notificationId);
+        return;
+      }
+      if (data.foreground) {
+        void queryClient.invalidateQueries({ queryKey: notificationQueryKey });
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onWorkerMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onWorkerMessage);
+  }, [queryClient, notificationQueryKey]);
   useEffect(() => {
     const onUserInteraction = () => unlockAudio();
     document.addEventListener('pointerdown', onUserInteraction);
@@ -402,6 +460,19 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
       setLocation('/designer-tasks');
     }
   };
+  useEffect(() => {
+    if (
+      pushNotificationId === null ||
+      handledPushNotificationId.current === pushNotificationId
+    ) return;
+    if (pushedNotification.data) {
+      handledPushNotificationId.current = pushNotificationId;
+      void openNotification(pushedNotification.data);
+    } else if (pushedNotification.isError) {
+      handledPushNotificationId.current = pushNotificationId;
+      setLocation('/dashboard');
+    }
+  }, [pushNotificationId, pushedNotification.data, pushedNotification.isError]);
   return <div ref={inboxRef} className="notification-inbox">
     <button className="btn btn-outline notification-trigger" type="button" aria-label={`فتح الإشعارات، ${unread} غير مقروءة`} aria-expanded={open} aria-controls="notification-center" onClick={() => setOpen(value => !value)} data-testid="button-notification-center">
       <Bell size={18} aria-hidden="true" /> <span>الإشعارات</span>
@@ -409,6 +480,7 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
     </button>
     {open && <div id="notification-center" className="notification-popover" role="dialog" aria-label="مركز الإشعارات" dir="rtl">
       <div className="notification-popover-heading"><strong>مركز الإشعارات</strong><span>{unread} غير مقروءة</span></div>
+      <BrowserPushControl />
       {notifications.isLoading ? <p>جارٍ التحميل...</p> : notifications.isError ? <p role="alert">تعذّر تحميل الإشعارات.</p> : !notifications.data?.length ? <p>لا توجد إشعارات.</p> :
         notifications.data.map(notification => <button className={`notification-row ${notification.readAt ? 'is-read' : 'is-unread'}`} type="button" key={notification.id} onClick={() => void openNotification(notification)} data-testid={`button-notification-${notification.id}`}>
           <span className="notification-message">{notification.message}</span>

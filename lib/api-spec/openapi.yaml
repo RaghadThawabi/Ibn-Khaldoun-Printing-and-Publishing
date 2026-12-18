@@ -890,6 +890,26 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/AppNotification"
+  /notifications/{notificationId}:
+    get:
+      operationId: getNotification
+      tags: [application]
+      summary: Get one recipient-owned notification
+      parameters:
+        - $ref: "#/components/parameters/NotificationId"
+      responses:
+        "200":
+          description: The requested notification for the signed-in recipient.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppNotification"
+        "404":
+          description: Notification not found for this recipient.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /notifications/{notificationId}/read:
     patch:
       operationId: markNotificationRead
@@ -904,6 +924,118 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AppNotification"
+  /push/config:
+    get:
+      operationId: getPushConfig
+      tags: [application]
+      summary: Get browser push availability and its public VAPID key
+      responses:
+        "200":
+          description: Browser push configuration; never includes the VAPID private key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushConfigResponse"
+  /push/subscriptions/status:
+    post:
+      operationId: checkPushSubscription
+      tags: [application]
+      summary: Check whether this browser subscription belongs to the signed-in user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushSubscriptionStatusInput"
+      responses:
+        "200":
+          description: Whether the signed-in user owns this subscription.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushSubscriptionStatusResponse"
+        "400":
+          description: Invalid or unsupported push endpoint.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /push/subscriptions:
+    post:
+      operationId: createPushSubscription
+      tags: [application]
+      summary: Save a browser subscription for the signed-in user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushSubscriptionInput"
+      responses:
+        "201":
+          description: Subscription saved without returning its endpoint or keys.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedPushSubscription"
+        "400":
+          description: Invalid or unsupported push endpoint.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Push delivery is not configured in this environment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /push/subscriptions/{subscriptionId}:
+    delete:
+      operationId: deletePushSubscription
+      tags: [application]
+      summary: Remove a subscription owned by the signed-in user
+      parameters:
+        - $ref: "#/components/parameters/PushSubscriptionId"
+      responses:
+        "200":
+          description: Subscription removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushSubscriptionDeleted"
+        "404":
+          description: Subscription not found for this user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /push/outbox/drain:
+    post:
+      operationId: drainPushOutbox
+      tags: [application]
+      summary: Drain due push deliveries with a dedicated bearer token
+      security:
+        - PushDrainBearer: []
+      responses:
+        "200":
+          description: Number of due push jobs examined.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushOutboxDrainResult"
+        "401":
+          description: Drain token was missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: The drain token or VAPID configuration is not set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /orders/{orderId}:
     get:
       operationId: getOrder
@@ -1193,6 +1325,17 @@ components:
       schema:
         type: integer
         minimum: 1
+    PushSubscriptionId:
+      name: subscriptionId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+  securitySchemes:
+    PushDrainBearer:
+      type: http
+      scheme: bearer
   schemas:
     HealthStatus:
       type: object
@@ -2165,6 +2308,80 @@ components:
         createdAt:
           type: string
           format: date-time
+    PushConfigResponse:
+      type: object
+      required: [enabled, vapidPublicKey]
+      properties:
+        enabled:
+          type: boolean
+        vapidPublicKey:
+          type: [string, "null"]
+    PushSubscriptionKeysInput:
+      type: object
+      required: [p256dh, auth]
+      properties:
+        p256dh:
+          type: string
+          minLength: 1
+          maxLength: 512
+        auth:
+          type: string
+          minLength: 1
+          maxLength: 256
+    PushSubscriptionInput:
+      type: object
+      required: [endpoint, keys]
+      properties:
+        endpoint:
+          type: string
+          format: uri
+          minLength: 1
+          maxLength: 4096
+        keys:
+          $ref: "#/components/schemas/PushSubscriptionKeysInput"
+    PushSubscriptionStatusInput:
+      type: object
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          format: uri
+          minLength: 1
+          maxLength: 4096
+    PushSubscriptionStatusResponse:
+      type: object
+      required: [subscribed, subscriptionId, expired]
+      properties:
+        subscribed:
+          type: boolean
+        subscriptionId:
+          type: [integer, "null"]
+        expired:
+          type: boolean
+    SavedPushSubscription:
+      type: object
+      required: [id, createdAt]
+      properties:
+        id:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    PushSubscriptionDeleted:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
+    PushOutboxDrainResult:
+      type: object
+      required: [configured, examined]
+      properties:
+        configured:
+          type: boolean
+        examined:
+          type: integer
+          minimum: 0
     OrderItemUpdate:
       type: object
       properties:

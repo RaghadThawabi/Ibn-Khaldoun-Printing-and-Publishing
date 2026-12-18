@@ -20,7 +20,6 @@ import {
   UpdateOrderResponse,
 } from "@workspace/api-zod";
 import {
-  appNotifications,
   appUsers,
   customers,
   db,
@@ -51,6 +50,10 @@ import {
   orderForUser,
   toIso,
 } from "../lib/orderData";
+import {
+  createNotificationInTransaction,
+  dispatchNotificationPushBestEffort,
+} from "../lib/notificationPush";
 
 const router: IRouter = Router();
 
@@ -250,6 +253,7 @@ router.post(
         designerMap.set(designer.id, designer);
       }
     }
+    const pushNotificationIds: number[] = [];
     const orderId = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(orders)
@@ -372,14 +376,15 @@ router.post(
           previousStatus: null,
           nextStatus: "newly_assigned",
         });
-        await tx.insert(appNotifications).values({
+        const notification = await createNotificationInTransaction(tx, {
           recipientUserId: createdItem.designerUserId,
           actorUserId: user.id,
           itemId: createdItem.id,
           taskId: createdTask.id,
           kind: "task_assigned",
           message: `تم إسناد المنتج «${createdItem.productName}» إليك.`,
-        });
+        }, req.log);
+        pushNotificationIds.push(notification.id);
         const assignedProfile = designerMap.get(createdItem.designerUserId);
         const assignedLabel = assignedProfile
           ? [assignedProfile.firstName, assignedProfile.lastName].filter(Boolean).join(" ") ||
@@ -394,6 +399,9 @@ router.post(
       }
       return created.id;
     });
+    for (const notificationId of pushNotificationIds) {
+      dispatchNotificationPushBestEffort(notificationId, req.log);
+    }
     const detail = await fetchOrderDetail(orderId);
     if (!detail) {
       res.status(500).json({ error: "The order was saved but could not be loaded." });

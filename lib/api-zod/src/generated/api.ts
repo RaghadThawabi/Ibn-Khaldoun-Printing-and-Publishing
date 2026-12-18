@@ -1508,6 +1508,30 @@ export const ListNotificationsResponse = zod.array(ListNotificationsResponseItem
 
 
 /**
+ * @summary Get one recipient-owned notification
+ */
+
+
+
+export const GetNotificationParams = zod.object({
+  "notificationId": zod.coerce.number().int().min(1)
+})
+
+export const GetNotificationResponse = zod.object({
+  "id": zod.int(),
+  "recipientUserId": zod.string(),
+  "actorUserId": zod.string().nullable(),
+  "itemId": zod.int().nullable(),
+  "taskId": zod.int().nullable(),
+  "orderId": zod.int().nullable(),
+  "kind": zod.string(),
+  "message": zod.string(),
+  "readAt": zod.coerce.date().nullable(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
  * @summary Mark a recipient-owned notification as read
  */
 
@@ -1528,6 +1552,86 @@ export const MarkNotificationReadResponse = zod.object({
   "message": zod.string(),
   "readAt": zod.coerce.date().nullable(),
   "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Get browser push availability and its public VAPID key
+ */
+export const GetPushConfigResponse = zod.object({
+  "enabled": zod.boolean(),
+  "vapidPublicKey": zod.string().nullable()
+})
+
+
+/**
+ * @summary Check whether this browser subscription belongs to the signed-in user
+ */
+export const checkPushSubscriptionBodyEndpointMax = 4096;
+
+
+
+export const CheckPushSubscriptionBody = zod.object({
+  "endpoint": zod.url().min(1).max(checkPushSubscriptionBodyEndpointMax)
+})
+
+export const CheckPushSubscriptionResponse = zod.object({
+  "subscribed": zod.boolean(),
+  "subscriptionId": zod.int().nullable(),
+  "expired": zod.boolean()
+})
+
+
+/**
+ * @summary Save a browser subscription for the signed-in user
+ */
+export const createPushSubscriptionBodyEndpointMax = 4096;
+
+export const createPushSubscriptionBodyKeysP256dhMax = 512;
+
+export const createPushSubscriptionBodyKeysAuthMax = 256;
+
+
+
+export const CreatePushSubscriptionBody = zod.object({
+  "endpoint": zod.url().min(1).max(createPushSubscriptionBodyEndpointMax),
+  "keys": zod.object({
+  "p256dh": zod.string().min(1).max(createPushSubscriptionBodyKeysP256dhMax),
+  "auth": zod.string().min(1).max(createPushSubscriptionBodyKeysAuthMax)
+})
+})
+
+export const CreatePushSubscriptionResponse = zod.object({
+  "id": zod.int(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Remove a subscription owned by the signed-in user
+ */
+
+
+
+export const DeletePushSubscriptionParams = zod.object({
+  "subscriptionId": zod.coerce.number().int().min(1)
+})
+
+export const DeletePushSubscriptionResponse = zod.object({
+  "deleted": zod.boolean()
+})
+
+
+/**
+ * @summary Drain due push deliveries with a dedicated bearer token
+ */
+export const drainPushOutboxResponseExaminedMin = 0;
+
+
+
+export const DrainPushOutboxResponse = zod.object({
+  "configured": zod.boolean(),
+  "examined": zod.int().min(drainPushOutboxResponseExaminedMin)
 })
 
 

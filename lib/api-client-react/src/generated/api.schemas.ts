@@ -920,6 +920,64 @@ export interface AppNotification {
   createdAt: string;
 }
 
+export interface PushConfigResponse {
+  enabled: boolean;
+  /** @nullable */
+  vapidPublicKey: string | null;
+}
+
+export interface PushSubscriptionKeysInput {
+  /**
+     * @minLength 1
+     * @maxLength 512
+     */
+  p256dh: string;
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  auth: string;
+}
+
+export interface PushSubscriptionInput {
+  /**
+     * @minLength 1
+     * @maxLength 4096
+     */
+  endpoint: string;
+  keys: PushSubscriptionKeysInput;
+}
+
+export interface PushSubscriptionStatusInput {
+  /**
+     * @minLength 1
+     * @maxLength 4096
+     */
+  endpoint: string;
+}
+
+export interface PushSubscriptionStatusResponse {
+  subscribed: boolean;
+  /** @nullable */
+  subscriptionId: number | null;
+  expired: boolean;
+}
+
+export interface SavedPushSubscription {
+  id: number;
+  createdAt: string;
+}
+
+export interface PushSubscriptionDeleted {
+  deleted: boolean;
+}
+
+export interface PushOutboxDrainResult {
+  configured: boolean;
+  /** @minimum 0 */
+  examined: number;
+}
+
 export interface OrderItemUpdate {
   /**
      * @minLength 1
