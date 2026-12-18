@@ -868,6 +868,28 @@ function OrderDetail() {
   const [responsibleUserSaving, setResponsibleUserSaving] = useState(false);
   const responsibleUserSavingRef = useRef(false);
   const [responsibleUserError, setResponsibleUserError] = useState('');
+  const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
+  const activityToggleButtonRef = useRef<HTMLButtonElement | null>(null);
+  const activityCloseButtonRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!activityDrawerOpen) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActivityDrawerOpen(false);
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        activityCloseButtonRef.current?.focus();
+      }
+    };
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', onKeyDown);
+    activityCloseButtonRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.removeEventListener('keydown', onKeyDown);
+      activityToggleButtonRef.current?.focus();
+    };
+  }, [activityDrawerOpen]);
   const prepressItemStatuses = useQuery({
     queryKey: ['prepress-order-items-status', id],
     queryFn: () => prepressFetch<OrderItemPrepressStatus[]>(`/prepress/orders/${id}/items-status`),
@@ -995,19 +1017,24 @@ function OrderDetail() {
   const currentResponsibleUserId = o.responsibleUser?.id || '';
   const selectedResponsibleUserId = responsibleUserDraft ?? currentResponsibleUserId;
   return <>
-    <PageTitle title={`طلب ${o.orderNumber}`} subtitle={`${o.customer.name} · ${o.branch.name}`} action={<Link href="/orders" className="btn btn-outline"><ArrowLeft size={17} />كل الطلبات</Link>} />
+    <PageTitle title={`طلب ${o.orderNumber}`} subtitle={`${o.customer.name} · ${o.branch.name}`} action={<div className="order-page-actions">
+      <button type="button" className="btn btn-outline" ref={activityToggleButtonRef} aria-expanded={activityDrawerOpen} aria-controls={`activity-drawer-${id}`} onClick={() => setActivityDrawerOpen(true)} data-testid="button-open-order-activity"><Activity size={17} />سجل النشاط</button>
+      <Link href="/orders" className="btn btn-outline"><ArrowLeft size={17} />كل الطلبات</Link>
+    </div>} />
     <div className="order-layout">
-      <div className="stack">
+      <div className="stack order-main-stack">
         <section className="panel">
           <div className="inline" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
             <h2 style={{ margin: 0, fontSize: 20 }}>ملخص الطلب</h2>
             {o.orderExceptionStatus !== 'none' && <span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span>}
           </div>
-          <div className="meta-row"><span>العميل</span><strong>{o.customer.name}</strong></div>
-          <div className="meta-row"><span>الفرع</span><strong>{o.branch.name}</strong></div>
-          <div className="meta-row"><span>مصدر الطلب</span><strong>{displayStatus(o.source)} {o.sourceDetails || ''}</strong></div>
+          <div className="order-summary-facts">
+            <div className="meta-row"><span>العميل</span><strong>{o.customer.name}</strong></div>
+            <div className="meta-row"><span>الفرع</span><strong>{o.branch.name}</strong></div>
+            <div className="meta-row"><span>مصدر الطلب</span><strong>{displayStatus(o.source)} {o.sourceDetails || ''}</strong></div>
+          </div>
           <div className="workflow-count-grid order-workflow-counts">{Object.entries(o.items.reduce((counts, item) => { const status = item.workflowStatus || 'new'; counts[status] = (counts[status] || 0) + 1; return counts; }, {} as Record<string, number>)).map(([status, count]) => <div className="workflow-count-item" key={status}><ProductWorkflowBadge status={status as keyof typeof productWorkflowLabels} /><strong>{count}</strong></div>)}</div>
-          <div className="form-grid" style={{ marginTop: 12 }}>
+          <div className="form-grid order-summary-fields" style={{ marginTop: 12 }}>
             {canAssignOrder ? <div className="field">
               <label htmlFor="select-order-owner">المسؤول عن الطلب</label>
               <div className="stack">
@@ -1045,8 +1072,8 @@ function OrderDetail() {
               }} data-testid="input-order-delivery-date" />
             </div>
           </div>
-          <div className="meta-row"><span>تاريخ التسجيل</span><strong>{niceDate(o.createdAt)}</strong></div>
-          {o.notes && <p>{o.notes}</p>}
+          <div className="meta-row order-created-at"><span>تاريخ التسجيل</span><strong>{niceDate(o.createdAt)}</strong></div>
+          {o.notes && <p className="order-summary-notes">{o.notes}</p>}
           {canEditOrder && <div className="inline" style={{ marginTop: 16 }}>
             <select id={`override-status-${id}`} className="select" style={{ maxWidth: 210 }} defaultValue="none" data-testid="select-order-exception">
               {orderStatusOptions.map(s => <option value={s} key={s}>{s === 'none' ? 'تغيير حالة الطلب' : displayStatus(s)}</option>)}
@@ -1233,29 +1260,37 @@ function OrderDetail() {
             </div>;
           })}
         </section>
-        <section className="panel">
-          <h2 style={{ fontSize: 20, marginTop: 0 }}>الملفات المرفقة</h2>
-          {o.attachments.some(attachment => !attachment.itemId) ? <><h3 className="attachment-subtitle">ملفات الطلب</h3><div className="inline">{o.attachments.filter(attachment => !attachment.itemId).map(a => <AttachmentLink key={a.id} attachment={a} />)}</div></> : <p style={{ color: '#718080' }}>لا توجد ملفات عامة للطلب.</p>}
-          {o.attachments.some(attachment => attachment.itemId) && <div className="attachment-item-index"><h3 className="attachment-subtitle">ملفات المنتجات</h3>{o.items.filter(item => o.attachments.some(attachment => attachment.itemId === item.id)).map(item => <div className="attachment-item-row" key={item.id}><strong>{item.productName}</strong><div className="inline">{o.attachments.filter(attachment => attachment.itemId === item.id).map(a => <AttachmentLink key={a.id} attachment={a} />)}</div></div>)}</div>}
-          <AttachmentUploader orderId={id} onUploaded={invalidate} />
-        </section>
-        <section className="panel">
-          <h2 style={{ fontSize: 20, marginTop: 0 }}>المراجع الواردة</h2>
-          {o.references.length ? o.references.map(r => <div className="meta-row" key={r.id}><span>{displayStatus(r.source)} · {niceDate(r.receivedAt)}</span><strong>{r.referenceDetails || 'بدون تفاصيل'}</strong></div>) : <p style={{ color: '#718080' }}>لا توجد مراجع مرتبطة.</p>}
-          {canEditOrder && <form onSubmit={onReference} className="form-grid" style={{ marginTop: 18 }}>
-            <div className="field"><label htmlFor="select-reference-source">المصدر</label><select id="select-reference-source" className="select" value={referenceSource} onChange={e => setReferenceSource(e.target.value)} data-testid="select-reference-source">{['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other'].map(s => <option key={s} value={s}>{displayStatus(s)}</option>)}</select></div>
-            <div className="field"><label htmlFor="input-reference-details">تفاصيل المرجع</label><input id="input-reference-details" className="input" value={referenceDetails} onChange={e => setReferenceDetails(e.target.value)} placeholder="رابط أو وصف مختصر" data-testid="input-reference-details" /></div>
-            <div><button className="btn btn-quiet" disabled={linkRef.isPending} data-testid="button-link-reference"><Plus size={16} />ربط مرجع وارد</button></div>
-          </form>}
-        </section>
+        <div className="order-secondary-grid">
+          <section className="panel">
+            <h2 style={{ fontSize: 20, marginTop: 0 }}>الملفات المرفقة</h2>
+            {o.attachments.some(attachment => !attachment.itemId) ? <><h3 className="attachment-subtitle">ملفات الطلب</h3><div className="inline">{o.attachments.filter(attachment => !attachment.itemId).map(a => <AttachmentLink key={a.id} attachment={a} />)}</div></> : <p style={{ color: '#718080' }}>لا توجد ملفات عامة للطلب.</p>}
+            {o.attachments.some(attachment => attachment.itemId) && <div className="attachment-item-index"><h3 className="attachment-subtitle">ملفات المنتجات</h3>{o.items.filter(item => o.attachments.some(attachment => attachment.itemId === item.id)).map(item => <div className="attachment-item-row" key={item.id}><strong>{item.productName}</strong><div className="inline">{o.attachments.filter(attachment => attachment.itemId === item.id).map(a => <AttachmentLink key={a.id} attachment={a} />)}</div></div>)}</div>}
+            <AttachmentUploader orderId={id} onUploaded={invalidate} />
+          </section>
+          <section className="panel">
+            <h2 style={{ fontSize: 20, marginTop: 0 }}>المراجع الواردة</h2>
+            {o.references.length ? o.references.map(r => <div className="meta-row" key={r.id}><span>{displayStatus(r.source)} · {niceDate(r.receivedAt)}</span><strong>{r.referenceDetails || 'بدون تفاصيل'}</strong></div>) : <p style={{ color: '#718080' }}>لا توجد مراجع مرتبطة.</p>}
+            {canEditOrder && <form onSubmit={onReference} className="form-grid" style={{ marginTop: 18 }}>
+              <div className="field"><label htmlFor="select-reference-source">المصدر</label><select id="select-reference-source" className="select" value={referenceSource} onChange={e => setReferenceSource(e.target.value)} data-testid="select-reference-source">{['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other'].map(s => <option key={s} value={s}>{displayStatus(s)}</option>)}</select></div>
+              <div className="field"><label htmlFor="input-reference-details">تفاصيل المرجع</label><input id="input-reference-details" className="input" value={referenceDetails} onChange={e => setReferenceDetails(e.target.value)} placeholder="رابط أو وصف مختصر" data-testid="input-reference-details" /></div>
+              <div><button className="btn btn-quiet" disabled={linkRef.isPending} data-testid="button-link-reference"><Plus size={16} />ربط مرجع وارد</button></div>
+            </form>}
+          </section>
+        </div>
       </div>
-      <aside className="stack">
-        <section className="panel">
-          <h2 style={{ fontSize: 19, marginTop: 0 }}>سجل النشاط</h2>
-          {activity.isLoading ? <div className="skeleton" /> : activity.isError ? <p>تعذّر تحميل سجل النشاط.</p> : (activity.data || o.activity).length ? (activity.data || o.activity).map(a => <div className="activity-row" key={a.id}><span className="activity-dot" /><div><strong>{a.summary}</strong><div style={{ color: '#718080', fontSize: 12, marginTop: 4 }}>{a.actorName} · {niceDate(a.occurredAt)}</div></div></div>) : <p style={{ color: '#718080' }}>لا يوجد نشاط مسجل بعد.</p>}
-        </section>
-      </aside>
     </div>
+    {activityDrawerOpen && <div className="activity-drawer-layer" data-testid="order-activity-drawer-layer">
+      <button type="button" className="activity-drawer-backdrop" aria-label="إغلاق سجل النشاط" onClick={() => setActivityDrawerOpen(false)} />
+      <aside id={`activity-drawer-${id}`} className="activity-drawer" role="dialog" aria-modal="true" aria-labelledby={`activity-drawer-title-${id}`} data-testid="order-activity-drawer">
+        <header className="activity-drawer-header">
+          <h2 id={`activity-drawer-title-${id}`}>سجل النشاط</h2>
+          <button type="button" className="btn btn-outline activity-drawer-close" ref={activityCloseButtonRef} aria-label="إغلاق سجل النشاط" onClick={() => setActivityDrawerOpen(false)} data-testid="button-close-order-activity"><X size={18} /></button>
+        </header>
+        <div className="activity-drawer-content">
+          {activity.isLoading ? <div className="skeleton" /> : activity.isError ? <p>تعذّر تحميل سجل النشاط.</p> : (activity.data || o.activity).length ? (activity.data || o.activity).map(a => <div className="activity-row" key={a.id}><span className="activity-dot" /><div><strong>{a.summary}</strong><div style={{ color: '#718080', fontSize: 12, marginTop: 4 }}>{a.actorName} · {niceDate(a.occurredAt)}</div></div></div>) : <p style={{ color: '#718080' }}>لا يوجد نشاط مسجل بعد.</p>}
+        </div>
+      </aside>
+    </div>}
     {error && <p role="alert" style={{ color: '#a64434', marginTop: 16 }} data-testid="error-order-update">{error}</p>}
   </>;
 }
