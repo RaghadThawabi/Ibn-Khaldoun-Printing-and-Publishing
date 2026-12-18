@@ -44,6 +44,7 @@ import { StaffMultiSelect, type StaffMultiSelectOption } from '@/components/team
 import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 import { productWorkflowLabels, ProductWorkflowBadge } from '@/lib/product-workflow';
 import { designerSelectOptionLabel, eligibleDesignersForBranch } from '@/lib/designer-assignment';
+import { playNotificationTone, trackNotificationArrivals } from '@/lib/notification-arrivals';
 import { designerDesignStatusKeys, designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus, selectableDesignStatusKeys } from '@/lib/status-labels';
 import '@/index.css';
 
@@ -277,19 +278,25 @@ function Shell({ children }: { children: ReactNode }) {
     <div className="workspace">
       <header className="topbar">
         <div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div>
-        <div className="inline"><NotificationsInbox role={role} /><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div>
+        <div className="inline"><NotificationsInbox key={user?.id || 'no-user'} userId={user?.id || ''} role={role} /><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div>
       </header>
       <main className="page-content">{restrictedPage ? <div className="panel"><Empty title={restrictedTitle} detail={restrictedDetail} /></div> : children}</main>
     </div>
     <nav className="mobile-nav">{(canSeeDesignerTasks ? [['/designer-tasks', 'مهامي التصميمية', ClipboardCheck] as const, ...visibleNavigation.slice(0, 3)] : visibleNavigation.slice(0, 5)).map(([href, label, Icon]) => <Link href={href} key={href} className={path === href ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
   </div>;
 }
-function NotificationsInbox({ role }: { role: string }) {
+function NotificationsInbox({ role, userId }: { role: string; userId: string }) {
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
+  const inboxRef = useRef<HTMLDivElement | null>(null);
+  const seenNotificationIds = useRef<Set<number> | null>(null);
+  const pendingSoundIds = useRef<number[]>([]);
+  const audioContext = useRef<AudioContext | null>(null);
+  const audioUnlocked = useRef(false);
+  const notificationQueryKey = [...getListNotificationsQueryKey(), userId];
   const notifications = useListNotifications({
     query: {
-      queryKey: getListNotificationsQueryKey(),
+      queryKey: notificationQueryKey,
       refetchOnMount: true,
       refetchOnWindowFocus: true,
       refetchInterval: 15_000,
@@ -300,10 +307,80 @@ function NotificationsInbox({ role }: { role: string }) {
   const markRead = useMarkNotificationRead();
   const [open, setOpen] = useState(false);
   const unread = notifications.data?.filter(notification => !notification.readAt).length || 0;
+  const flushPendingSounds = () => {
+    const context = audioContext.current;
+    if (!context || context.state !== 'running' || pendingSoundIds.current.length === 0) return;
+    const newIds = pendingSoundIds.current.splice(0);
+    newIds.forEach((_, index) => playNotificationTone(context, index * 0.24));
+  };
+  const unlockAudio = () => {
+    if (typeof window === 'undefined' || !window.AudioContext) return;
+    if (audioUnlocked.current && audioContext.current?.state === 'running') return;
+    try {
+      audioUnlocked.current = false;
+      const context = !audioContext.current || audioContext.current.state === 'closed'
+        ? new window.AudioContext()
+        : audioContext.current;
+      audioContext.current = context;
+      if (context.state === 'running') {
+        audioUnlocked.current = true;
+        flushPendingSounds();
+        return;
+      }
+      void context.resume().then(() => {
+        if (context.state === 'running') {
+          audioUnlocked.current = true;
+          flushPendingSounds();
+        }
+      }).catch(() => {
+        // Audio remains optional; a blocked browser must not affect notifications.
+      });
+    } catch {
+      // Audio remains optional; a blocked browser must not affect notifications.
+    }
+  };
+  useEffect(() => {
+    if (!notifications.data || !notifications.isFetchedAfterMount) return;
+    const tracked = trackNotificationArrivals(seenNotificationIds.current, notifications.data);
+    seenNotificationIds.current = tracked.seenIds;
+    if (tracked.newIds.length && typeof window !== 'undefined' && window.AudioContext) {
+      pendingSoundIds.current.push(...tracked.newIds);
+      flushPendingSounds();
+    }
+  }, [notifications.data, notifications.isFetchedAfterMount]);
+  useEffect(() => {
+    const onUserInteraction = () => unlockAudio();
+    document.addEventListener('pointerdown', onUserInteraction);
+    document.addEventListener('keydown', onUserInteraction);
+    return () => {
+      document.removeEventListener('pointerdown', onUserInteraction);
+      document.removeEventListener('keydown', onUserInteraction);
+      pendingSoundIds.current = [];
+      const context = audioContext.current;
+      audioContext.current = null;
+      audioUnlocked.current = false;
+      if (context && context.state !== 'closed') void context.close().catch(() => {});
+    };
+  }, [userId]);
+  useEffect(() => {
+    if (!open) return;
+    const onDocumentPointerDown = (event: PointerEvent) => {
+      if (!inboxRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDocumentPointerDown);
+    document.addEventListener('keydown', onDocumentKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onDocumentPointerDown);
+      document.removeEventListener('keydown', onDocumentKeyDown);
+    };
+  }, [open]);
   const read = async (id: number) => {
     try {
       await markRead.mutateAsync({ notificationId: id });
-      await queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      await queryClient.invalidateQueries({ queryKey: notificationQueryKey });
     } catch {
       await notifications.refetch();
     }
@@ -325,7 +402,7 @@ function NotificationsInbox({ role }: { role: string }) {
       setLocation('/designer-tasks');
     }
   };
-  return <div className="notification-inbox">
+  return <div ref={inboxRef} className="notification-inbox">
     <button className="btn btn-outline notification-trigger" type="button" aria-label={`فتح الإشعارات، ${unread} غير مقروءة`} aria-expanded={open} aria-controls="notification-center" onClick={() => setOpen(value => !value)} data-testid="button-notification-center">
       <Bell size={18} aria-hidden="true" /> <span>الإشعارات</span>
       <span className={`notification-count ${unread > 0 ? 'has-unread' : 'is-zero'}`} aria-live="polite" data-testid="text-unread-notification-count">{unread}</span>
