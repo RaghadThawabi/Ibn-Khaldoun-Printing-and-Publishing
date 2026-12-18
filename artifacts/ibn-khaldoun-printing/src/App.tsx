@@ -46,9 +46,11 @@ import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 import { productWorkflowLabels, ProductWorkflowBadge } from '@/lib/product-workflow';
 import { designerSelectOptionLabel, eligibleDesignersForBranch } from '@/lib/designer-assignment';
 import {
-  filterNotificationSoundIds,
-  playNotificationTone,
-  trackNotificationArrivals,
+  createNotificationSoundState,
+  ingestNotificationSnapshot,
+  playPendingNotificationSounds,
+  suppressNotificationSoundId,
+  type NotificationSoundState,
 } from '@/lib/notification-arrivals';
 import { consumeSystemAlertIds } from '@/lib/browser-push';
 import { BrowserPushControl } from '@/components/browser-push-control';
@@ -61,9 +63,17 @@ const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const stripBase = (path: string) => basePath && path.startsWith(basePath) ? path.slice(basePath.length) || '/' : path;
 let sharedNotificationAudioContext: AudioContext | null = null;
-const seenNotificationIdsByUser = new Map<string, Set<number>>();
+const notificationSoundStateByUser = new Map<string, NotificationSoundState>();
+function getNotificationSoundState(userId: string): NotificationSoundState {
+  let state = notificationSoundStateByUser.get(userId);
+  if (!state) {
+    state = createNotificationSoundState();
+    notificationSoundStateByUser.set(userId, state);
+  }
+  return state;
+}
 function resetNotificationClientState() {
-  seenNotificationIdsByUser.clear();
+  notificationSoundStateByUser.clear();
   const context = sharedNotificationAudioContext;
   sharedNotificationAudioContext = null;
   if (context && context.state !== 'closed') {
@@ -311,8 +321,6 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   const inboxRef = useRef<HTMLDivElement | null>(null);
   const systemAlertIds = useRef<Set<number>>(new Set());
   const handledPushNotificationId = useRef<number | null>(null);
-  const pendingSoundIds = useRef<number[]>([]);
-  const resumeInFlight = useRef(false);
   const notificationQueryKey = useMemo(
     () => [...getListNotificationsQueryKey(), userId],
     [userId],
@@ -356,29 +364,23 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
     }
   };
   const playQueuedSounds = (context: AudioContext) => {
-    if (context.state !== 'running' || pendingSoundIds.current.length === 0) return;
-    const pendingIds = pendingSoundIds.current.splice(0);
-    pendingIds.forEach((_, index) => {
-      playNotificationTone(context, index * 0.24);
-    });
+    const soundState = getNotificationSoundState(userId);
+    playPendingNotificationSounds(soundState, context);
   };
   const flushPendingSounds = () => {
-    if (pendingSoundIds.current.length === 0) return;
+    const soundState = getNotificationSoundState(userId);
+    if (soundState.pendingIds.length === 0) return;
     const context = getOrCreateAudioContext();
     if (!context) return;
     if (context.state === 'running') {
       playQueuedSounds(context);
       return;
     }
-    if (resumeInFlight.current) return;
-    resumeInFlight.current = true;
     void context.resume().then(() => {
-      resumeInFlight.current = false;
       if (context.state === 'running') {
         playQueuedSounds(context);
       }
     }).catch(() => {
-      resumeInFlight.current = false;
       // Audio remains optional; a blocked browser must not affect notifications.
     });
   };
@@ -386,20 +388,14 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
     const context = getOrCreateAudioContext();
     if (!context) return;
     if (context.state === 'running') {
-      if (pendingSoundIds.current.length > 0) {
-        playQueuedSounds(context);
-      }
+      playQueuedSounds(context);
       return;
     }
-    if (resumeInFlight.current) return;
-    resumeInFlight.current = true;
     void context.resume().then(() => {
-      resumeInFlight.current = false;
       if (context.state === 'running') {
         playQueuedSounds(context);
       }
     }).catch(() => {
-      resumeInFlight.current = false;
       // Audio remains optional; a blocked browser must not affect notifications.
     });
   };
@@ -416,19 +412,13 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
         ...systemAlertIds.current,
       ]);
       systemAlertIds.current.clear();
-      const existingSeenIds = seenNotificationIdsByUser.get(userId) ?? null;
-      const tracked = trackNotificationArrivals(
-        existingSeenIds,
-        notifications.data,
-      );
-      seenNotificationIdsByUser.set(userId, tracked.seenIds);
-      const audibleIds = filterNotificationSoundIds(tracked.newIds, suppressedIds);
+      const soundState = getNotificationSoundState(userId);
+      ingestNotificationSnapshot(soundState, notifications.data, suppressedIds);
       if (
-        audibleIds.length &&
+        soundState.pendingIds.length > 0 &&
         typeof window !== 'undefined' &&
         window.AudioContext
       ) {
-        pendingSoundIds.current.push(...audibleIds);
         flushPendingSounds();
       }
     });
@@ -447,9 +437,7 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
       ) return;
       if (data.systemNotificationShown) {
         systemAlertIds.current.add(data.notificationId);
-        pendingSoundIds.current = pendingSoundIds.current.filter(
-          (id) => id !== data.notificationId,
-        );
+        suppressNotificationSoundId(getNotificationSoundState(userId), data.notificationId);
         return;
       }
       if (data.foreground) {
@@ -458,7 +446,7 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
     };
     navigator.serviceWorker.addEventListener('message', onWorkerMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onWorkerMessage);
-  }, [queryClient, notificationQueryKey]);
+  }, [queryClient, notificationQueryKey, userId]);
   useEffect(() => {
     const onUserInteraction = () => unlockAudio();
     document.addEventListener('pointerdown', onUserInteraction, { capture: true });
@@ -468,7 +456,6 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
       document.removeEventListener('pointerdown', onUserInteraction, { capture: true });
       document.removeEventListener('keydown', onUserInteraction, { capture: true });
       document.removeEventListener('click', onUserInteraction, { capture: true });
-      pendingSoundIds.current = [];
     };
   }, [userId]);
   useEffect(() => {

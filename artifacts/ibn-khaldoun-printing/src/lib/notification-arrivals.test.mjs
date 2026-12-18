@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  createNotificationSoundState,
   filterNotificationSoundIds,
+  ingestNotificationSnapshot,
   playNotificationTone,
+  playPendingNotificationSounds,
+  suppressNotificationSoundId,
   trackNotificationArrivals,
 } from "./notification-arrivals.ts";
 
@@ -59,4 +63,44 @@ test("one notification schedules a short Web Audio tone", () => {
   assert.equal(playNotificationTone(context), true);
   assert.ok(calls.some(([name, time]) => name === "start" && time === 1));
   assert.ok(calls.some(([name, time]) => name === "stop" && time === 1.22));
+});
+
+test("pending notifications survive suspended playback and mark played only after tone succeeds", () => {
+  const state = createNotificationSoundState();
+  const suspendedContext = { state: "suspended" };
+  const runningContext = { state: "running" };
+
+  assert.deepEqual(ingestNotificationSnapshot(state, [{ id: 10 }], new Set()), []);
+  assert.deepEqual(state.pendingIds, []);
+  assert.equal(state.playedIds.size, 0);
+
+  assert.deepEqual(ingestNotificationSnapshot(state, [{ id: 11 }, { id: 10 }], new Set()), [11]);
+  assert.deepEqual(playPendingNotificationSounds(state, suspendedContext, () => true), []);
+  assert.deepEqual(state.pendingIds, [11]);
+  assert.equal(state.playedIds.has(11), false);
+
+  // Playback failure also retains the pending notification for later recovery.
+  assert.deepEqual(playPendingNotificationSounds(state, runningContext, () => false), []);
+  assert.deepEqual(state.pendingIds, [11]);
+  assert.equal(state.playedIds.has(11), false);
+
+  // Once playback succeeds, the ID moves out of pending into played and does not replay on refetch.
+  assert.deepEqual(playPendingNotificationSounds(state, runningContext, () => true), [11]);
+  assert.deepEqual(state.pendingIds, []);
+  assert.equal(state.playedIds.has(11), true);
+  assert.deepEqual(ingestNotificationSnapshot(state, [{ id: 11 }, { id: 10 }], new Set()), []);
+  assert.deepEqual(playPendingNotificationSounds(state, runningContext, () => true), []);
+});
+
+test("system-alert suppression removes pending IDs and blocks later playback", () => {
+  const state = createNotificationSoundState();
+  const runningContext = { state: "running" };
+
+  ingestNotificationSnapshot(state, [{ id: 1 }], new Set());
+  ingestNotificationSnapshot(state, [{ id: 2 }, { id: 3 }, { id: 1 }], new Set([2]));
+  assert.deepEqual(state.pendingIds, [3]);
+
+  suppressNotificationSoundId(state, 3);
+  assert.deepEqual(state.pendingIds, []);
+  assert.deepEqual(playPendingNotificationSounds(state, runningContext, () => true), []);
 });

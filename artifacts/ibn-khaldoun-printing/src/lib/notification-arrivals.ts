@@ -1,5 +1,21 @@
 export type NotificationIdentity = { id: number };
 
+export type NotificationSoundState = {
+  detectedIds: Set<number> | null;
+  pendingIds: number[];
+  playedIds: Set<number>;
+  suppressedIds: Set<number>;
+};
+
+export function createNotificationSoundState(): NotificationSoundState {
+  return {
+    detectedIds: null,
+    pendingIds: [],
+    playedIds: new Set<number>(),
+    suppressedIds: new Set<number>(),
+  };
+}
+
 export function trackNotificationArrivals(
   existingIds: Set<number> | null,
   notifications: readonly NotificationIdentity[],
@@ -24,6 +40,74 @@ export function filterNotificationSoundIds(
   suppressedIds: ReadonlySet<number>,
 ): number[] {
   return newIds.filter((id) => !suppressedIds.has(id));
+}
+
+export function ingestNotificationSnapshot(
+  state: NotificationSoundState,
+  notifications: readonly NotificationIdentity[],
+  suppressedIds: ReadonlySet<number>,
+): number[] {
+  for (const id of suppressedIds) {
+    state.suppressedIds.add(id);
+  }
+  if (state.pendingIds.length > 0 && state.suppressedIds.size > 0) {
+    state.pendingIds = state.pendingIds.filter((id) => !state.suppressedIds.has(id));
+  }
+
+  const tracked = trackNotificationArrivals(state.detectedIds, notifications);
+  state.detectedIds = tracked.seenIds;
+
+  const newlyQueued: number[] = [];
+  for (const id of tracked.newIds) {
+    if (
+      state.suppressedIds.has(id) ||
+      state.playedIds.has(id) ||
+      state.pendingIds.includes(id)
+    ) {
+      continue;
+    }
+    state.pendingIds.push(id);
+    newlyQueued.push(id);
+  }
+  return newlyQueued;
+}
+
+export function suppressNotificationSoundId(
+  state: NotificationSoundState,
+  notificationId: number,
+): void {
+  state.suppressedIds.add(notificationId);
+  state.pendingIds = state.pendingIds.filter((id) => id !== notificationId);
+}
+
+export function playPendingNotificationSounds(
+  state: NotificationSoundState,
+  context: AudioContext | null,
+  playTone: (context: AudioContext, delaySeconds?: number) => boolean = playNotificationTone,
+): number[] {
+  if (!context || context.state !== "running" || state.pendingIds.length === 0) {
+    return [];
+  }
+
+  const played: number[] = [];
+  const remaining: number[] = [];
+  let scheduledIndex = 0;
+
+  for (const id of state.pendingIds) {
+    if (state.suppressedIds.has(id) || state.playedIds.has(id)) {
+      continue;
+    }
+    if (playTone(context, scheduledIndex * 0.24)) {
+      state.playedIds.add(id);
+      played.push(id);
+      scheduledIndex += 1;
+    } else {
+      remaining.push(id);
+    }
+  }
+
+  state.pendingIds = remaining;
+  return played;
 }
 
 export function playNotificationTone(context: AudioContext, delaySeconds = 0): boolean {
