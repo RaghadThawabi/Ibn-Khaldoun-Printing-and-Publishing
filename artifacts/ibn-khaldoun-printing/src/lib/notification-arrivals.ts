@@ -39,23 +39,10 @@ export function playNotificationTone(context: AudioContext, delaySeconds = 0): b
     gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.21);
     oscillator.connect(gain);
     gain.connect(context.destination);
-    oscillator.onended = () => {
-      if (import.meta.env?.DEV) {
-        console.info('[notification-audio]', 'tone-ended', {
-          contextState: context.state,
-        });
-      }
-    };
     oscillator.start(startAt);
     oscillator.stop(startAt + 0.22);
     return true;
-  } catch (error) {
-    if (import.meta.env?.DEV) {
-      console.warn('[notification-audio]', 'tone-scheduling-failed', {
-        contextState: context.state,
-        errorName: error instanceof Error ? error.name : 'unknown',
-      });
-    }
+  } catch {
     return false;
   }
 }

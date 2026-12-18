@@ -60,9 +60,14 @@ const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const stripBase = (path: string) => basePath && path.startsWith(basePath) ? path.slice(basePath.length) || '/' : path;
-function logNotificationAudio(event: string, details: Record<string, unknown> = {}) {
-  if (import.meta.env.DEV) {
-    console.info('[notification-audio]', event, details);
+let sharedNotificationAudioContext: AudioContext | null = null;
+const seenNotificationIdsByUser = new Map<string, Set<number>>();
+function resetNotificationClientState() {
+  seenNotificationIdsByUser.clear();
+  const context = sharedNotificationAudioContext;
+  sharedNotificationAudioContext = null;
+  if (context && context.state !== 'closed') {
+    void context.close().catch(() => {});
   }
 }
 
@@ -103,7 +108,10 @@ function ClerkCacheReset() {
   useEffect(() => {
     const stop = clerk.addListener(({ user }: { user?: { id?: string } | null }) => {
       const id = user?.id ?? null;
-      if (previous.current !== undefined && previous.current !== id) qc.clear();
+      if (previous.current !== undefined && previous.current !== id) {
+        resetNotificationClientState();
+        qc.clear();
+      }
       previous.current = id;
     });
     return stop;
@@ -284,7 +292,7 @@ function Shell({ children }: { children: ReactNode }) {
       <div className="sidebar-foot">
         <div style={{ fontWeight: 700, color: '#f5f1e7' }}>{fullName}</div>
         <div>{roleNames[user?.role || ''] || user?.role}</div>
-        <button className="nav-link" style={{ marginTop: 16, width: '100%', background: 'transparent', border: 0, cursor: 'pointer' }} onClick={async () => { await queryClient.cancelQueries(); queryClient.clear(); await clerk.signOut({ redirectUrl: basePath || '/' }); }} data-testid="button-signout"><LogOut size={17} />تسجيل الخروج</button>
+        <button className="nav-link" style={{ marginTop: 16, width: '100%', background: 'transparent', border: 0, cursor: 'pointer' }} onClick={async () => { resetNotificationClientState(); await queryClient.cancelQueries(); queryClient.clear(); await clerk.signOut({ redirectUrl: basePath || '/' }); }} data-testid="button-signout"><LogOut size={17} />تسجيل الخروج</button>
       </div>
     </aside>
     <div className="workspace">
@@ -301,12 +309,10 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
   const inboxRef = useRef<HTMLDivElement | null>(null);
-  const seenNotificationIds = useRef<Set<number> | null>(null);
   const systemAlertIds = useRef<Set<number>>(new Set());
   const handledPushNotificationId = useRef<number | null>(null);
   const pendingSoundIds = useRef<number[]>([]);
-  const audioContext = useRef<AudioContext | null>(null);
-  const audioUnlocked = useRef(false);
+  const resumeInFlight = useRef(false);
   const notificationQueryKey = useMemo(
     () => [...getListNotificationsQueryKey(), userId],
     [userId],
@@ -336,87 +342,66 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   const markRead = useMarkNotificationRead();
   const [open, setOpen] = useState(false);
   const unread = notifications.data?.filter(notification => !notification.readAt).length || 0;
-  const flushPendingSounds = () => {
-    const context = audioContext.current;
-    const pendingCount = pendingSoundIds.current.length;
-    if (
-      !context ||
-      context.state !== 'running' ||
-      document.visibilityState !== 'visible' ||
-      pendingCount === 0
-    ) {
-      if (pendingCount > 0) {
-        logNotificationAudio('playback-waiting', {
-          contextState: context?.state ?? 'not-created',
-          visible: document.visibilityState === 'visible',
-          pendingCount,
-        });
+  const getOrCreateAudioContext = (): AudioContext | null => {
+    if (typeof window === 'undefined' || !window.AudioContext) {
+      return null;
+    }
+    try {
+      if (!sharedNotificationAudioContext || sharedNotificationAudioContext.state === 'closed') {
+        sharedNotificationAudioContext = new window.AudioContext();
       }
+      return sharedNotificationAudioContext;
+    } catch {
+      return null;
+    }
+  };
+  const playQueuedSounds = (context: AudioContext) => {
+    if (context.state !== 'running' || pendingSoundIds.current.length === 0) return;
+    const pendingIds = pendingSoundIds.current.splice(0);
+    pendingIds.forEach((_, index) => {
+      playNotificationTone(context, index * 0.24);
+    });
+  };
+  const flushPendingSounds = () => {
+    if (pendingSoundIds.current.length === 0) return;
+    const context = getOrCreateAudioContext();
+    if (!context) return;
+    if (context.state === 'running') {
+      playQueuedSounds(context);
       return;
     }
-    const pendingIds = pendingSoundIds.current.splice(0);
-    let scheduledCount = 0;
-    pendingIds.forEach((_, index) => {
-      const scheduled = playNotificationTone(context, index * 0.24);
-      if (scheduled) scheduledCount += 1;
-      logNotificationAudio('tone-scheduled', {
-        sequence: index + 1,
-        total: pendingIds.length,
-        scheduled,
-        contextState: context.state,
-        currentTime: context.currentTime,
-      });
-    });
-    logNotificationAudio('scheduling-finished', {
-      candidateCount: pendingIds.length,
-      scheduledCount,
-      contextState: context.state,
+    if (resumeInFlight.current) return;
+    resumeInFlight.current = true;
+    void context.resume().then(() => {
+      resumeInFlight.current = false;
+      if (context.state === 'running') {
+        playQueuedSounds(context);
+      }
+    }).catch(() => {
+      resumeInFlight.current = false;
+      // Audio remains optional; a blocked browser must not affect notifications.
     });
   };
   const unlockAudio = () => {
-    if (typeof window === 'undefined' || !window.AudioContext) {
-      logNotificationAudio('audio-api-unavailable');
+    const context = getOrCreateAudioContext();
+    if (!context) return;
+    if (context.state === 'running') {
+      if (pendingSoundIds.current.length > 0) {
+        playQueuedSounds(context);
+      }
       return;
     }
-    if (audioUnlocked.current && audioContext.current?.state === 'running') return;
-    try {
-      audioUnlocked.current = false;
-      const previousState = audioContext.current?.state ?? 'not-created';
-      const context = !audioContext.current || audioContext.current.state === 'closed'
-        ? new window.AudioContext()
-        : audioContext.current;
-      audioContext.current = context;
-      logNotificationAudio('unlock-attempt', {
-        previousState,
-        contextState: context.state,
-        pendingCount: pendingSoundIds.current.length,
-      });
+    if (resumeInFlight.current) return;
+    resumeInFlight.current = true;
+    void context.resume().then(() => {
+      resumeInFlight.current = false;
       if (context.state === 'running') {
-        audioUnlocked.current = true;
-        logNotificationAudio('unlock-ready', { contextState: context.state });
-        flushPendingSounds();
-        return;
+        playQueuedSounds(context);
       }
-      void context.resume().then(() => {
-        logNotificationAudio('resume-finished', { contextState: context.state });
-        if (context.state === 'running') {
-          audioUnlocked.current = true;
-          flushPendingSounds();
-        }
-      }).catch((error: unknown) => {
-        logNotificationAudio('resume-failed', {
-          contextState: context.state,
-          errorName: error instanceof Error ? error.name : 'unknown',
-        });
-        // Audio remains optional; a blocked browser must not affect notifications.
-      });
-    } catch (error) {
-      logNotificationAudio('unlock-failed', {
-        contextState: audioContext.current?.state ?? 'not-created',
-        errorName: error instanceof Error ? error.name : 'unknown',
-      });
+    }).catch(() => {
+      resumeInFlight.current = false;
       // Audio remains optional; a blocked browser must not affect notifications.
-    }
+    });
   };
   useEffect(() => {
     if (!notifications.data || !notifications.isFetchedAfterMount) return;
@@ -431,39 +416,26 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
         ...systemAlertIds.current,
       ]);
       systemAlertIds.current.clear();
-      const initialBaseline = seenNotificationIds.current === null;
+      const existingSeenIds = seenNotificationIdsByUser.get(userId) ?? null;
       const tracked = trackNotificationArrivals(
-        seenNotificationIds.current,
+        existingSeenIds,
         notifications.data,
       );
-      seenNotificationIds.current = tracked.seenIds;
+      seenNotificationIdsByUser.set(userId, tracked.seenIds);
       const audibleIds = filterNotificationSoundIds(tracked.newIds, suppressedIds);
-      logNotificationAudio('notification-update', {
-        initialBaseline,
-        newCount: tracked.newIds.length,
-        suppressedCount: tracked.newIds.length - audibleIds.length,
-        visible: document.visibilityState === 'visible',
-        contextState: audioContext.current?.state ?? 'not-created',
-        audioApiAvailable: typeof window !== 'undefined' && Boolean(window.AudioContext),
-      });
       if (
         audibleIds.length &&
         typeof window !== 'undefined' &&
-        window.AudioContext &&
-        document.visibilityState === 'visible'
+        window.AudioContext
       ) {
         pendingSoundIds.current.push(...audibleIds);
-        logNotificationAudio('sound-queued', {
-          audibleCount: audibleIds.length,
-          pendingCount: pendingSoundIds.current.length,
-        });
         flushPendingSounds();
       }
     });
     return () => {
       active = false;
     };
-  }, [notifications.data, notifications.isFetchedAfterMount]);
+  }, [notifications.data, notifications.isFetchedAfterMount, userId]);
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     const onWorkerMessage = (event: MessageEvent) => {
@@ -478,16 +450,9 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
         pendingSoundIds.current = pendingSoundIds.current.filter(
           (id) => id !== data.notificationId,
         );
-        logNotificationAudio('system-alert-suppressed', {
-          pendingCount: pendingSoundIds.current.length,
-        });
         return;
       }
       if (data.foreground) {
-        logNotificationAudio('foreground-push-refresh', {
-          visible: document.visibilityState === 'visible',
-          contextState: audioContext.current?.state ?? 'not-created',
-        });
         void queryClient.invalidateQueries({ queryKey: notificationQueryKey });
       }
     };
@@ -495,29 +460,15 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
     return () => navigator.serviceWorker.removeEventListener('message', onWorkerMessage);
   }, [queryClient, notificationQueryKey]);
   useEffect(() => {
-    const onVisibilityChange = () => {
-      const discardedPendingCount = pendingSoundIds.current.length;
-      pendingSoundIds.current = [];
-      logNotificationAudio('visibility-changed', {
-        visibility: document.visibilityState,
-        discardedPendingCount,
-      });
-    };
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, []);
-  useEffect(() => {
     const onUserInteraction = () => unlockAudio();
-    document.addEventListener('pointerdown', onUserInteraction);
-    document.addEventListener('keydown', onUserInteraction);
+    document.addEventListener('pointerdown', onUserInteraction, { capture: true });
+    document.addEventListener('keydown', onUserInteraction, { capture: true });
+    document.addEventListener('click', onUserInteraction, { capture: true });
     return () => {
-      document.removeEventListener('pointerdown', onUserInteraction);
-      document.removeEventListener('keydown', onUserInteraction);
+      document.removeEventListener('pointerdown', onUserInteraction, { capture: true });
+      document.removeEventListener('keydown', onUserInteraction, { capture: true });
+      document.removeEventListener('click', onUserInteraction, { capture: true });
       pendingSoundIds.current = [];
-      const context = audioContext.current;
-      audioContext.current = null;
-      audioUnlocked.current = false;
-      if (context && context.state !== 'closed') void context.close().catch(() => {});
     };
   }, [userId]);
   useEffect(() => {
