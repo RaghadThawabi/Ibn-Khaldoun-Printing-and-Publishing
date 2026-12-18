@@ -47,7 +47,7 @@ import { productWorkflowLabels, ProductWorkflowBadge } from '@/lib/product-workf
 import { designerSelectOptionLabel, eligibleDesignersForBranch } from '@/lib/designer-assignment';
 import {
   filterNotificationSoundIds,
-  playNotificationBatch,
+  playNotificationTone,
   trackNotificationArrivals,
 } from '@/lib/notification-arrivals';
 import { consumeSystemAlertIds } from '@/lib/browser-push';
@@ -60,6 +60,11 @@ const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const stripBase = (path: string) => basePath && path.startsWith(basePath) ? path.slice(basePath.length) || '/' : path;
+function logNotificationAudio(event: string, details: Record<string, unknown> = {}) {
+  if (import.meta.env.DEV) {
+    console.info('[notification-audio]', event, details);
+  }
+}
 
 const copy: Record<string, string> = {
   new: 'جديد', in_progress: 'قيد العمل', partially_ready: 'جاهز جزئياً', ready: 'جاهز',
@@ -333,38 +338,83 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   const unread = notifications.data?.filter(notification => !notification.readAt).length || 0;
   const flushPendingSounds = () => {
     const context = audioContext.current;
+    const pendingCount = pendingSoundIds.current.length;
     if (
       !context ||
       context.state !== 'running' ||
       document.visibilityState !== 'visible' ||
-      pendingSoundIds.current.length === 0
-    ) return;
-    const notificationCount = pendingSoundIds.current.splice(0).length;
-    playNotificationBatch(context, notificationCount);
+      pendingCount === 0
+    ) {
+      if (pendingCount > 0) {
+        logNotificationAudio('playback-waiting', {
+          contextState: context?.state ?? 'not-created',
+          visible: document.visibilityState === 'visible',
+          pendingCount,
+        });
+      }
+      return;
+    }
+    const pendingIds = pendingSoundIds.current.splice(0);
+    let scheduledCount = 0;
+    pendingIds.forEach((_, index) => {
+      const scheduled = playNotificationTone(context, index * 0.24);
+      if (scheduled) scheduledCount += 1;
+      logNotificationAudio('tone-scheduled', {
+        sequence: index + 1,
+        total: pendingIds.length,
+        scheduled,
+        contextState: context.state,
+        currentTime: context.currentTime,
+      });
+    });
+    logNotificationAudio('scheduling-finished', {
+      candidateCount: pendingIds.length,
+      scheduledCount,
+      contextState: context.state,
+    });
   };
   const unlockAudio = () => {
-    if (typeof window === 'undefined' || !window.AudioContext) return;
+    if (typeof window === 'undefined' || !window.AudioContext) {
+      logNotificationAudio('audio-api-unavailable');
+      return;
+    }
     if (audioUnlocked.current && audioContext.current?.state === 'running') return;
     try {
       audioUnlocked.current = false;
+      const previousState = audioContext.current?.state ?? 'not-created';
       const context = !audioContext.current || audioContext.current.state === 'closed'
         ? new window.AudioContext()
         : audioContext.current;
       audioContext.current = context;
+      logNotificationAudio('unlock-attempt', {
+        previousState,
+        contextState: context.state,
+        pendingCount: pendingSoundIds.current.length,
+      });
       if (context.state === 'running') {
         audioUnlocked.current = true;
+        logNotificationAudio('unlock-ready', { contextState: context.state });
         flushPendingSounds();
         return;
       }
       void context.resume().then(() => {
+        logNotificationAudio('resume-finished', { contextState: context.state });
         if (context.state === 'running') {
           audioUnlocked.current = true;
           flushPendingSounds();
         }
-      }).catch(() => {
+      }).catch((error: unknown) => {
+        logNotificationAudio('resume-failed', {
+          contextState: context.state,
+          errorName: error instanceof Error ? error.name : 'unknown',
+        });
         // Audio remains optional; a blocked browser must not affect notifications.
       });
-    } catch {
+    } catch (error) {
+      logNotificationAudio('unlock-failed', {
+        contextState: audioContext.current?.state ?? 'not-created',
+        errorName: error instanceof Error ? error.name : 'unknown',
+      });
       // Audio remains optional; a blocked browser must not affect notifications.
     }
   };
@@ -381,12 +431,21 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
         ...systemAlertIds.current,
       ]);
       systemAlertIds.current.clear();
+      const initialBaseline = seenNotificationIds.current === null;
       const tracked = trackNotificationArrivals(
         seenNotificationIds.current,
         notifications.data,
       );
       seenNotificationIds.current = tracked.seenIds;
       const audibleIds = filterNotificationSoundIds(tracked.newIds, suppressedIds);
+      logNotificationAudio('notification-update', {
+        initialBaseline,
+        newCount: tracked.newIds.length,
+        suppressedCount: tracked.newIds.length - audibleIds.length,
+        visible: document.visibilityState === 'visible',
+        contextState: audioContext.current?.state ?? 'not-created',
+        audioApiAvailable: typeof window !== 'undefined' && Boolean(window.AudioContext),
+      });
       if (
         audibleIds.length &&
         typeof window !== 'undefined' &&
@@ -394,6 +453,10 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
         document.visibilityState === 'visible'
       ) {
         pendingSoundIds.current.push(...audibleIds);
+        logNotificationAudio('sound-queued', {
+          audibleCount: audibleIds.length,
+          pendingCount: pendingSoundIds.current.length,
+        });
         flushPendingSounds();
       }
     });
@@ -415,9 +478,16 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
         pendingSoundIds.current = pendingSoundIds.current.filter(
           (id) => id !== data.notificationId,
         );
+        logNotificationAudio('system-alert-suppressed', {
+          pendingCount: pendingSoundIds.current.length,
+        });
         return;
       }
       if (data.foreground) {
+        logNotificationAudio('foreground-push-refresh', {
+          visible: document.visibilityState === 'visible',
+          contextState: audioContext.current?.state ?? 'not-created',
+        });
         void queryClient.invalidateQueries({ queryKey: notificationQueryKey });
       }
     };
@@ -426,7 +496,12 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   }, [queryClient, notificationQueryKey]);
   useEffect(() => {
     const onVisibilityChange = () => {
+      const discardedPendingCount = pendingSoundIds.current.length;
       pendingSoundIds.current = [];
+      logNotificationAudio('visibility-changed', {
+        visibility: document.visibilityState,
+        discardedPendingCount,
+      });
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);

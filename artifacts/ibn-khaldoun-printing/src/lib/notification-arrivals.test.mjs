@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   filterNotificationSoundIds,
-  playNotificationBatch,
+  playNotificationTone,
   trackNotificationArrivals,
 } from "./notification-arrivals.ts";
 
@@ -33,7 +33,7 @@ test("system-notified IDs are excluded from in-page sound candidates", () => {
   );
 });
 
-test("one notification batch schedules one tone per ID at the prior spacing", () => {
+test("one notification schedules a short Web Audio tone", () => {
   const calls = [];
   const audioParam = {
     setValueAtTime: (...args) => calls.push(["set", ...args]),
@@ -41,6 +41,7 @@ test("one notification batch schedules one tone per ID at the prior spacing", ()
   };
   const context = {
     currentTime: 1,
+    state: "running",
     destination: {},
     createOscillator: () => ({
       type: "",
@@ -55,9 +56,7 @@ test("one notification batch schedules one tone per ID at the prior spacing", ()
     }),
   };
 
-  playNotificationBatch(context, 3);
-  assert.deepEqual(
-    calls.filter(([name]) => name === "start").map(([, time]) => time),
-    [1, 1.24, 1.48],
-  );
+  assert.equal(playNotificationTone(context), true);
+  assert.ok(calls.some(([name, time]) => name === "start" && time === 1));
+  assert.ok(calls.some(([name, time]) => name === "stop" && time === 1.22));
 });

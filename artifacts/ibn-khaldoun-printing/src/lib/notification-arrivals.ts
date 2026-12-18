@@ -26,16 +26,6 @@ export function filterNotificationSoundIds(
   return newIds.filter((id) => !suppressedIds.has(id));
 }
 
-export function playNotificationBatch(
-  context: AudioContext,
-  notificationCount: number,
-): void {
-  const count = Math.max(0, Math.trunc(notificationCount));
-  for (let index = 0; index < count; index += 1) {
-    playNotificationTone(context, index * 0.24);
-  }
-}
-
 export function playNotificationTone(context: AudioContext, delaySeconds = 0): boolean {
   try {
     const startAt = context.currentTime + Math.max(0, delaySeconds);
@@ -49,10 +39,23 @@ export function playNotificationTone(context: AudioContext, delaySeconds = 0): b
     gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.21);
     oscillator.connect(gain);
     gain.connect(context.destination);
+    oscillator.onended = () => {
+      if (import.meta.env?.DEV) {
+        console.info('[notification-audio]', 'tone-ended', {
+          contextState: context.state,
+        });
+      }
+    };
     oscillator.start(startAt);
     oscillator.stop(startAt + 0.22);
     return true;
-  } catch {
+  } catch (error) {
+    if (import.meta.env?.DEV) {
+      console.warn('[notification-audio]', 'tone-scheduling-failed', {
+        contextState: context.state,
+        errorName: error instanceof Error ? error.name : 'unknown',
+      });
+    }
     return false;
   }
 }
