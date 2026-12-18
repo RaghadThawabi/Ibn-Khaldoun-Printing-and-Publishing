@@ -26,6 +26,7 @@ timeoutMs = 20000
 [userenv.development]
 WEB_PUSH_VAPID_PUBLIC_KEY = "BLbPrlluqwNLi3t7wGhvx9krThWWZzPQ0zkR8k8KiJAD0wCK5O_Jut-RgePbaKj3tZXqIPf_B8tZ4FT0otvGQ9g"
 WEB_PUSH_VAPID_SUBJECT = "mailto:raghadmoh.tha@gmail.com"
+WEB_PUSH_ENABLED = "true"
 
 [nix]
 channel = "stable-25_05"
