@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  playNotificationTone,
-  queueNotificationSoundBatch,
-  takeNotificationSoundBatch,
+  filterNotificationSoundIds,
+  playNotificationBatch,
   trackNotificationArrivals,
 } from "./notification-arrivals.ts";
 
@@ -27,59 +26,38 @@ test("only genuinely new notification IDs are reported once", () => {
   assert.deepEqual(trackNotificationArrivals(result.seenIds, [{ id: 2 }, { id: 3 }]).newIds, []);
 });
 
-test("coalesces a detected batch into one pending tone and excludes system alerts", () => {
-  const pendingIds = new Set();
-  queueNotificationSoundBatch(
-    pendingIds,
-    [4, 5, 6],
-    new Set([5]),
-    true,
+test("system-notified IDs are excluded from in-page sound candidates", () => {
+  assert.deepEqual(
+    filterNotificationSoundIds([4, 5, 6], new Set([5])),
+    [4, 6],
   );
-
-  assert.deepEqual([...pendingIds], [4, 6]);
-  assert.equal(takeNotificationSoundBatch(pendingIds, true, false), false);
-  assert.deepEqual([...pendingIds], [4, 6]);
-  assert.equal(takeNotificationSoundBatch(pendingIds, true, true), true);
-  assert.equal(pendingIds.size, 0);
-  assert.equal(takeNotificationSoundBatch(pendingIds, true, true), false);
 });
 
-test("hidden tabs neither enqueue nor retain delayed sound batches", () => {
-  const pendingIds = new Set([8]);
-  queueNotificationSoundBatch(pendingIds, [9], new Set(), false);
-  assert.equal(pendingIds.size, 0);
-
-  pendingIds.add(10);
-  assert.equal(takeNotificationSoundBatch(pendingIds, false, true), false);
-  assert.equal(pendingIds.size, 0);
-});
-
-test("notification tone schedules one short Web Audio sound", () => {
+test("one notification batch schedules one tone per ID at the prior spacing", () => {
   const calls = [];
   const audioParam = {
     setValueAtTime: (...args) => calls.push(["set", ...args]),
     exponentialRampToValueAtTime: (...args) => calls.push(["ramp", ...args]),
   };
-  const oscillator = {
-    type: "",
-    frequency: audioParam,
-    connect: (node) => calls.push(["oscillator-connect", node]),
-    start: (time) => calls.push(["start", time]),
-    stop: (time) => calls.push(["stop", time]),
-  };
-  const gain = {
-    gain: audioParam,
-    connect: (node) => calls.push(["gain-connect", node]),
-  };
   const context = {
     currentTime: 1,
     destination: {},
-    createOscillator: () => oscillator,
-    createGain: () => gain,
+    createOscillator: () => ({
+      type: "",
+      frequency: audioParam,
+      connect: (node) => calls.push(["oscillator-connect", node]),
+      start: (time) => calls.push(["start", time]),
+      stop: (time) => calls.push(["stop", time]),
+    }),
+    createGain: () => ({
+      gain: audioParam,
+      connect: (node) => calls.push(["gain-connect", node]),
+    }),
   };
 
-  assert.equal(playNotificationTone(context, 0.5), true);
-  assert.equal(oscillator.type, "sine");
-  assert.ok(calls.some(([name, time]) => name === "start" && time === 1.5));
-  assert.ok(calls.some(([name, time]) => name === "stop" && time === 1.72));
+  playNotificationBatch(context, 3);
+  assert.deepEqual(
+    calls.filter(([name]) => name === "start").map(([, time]) => time),
+    [1, 1.24, 1.48],
+  );
 });

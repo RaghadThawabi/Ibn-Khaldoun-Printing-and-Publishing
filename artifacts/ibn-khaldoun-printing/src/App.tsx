@@ -46,9 +46,8 @@ import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 import { productWorkflowLabels, ProductWorkflowBadge } from '@/lib/product-workflow';
 import { designerSelectOptionLabel, eligibleDesignersForBranch } from '@/lib/designer-assignment';
 import {
-  playNotificationTone,
-  queueNotificationSoundBatch,
-  takeNotificationSoundBatch,
+  filterNotificationSoundIds,
+  playNotificationBatch,
   trackNotificationArrivals,
 } from '@/lib/notification-arrivals';
 import { consumeSystemAlertIds } from '@/lib/browser-push';
@@ -300,10 +299,9 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   const seenNotificationIds = useRef<Set<number> | null>(null);
   const systemAlertIds = useRef<Set<number>>(new Set());
   const handledPushNotificationId = useRef<number | null>(null);
-  const pendingSoundIds = useRef<Set<number>>(new Set());
+  const pendingSoundIds = useRef<number[]>([]);
   const audioContext = useRef<AudioContext | null>(null);
   const audioUnlocked = useRef(false);
-  const silenceNextVisibleBatch = useRef(false);
   const notificationQueryKey = useMemo(
     () => [...getListNotificationsQueryKey(), userId],
     [userId],
@@ -324,9 +322,10 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
       queryKey: notificationQueryKey,
       refetchOnMount: true,
       refetchOnWindowFocus: true,
-      refetchInterval: 15_000,
+      refetchInterval: (query) =>
+        query.state.fetchStatus === 'fetching' ? false : 3_000,
       refetchIntervalInBackground: false,
-      staleTime: 15_000,
+      staleTime: 3_000,
     },
   });
   const markRead = useMarkNotificationRead();
@@ -334,10 +333,14 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   const unread = notifications.data?.filter(notification => !notification.readAt).length || 0;
   const flushPendingSounds = () => {
     const context = audioContext.current;
-    const isVisible = document.visibilityState === 'visible';
-    const audioRunning = context?.state === 'running';
-    if (!takeNotificationSoundBatch(pendingSoundIds.current, isVisible, audioRunning)) return;
-    if (context) playNotificationTone(context);
+    if (
+      !context ||
+      context.state !== 'running' ||
+      document.visibilityState !== 'visible' ||
+      pendingSoundIds.current.length === 0
+    ) return;
+    const notificationCount = pendingSoundIds.current.splice(0).length;
+    playNotificationBatch(context, notificationCount);
   };
   const unlockAudio = () => {
     if (typeof window === 'undefined' || !window.AudioContext) return;
@@ -383,17 +386,14 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
         notifications.data,
       );
       seenNotificationIds.current = tracked.seenIds;
-      if (silenceNextVisibleBatch.current) {
-        silenceNextVisibleBatch.current = false;
-        return;
-      }
-      if (tracked.newIds.length && typeof window !== 'undefined' && window.AudioContext) {
-        queueNotificationSoundBatch(
-          pendingSoundIds.current,
-          tracked.newIds,
-          suppressedIds,
-          document.visibilityState === 'visible',
-        );
+      const audibleIds = filterNotificationSoundIds(tracked.newIds, suppressedIds);
+      if (
+        audibleIds.length &&
+        typeof window !== 'undefined' &&
+        window.AudioContext &&
+        document.visibilityState === 'visible'
+      ) {
+        pendingSoundIds.current.push(...audibleIds);
         flushPendingSounds();
       }
     });
@@ -412,7 +412,9 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
       ) return;
       if (data.systemNotificationShown) {
         systemAlertIds.current.add(data.notificationId);
-        pendingSoundIds.current.delete(data.notificationId);
+        pendingSoundIds.current = pendingSoundIds.current.filter(
+          (id) => id !== data.notificationId,
+        );
         return;
       }
       if (data.foreground) {
@@ -424,29 +426,11 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   }, [queryClient, notificationQueryKey]);
   useEffect(() => {
     const onVisibilityChange = () => {
-      pendingSoundIds.current.clear();
-      if (document.visibilityState !== 'visible') {
-        silenceNextVisibleBatch.current = false;
-        return;
-      }
-      silenceNextVisibleBatch.current = true;
-      void notifications.refetch().then(async ({ data }) => {
-        await consumeSystemAlertIds();
-        if (data) {
-          const tracked = trackNotificationArrivals(
-            seenNotificationIds.current,
-            data,
-          );
-          seenNotificationIds.current = tracked.seenIds;
-        }
-        silenceNextVisibleBatch.current = false;
-      }).catch(() => {
-        // Keep the next successful refresh silent if this baseline request fails.
-      });
+      pendingSoundIds.current = [];
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, [notifications.refetch]);
+  }, []);
   useEffect(() => {
     const onUserInteraction = () => unlockAudio();
     document.addEventListener('pointerdown', onUserInteraction);
@@ -454,7 +438,7 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
     return () => {
       document.removeEventListener('pointerdown', onUserInteraction);
       document.removeEventListener('keydown', onUserInteraction);
-      pendingSoundIds.current.clear();
+      pendingSoundIds.current = [];
       const context = audioContext.current;
       audioContext.current = null;
       audioUnlocked.current = false;

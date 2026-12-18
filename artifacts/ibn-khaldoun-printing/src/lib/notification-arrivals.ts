@@ -19,33 +19,21 @@ export function trackNotificationArrivals(
   return { seenIds, newIds };
 }
 
-export function queueNotificationSoundBatch(
-  pendingIds: Set<number>,
+export function filterNotificationSoundIds(
   newIds: readonly number[],
   suppressedIds: ReadonlySet<number>,
-  isVisible: boolean,
-): void {
-  if (!isVisible) {
-    pendingIds.clear();
-    return;
-  }
-  for (const id of newIds) {
-    if (!suppressedIds.has(id)) pendingIds.add(id);
-  }
+): number[] {
+  return newIds.filter((id) => !suppressedIds.has(id));
 }
 
-export function takeNotificationSoundBatch(
-  pendingIds: Set<number>,
-  isVisible: boolean,
-  audioRunning: boolean,
-): boolean {
-  if (!isVisible) {
-    pendingIds.clear();
-    return false;
+export function playNotificationBatch(
+  context: AudioContext,
+  notificationCount: number,
+): void {
+  const count = Math.max(0, Math.trunc(notificationCount));
+  for (let index = 0; index < count; index += 1) {
+    playNotificationTone(context, index * 0.24);
   }
-  if (!audioRunning || pendingIds.size === 0) return false;
-  pendingIds.clear();
-  return true;
 }
 
 export function playNotificationTone(context: AudioContext, delaySeconds = 0): boolean {
