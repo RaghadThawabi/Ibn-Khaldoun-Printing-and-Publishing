@@ -772,29 +772,90 @@ function DesignerRecommendations({ itemId, data, isLoading, isError, onChoose }:
   onChoose: (userId: string) => void;
 }) {
   if (isLoading) return <div className="recommendation-note">جارٍ تحميل اقتراحات الإسناد...</div>;
-  if (isError) return <div className="recommendation-note" role="status">تعذّر تحميل الاقتراحات. ما زال الاختيار اليدوي متاحاً؛ تظهر النسبة «غير محدد» حتى تتوفر بيانات التوافق.</div>;
-  return <div className="recommendation-box" data-testid={`designer-recommendations-${itemId}`}>
-    <strong>اقتراحات اختيارية، وليست تعييناً تلقائياً</strong>
-    {data?.strategyNote && <p>{data.strategyNote}</p>}
-    <p className="recommendation-caveat">نسبة التوافق تعتمد فقط على المتطلبات المهارية المسجلة ومهارات المصمم النشطة، ولا تشمل العبء أو التوفر أو تشابه النص. مطابقة سياق المنتج في أسباب الترتيب تقدير تقريبي وليست دليلاً على خبرة سابقة.</p>
+  if (isError) return <div className="recommendation-note" role="status">تعذّر تحميل الاقتراحات. ما زال الاختيار اليدوي متاحاً.</div>;
+  return <section className="recommendation-box" data-testid={`designer-recommendations-${itemId}`}>
+    <header className="recommendation-heading">
+      <strong>اقتراحات اختيارية للمصممين</strong>
+      <p>اقتراحات مساعدة للاختيار، ولا يتم تعيين المصمم تلقائيًا.</p>
+    </header>
     {!data?.recommendations.length ? <small>لا توجد اقتراحات حالياً؛ يمكنك الاختيار من قائمة المصممين المؤهلين للفرع.</small> : data.recommendations.slice(0, 3).map(({ designer, workload, matchedCapabilities, productContextMatch, compatibilityPercent, reasons }) => {
       const name = [designer.firstName, designer.lastName].filter(Boolean).join(' ') || designer.email;
-      return <div className="recommendation-card" key={designer.id}>
-        <div className="inline" style={{ justifyContent: 'space-between' }}><strong>{name}</strong><div className="inline">{compatibilityPercent === null ? <span className="badge">التوافق غير محدد</span> : <span className="badge">{`التوافق ${compatibilityPercent}%`}</span>}<span className="badge">{workload.level === 'low' ? 'عبء منخفض' : workload.level === 'moderate' ? 'عبء متوسط' : 'عبء مرتفع'}</span></div></div>
-        <div className="recommendation-profile">
-          {designer.departments.length > 0 && <span>الأقسام: {designer.departments.map(value => value.name).join('، ')}</span>}
-          {designer.skills.length > 0 && <span>المهارات: {designer.skills.map(value => value.name).join('، ')}</span>}
-          {designer.specializations.length > 0 && <span>التخصصات: {designer.specializations.map(value => value.name).join('، ')}</span>}
-          {matchedCapabilities.length > 0 && <span>متطلبات مطابقة: {matchedCapabilities.map(value => value.name).join('، ')}</span>}
-          <span>المهام النشطة {workload.activeTaskCount} · عاجلة {workload.urgentTaskCount} · متأخرة {workload.overdueTaskCount} · قريبة الاستحقاق {workload.dueSoonTaskCount}</span>
-          <span>نقاط أولوية المهام {workload.priorityPoints} (مؤشر نسبي)</span>
-          <span>{productContextMatch ? 'مطابقة سياق المنتج مرجّحة' : 'لا توجد مطابقة واضحة لسياق المنتج'}</span>
+      const visibleSkills = designer.skills.slice(0, 3);
+      const extraSkillCount = Math.max(0, designer.skills.length - visibleSkills.length);
+      const workloadLabel = workload.level === 'low'
+        ? 'عبء منخفض'
+        : workload.level === 'moderate'
+          ? 'عبء متوسط'
+          : 'عبء مرتفع';
+      return <article className="recommendation-card" key={designer.id}>
+        <header className="recommendation-card-header">
+          <div className="recommendation-identity">
+            <strong>{name}</strong>
+            <span className="recommendation-department">
+              {designer.departments.length > 0
+                ? `القسم: ${designer.departments.map(value => value.name).join('، ')}`
+                : 'القسم: غير محدد'}
+            </span>
+          </div>
+          <div className="recommendation-badges">
+            <span className={`recommendation-badge ${compatibilityPercent === null ? 'is-unknown' : 'is-match'}`}>
+              {compatibilityPercent === null ? 'التوافق غير محدد' : `التوافق ${compatibilityPercent}%`}
+            </span>
+            <span className={`recommendation-badge workload-${workload.level}`}>{workloadLabel}</span>
+            {typeof workload.priorityPoints === 'number' && (
+              <span className="recommendation-badge is-score">{`الأولوية ${workload.priorityPoints}`}</span>
+            )}
+          </div>
+        </header>
+        <div className="recommendation-skills">
+          <span className="recommendation-field-label">المهارات</span>
+          <div className="recommendation-skill-list">
+            {visibleSkills.length > 0
+              ? visibleSkills.map(skill => <span className="recommendation-skill" key={skill.id}>{skill.name}</span>)
+              : <span className="recommendation-empty-value">لا توجد مهارات مسجلة</span>}
+            {extraSkillCount > 0 && (
+              <span className="recommendation-skill recommendation-skill-overflow" aria-label={`${extraSkillCount} مهارات إضافية`}>
+                +{extraSkillCount}
+              </span>
+            )}
+          </div>
         </div>
-        {reasons.length > 0 && <small>{reasons.join(' · ')}</small>}
+        <div className="recommendation-metrics" aria-label="ملخص عبء العمل">
+          <div className="recommendation-metric"><span>نشطة</span><strong>{workload.activeTaskCount}</strong></div>
+          <div className="recommendation-metric is-urgent"><span>عاجلة</span><strong>{workload.urgentTaskCount}</strong></div>
+          <div className="recommendation-metric is-overdue"><span>متأخرة</span><strong>{workload.overdueTaskCount}</strong></div>
+        </div>
+        <details className="recommendation-details">
+          <summary>تفاصيل التوصية</summary>
+          <div className="recommendation-details-content">
+            {data?.strategyNote && <p>{data.strategyNote}</p>}
+            <p>
+              <strong>التخصصات: </strong>
+              {designer.specializations.length > 0
+                ? designer.specializations.map(value => value.name).join('، ')
+                : 'غير محددة'}
+            </p>
+            <p>
+              <strong>المتطلبات المهارية المطابقة: </strong>
+              {matchedCapabilities.length > 0
+                ? matchedCapabilities.map(value => value.name).join('، ')
+                : 'لا توجد متطلبات مطابقة مسجلة'}
+            </p>
+            <p><strong>قريبة الاستحقاق: </strong>{workload.dueSoonTaskCount}</p>
+            <p>
+              <strong>سياق المنتج: </strong>
+              {productContextMatch ? 'توجد مطابقة مرجّحة' : 'لا توجد مطابقة واضحة'}
+            </p>
+            {reasons.length > 0 && <ul>{reasons.map((reason, index) => <li key={`${designer.id}-${index}`}>{reason}</li>)}</ul>}
+            <p className="recommendation-details-caveat">
+              نسبة التوافق تعتمد فقط على المتطلبات المهارية النشطة ومهارات المصمم النشطة، ولا تشمل العبء أو التوفر أو تشابه النص. مطابقة سياق المنتج تقدير تقريبي وليست دليلاً على خبرة سابقة. إذا غابت المتطلبات أو تعذر التحقق من بياناتها تظهر النسبة «غير محدد».
+            </p>
+          </div>
+        </details>
         <button type="button" className="btn btn-quiet" onClick={() => onChoose(designer.id)} data-testid={`button-select-recommendation-${itemId}-${designer.id}`}>اختيار للمراجعة اليدوية</button>
-      </div>;
+      </article>;
     })}
-  </div>;
+  </section>;
 }
 function OrderDetail() {
   const { orderId = '' } = useParams<{ orderId: string }>();
