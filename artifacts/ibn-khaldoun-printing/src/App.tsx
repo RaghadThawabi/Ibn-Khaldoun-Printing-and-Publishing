@@ -778,7 +778,7 @@ function DesignerRecommendations({ itemId, data, isLoading, isError, onChoose }:
       <strong>اقتراحات اختيارية للمصممين</strong>
       <p>اقتراحات مساعدة للاختيار، ولا يتم تعيين المصمم تلقائيًا.</p>
     </header>
-    {!data?.recommendations.length ? <small>لا توجد اقتراحات حالياً؛ يمكنك الاختيار من قائمة المصممين المؤهلين للفرع.</small> : data.recommendations.slice(0, 3).map(({ designer, workload, matchedCapabilities, productContextMatch, compatibilityPercent, reasons }) => {
+    {!data?.recommendations.length ? <small>لا توجد اقتراحات حالياً؛ يمكنك الاختيار من قائمة المصممين المؤهلين للفرع.</small> : <div className="recommendation-grid">{data.recommendations.slice(0, 3).map(({ designer, workload, compatibilityPercent }) => {
       const name = [designer.firstName, designer.lastName].filter(Boolean).join(' ') || designer.email;
       const visibleSkills = designer.skills.slice(0, 3);
       const extraSkillCount = Math.max(0, designer.skills.length - visibleSkills.length);
@@ -788,27 +788,25 @@ function DesignerRecommendations({ itemId, data, isLoading, isError, onChoose }:
           ? 'عبء متوسط'
           : 'عبء مرتفع';
       return <article className="recommendation-card" key={designer.id}>
-        <header className="recommendation-card-header">
-          <div className="recommendation-identity">
-            <strong>{name}</strong>
-            <span className="recommendation-department">
-              {designer.departments.length > 0
-                ? `القسم: ${designer.departments.map(value => value.name).join('، ')}`
-                : 'القسم: غير محدد'}
-            </span>
-          </div>
-          <div className="recommendation-badges">
-            <span className={`recommendation-badge ${compatibilityPercent === null ? 'is-unknown' : 'is-match'}`}>
-              {compatibilityPercent === null ? 'التوافق غير محدد' : `التوافق ${compatibilityPercent}%`}
-            </span>
-            <span className={`recommendation-badge workload-${workload.level}`}>{workloadLabel}</span>
-            {typeof workload.priorityPoints === 'number' && (
-              <span className="recommendation-badge is-score">{`الأولوية ${workload.priorityPoints}`}</span>
-            )}
-          </div>
+        <header className="recommendation-identity">
+          <strong>{name}</strong>
+          <span className="recommendation-department">
+            {designer.departments.length > 0
+              ? `القسم: ${designer.departments.map(value => value.name).join('، ')}`
+              : 'القسم: غير محدد'}
+          </span>
         </header>
+        <div className="recommendation-badges">
+          <span className={`recommendation-badge ${compatibilityPercent === null ? 'is-unknown' : 'is-match'}`}>
+            {compatibilityPercent === null ? 'التوافق غير محدد' : `التوافق ${compatibilityPercent}%`}
+          </span>
+          <span className={`recommendation-badge workload-${workload.level}`}>{workloadLabel}</span>
+          {typeof workload.priorityPoints === 'number' && (
+            <span className="recommendation-badge is-score">{`الأولوية ${workload.priorityPoints}`}</span>
+          )}
+        </div>
         <div className="recommendation-skills">
-          <span className="recommendation-field-label">المهارات</span>
+          <span className="recommendation-field-label">المهارات:</span>
           <div className="recommendation-skill-list">
             {visibleSkills.length > 0
               ? visibleSkills.map(skill => <span className="recommendation-skill" key={skill.id}>{skill.name}</span>)
@@ -821,40 +819,13 @@ function DesignerRecommendations({ itemId, data, isLoading, isError, onChoose }:
           </div>
         </div>
         <div className="recommendation-metrics" aria-label="ملخص عبء العمل">
-          <div className="recommendation-metric"><span>نشطة</span><strong>{workload.activeTaskCount}</strong></div>
-          <div className="recommendation-metric is-urgent"><span>عاجلة</span><strong>{workload.urgentTaskCount}</strong></div>
-          <div className="recommendation-metric is-overdue"><span>متأخرة</span><strong>{workload.overdueTaskCount}</strong></div>
+          <span className="recommendation-metric"><strong>{workload.activeTaskCount}</strong> نشطة</span>
+          <span className="recommendation-metric is-urgent"><strong>{workload.urgentTaskCount}</strong> عاجلة</span>
+          <span className="recommendation-metric is-overdue"><strong>{workload.overdueTaskCount}</strong> متأخرة</span>
         </div>
-        <details className="recommendation-details">
-          <summary>تفاصيل التوصية</summary>
-          <div className="recommendation-details-content">
-            {data?.strategyNote && <p>{data.strategyNote}</p>}
-            <p>
-              <strong>التخصصات: </strong>
-              {designer.specializations.length > 0
-                ? designer.specializations.map(value => value.name).join('، ')
-                : 'غير محددة'}
-            </p>
-            <p>
-              <strong>المتطلبات المهارية المطابقة: </strong>
-              {matchedCapabilities.length > 0
-                ? matchedCapabilities.map(value => value.name).join('، ')
-                : 'لا توجد متطلبات مطابقة مسجلة'}
-            </p>
-            <p><strong>قريبة الاستحقاق: </strong>{workload.dueSoonTaskCount}</p>
-            <p>
-              <strong>سياق المنتج: </strong>
-              {productContextMatch ? 'توجد مطابقة مرجّحة' : 'لا توجد مطابقة واضحة'}
-            </p>
-            {reasons.length > 0 && <ul>{reasons.map((reason, index) => <li key={`${designer.id}-${index}`}>{reason}</li>)}</ul>}
-            <p className="recommendation-details-caveat">
-              نسبة التوافق تعتمد فقط على المتطلبات المهارية النشطة ومهارات المصمم النشطة، ولا تشمل العبء أو التوفر أو تشابه النص. مطابقة سياق المنتج تقدير تقريبي وليست دليلاً على خبرة سابقة. إذا غابت المتطلبات أو تعذر التحقق من بياناتها تظهر النسبة «غير محدد».
-            </p>
-          </div>
-        </details>
-        <button type="button" className="btn btn-quiet" onClick={() => onChoose(designer.id)} data-testid={`button-select-recommendation-${itemId}-${designer.id}`}>اختيار للمراجعة اليدوية</button>
+        <button type="button" className="btn btn-quiet recommendation-action" onClick={() => onChoose(designer.id)} data-testid={`button-select-recommendation-${itemId}-${designer.id}`}>اختيار للمراجعة اليدوية</button>
       </article>;
-    })}
+    })}</div>}
   </section>;
 }
 function OrderDetail() {
@@ -1206,14 +1177,14 @@ function OrderDetail() {
                     {item.designerUserId && hasDesignerDraft && <div className="field assignment-field-wide"><label htmlFor={`input-reassignment-reason-${item.id}`}>سبب إعادة الإسناد <span>مطلوب</span></label><textarea id={`input-reassignment-reason-${item.id}`} className="textarea" value={meta.reason} onChange={event => setAssignmentMeta(current => ({ ...current, [item.id]: { ...meta, reason: event.target.value } }))} data-testid={`input-reassignment-reason-${item.id}`} /></div>}
                   </div>
                   <small className="assignment-compatibility-note">التوافق = نسبة المتطلبات المهارية النشطة التي تطابق مهارات المصمم النشطة؛ لا تشمل عبء العمل أو التوفر. «غير محدد» تعني عدم وجود متطلبات موثوقة لحساب النسبة.</small>
-                  {item.designRequired && <DesignerRecommendations itemId={item.id} data={recommendationQuery?.data} isLoading={recommendationQuery?.isLoading ?? false} isError={recommendationQuery?.isError ?? false} onChoose={userId => {
-                    setAssignmentDrafts(current => ({ ...current, [item.id]: userId }));
-                    setAssignmentErrors(current => ({ ...current, [item.id]: '' }));
-                  }} />}
                   {assignmentSuccess === item.id && <small role="status" style={{ color: '#286d64' }} data-testid={`text-item-assignment-success-${item.id}`}>تم تحديث الإسناد.</small>}
                   {assignmentErrors[item.id] && <small role="alert" style={{ color: '#a64434' }} data-testid={`error-item-assignment-${item.id}`}>{assignmentErrors[item.id]}</small>}
                 </div>}
               </div>
+              {canAssignDesigner && item.designRequired && <DesignerRecommendations itemId={item.id} data={recommendationQuery?.data} isLoading={recommendationQuery?.isLoading ?? false} isError={recommendationQuery?.isError ?? false} onChoose={userId => {
+                setAssignmentDrafts(current => ({ ...current, [item.id]: userId }));
+                setAssignmentErrors(current => ({ ...current, [item.id]: '' }));
+              }} />}
               {item.designType && <DesignerWorkflowPanel
                 orderId={id}
                 itemId={item.id}
