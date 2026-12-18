@@ -29,6 +29,7 @@ process.env.DATABASE_URL = testDatabaseUrl;
 process.env.NODE_ENV = "test";
 
 const storedObjects = new Map();
+const clerkBannedUserIds = new Set();
 
 class TestObjectNotFoundError extends Error {}
 
@@ -75,7 +76,19 @@ class TestObjectStorageService {
 mock.module("@clerk/express", {
   exports: {
     getAuth: (request) => ({ userId: request.get("x-test-clerk-user") || null }),
-    clerkClient: { users: { getUser: async () => { throw new Error("Unexpected Clerk lookup in API tests."); } } },
+    clerkClient: {
+      users: {
+        getUser: async () => { throw new Error("Unexpected Clerk lookup in API tests."); },
+        banUser: async (userId) => {
+          clerkBannedUserIds.add(userId);
+          return { id: userId, banned: true };
+        },
+        unbanUser: async (userId) => {
+          clerkBannedUserIds.delete(userId);
+          return { id: userId, banned: false };
+        },
+      },
+    },
   },
 });
 
@@ -121,7 +134,7 @@ before(async () => {
   }
 
   const express = (await import("express")).default;
-  const [projectBoardRouter, ordersRouter, orderItemsRouter, designerTasksRouter, workflowRouter, storageRouter, pushRouter] =
+  const [projectBoardRouter, ordersRouter, orderItemsRouter, designerTasksRouter, workflowRouter, storageRouter, pushRouter, usersRouter] =
     await Promise.all([
       import("../routes/project-board.ts"),
       import("../routes/orders.ts"),
@@ -130,6 +143,7 @@ before(async () => {
       import("../routes/designer-workflow.ts"),
       import("../routes/storage.ts"),
       import("../routes/push.ts"),
+      import("../routes/users.ts"),
     ]);
 
   const app = express();
@@ -141,6 +155,7 @@ before(async () => {
   app.use(
     "/api",
     projectBoardRouter.default,
+    usersRouter.default,
     ordersRouter.default,
     orderItemsRouter.default,
     designerTasksRouter.default,
@@ -346,6 +361,11 @@ async function createFixture() {
       if (orderIds.length) {
         await tx.delete(schema.orderActivity).where(inArray(schema.orderActivity.orderId, orderIds));
       }
+      await tx.delete(schema.userAccountEvents)
+        .where(or(
+          inArray(schema.userAccountEvents.userId, userIds),
+          inArray(schema.userAccountEvents.actorUserId, userIds),
+        ));
       const requestIds = requests.map(({ id }) => id);
       if (requestIds.length) {
         await tx.delete(schema.designerRequestFiles).where(inArray(schema.designerRequestFiles.requestId, requestIds));
@@ -376,6 +396,9 @@ async function createFixture() {
       await tx.delete(schema.appUsers).where(inArray(schema.appUsers.id, userIds));
       await tx.delete(schema.branches).where(inArray(schema.branches.id, [branchA.id, branchB.id]));
     });
+    for (const userId of Object.values(users).map((user) => user.id)) {
+      clerkBannedUserIds.delete(userId);
+    }
     for (const path of filePaths) storedObjects.delete(path);
   }
 
@@ -420,7 +443,29 @@ async function readItem(itemId) {
   return item;
 }
 
-const { eq, inArray, or, sql } = await import("drizzle-orm");
+const { and, eq, inArray, or, sql } = await import("drizzle-orm");
+
+async function createTrackedDesignerTask(fixture, itemId, designerUserId, status = "in_design") {
+  const [task] = await db
+    .insert(schema.designerTasks)
+    .values({
+      itemId,
+      designerUserId,
+      createdBy: fixture.users.admin.id,
+      status,
+    })
+    .returning();
+  await db.insert(schema.designerTaskEvents).values({
+    taskId: task.id,
+    itemId,
+    designerUserId,
+    actorUserId: fixture.users.admin.id,
+    action: "assigned",
+    previousStatus: null,
+    nextStatus: status,
+  });
+  return task;
+}
 
 test("designer workflow API authorization, isolation, and approval contracts", async (t) => {
   await t.test("returns the customer's stored phone only in the authorized designer task response", () =>
@@ -1722,6 +1767,265 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       assert.equal((await request(fixture.users.designerOtherA.id, "GET", `/storage/objects/${origKey}`)).status, 404);
       assert.equal((await request(fixture.users.designerA.id, "GET", `/storage/objects/${orderLevelKey}`)).status, 404);
       assert.equal((await request(fixture.users.designerA.id, "GET", `/storage/objects/${otherItemKey}`)).status, 404);
+    }),
+  );
+});
+
+test("employee deactivation and reactivation preserve assignment history", async (t) => {
+  await t.test("deactivates without assignments, blocks access, and reactivates without assigning work", () =>
+    withFixture(async (fixture) => {
+      const employee = fixture.users.designerFourthA;
+      const { item } = await fixture.createItem({ designerUserId: null });
+      const currentAssignments = await request(
+        fixture.users.admin.id,
+        "GET",
+        `/users/${employee.id}/deactivation-assignments`,
+      );
+      assert.equal(currentAssignments.status, 200, JSON.stringify(currentAssignments.data));
+      assert.deepEqual(currentAssignments.data, []);
+
+      const deactivated = await request(
+        fixture.users.admin.id,
+        "POST",
+        `/users/${employee.id}/deactivate`,
+      );
+      assert.equal(deactivated.status, 200, JSON.stringify(deactivated.data));
+      assert.equal(deactivated.data.status, "suspended");
+      assert.ok(clerkBannedUserIds.has(employee.id), "the Clerk identity must be banned");
+
+      const blockedTasks = await request(employee.id, "GET", "/designer-tasks");
+      assert.equal(blockedTasks.status, 403);
+      const rejectedAssignment = await request(
+        fixture.users.admin.id,
+        "PATCH",
+        `/order-items/${item.id}`,
+        { designerUserId: employee.id },
+      );
+      assert.equal(rejectedAssignment.status, 400);
+      assert.equal((await readItem(item.id)).designerUserId, null);
+
+      const reactivated = await request(
+        fixture.users.admin.id,
+        "POST",
+        `/users/${employee.id}/reactivate`,
+      );
+      assert.equal(reactivated.status, 200, JSON.stringify(reactivated.data));
+      assert.equal(reactivated.data.status, "active");
+      assert.equal(clerkBannedUserIds.has(employee.id), false);
+      assert.equal((await request(employee.id, "GET", "/designer-tasks")).status, 200);
+      assert.equal((await readItem(item.id)).designerUserId, null);
+
+      const events = await db
+        .select()
+        .from(schema.userAccountEvents)
+        .where(eq(schema.userAccountEvents.userId, employee.id))
+        .orderBy(schema.userAccountEvents.id);
+      assert.deepEqual(events.map((event) => event.action), ["deactivated", "reactivated"]);
+      assert.ok(events.every((event) => event.actorUserId === fixture.users.admin.id));
+      assert.ok(events.every((event) => event.occurredAt instanceof Date));
+      const savedEmployee = await db
+        .select({ id: schema.appUsers.id })
+        .from(schema.appUsers)
+        .where(eq(schema.appUsers.id, employee.id))
+        .limit(1);
+      assert.equal(savedEmployee.length, 1, "reactivation must preserve the employee record");
+    }),
+  );
+
+  await t.test("refuses deactivation until every active assignment has a successful replacement", () =>
+    withFixture(async (fixture) => {
+      const employee = fixture.users.designerA;
+      const { item } = await fixture.createItem();
+      const blocked = await request(
+        fixture.users.admin.id,
+        "POST",
+        `/users/${employee.id}/deactivate`,
+      );
+      assert.equal(blocked.status, 409);
+      assert.match(blocked.data.error, /Reassign all active design assignments/);
+      assert.equal((await readItem(item.id)).designerUserId, employee.id);
+      assert.equal(
+        (await db.select().from(schema.appUsers).where(eq(schema.appUsers.id, employee.id)).limit(1))[0].status,
+        "active",
+      );
+      assert.equal(clerkBannedUserIds.has(employee.id), false);
+
+      const genericStatusEdit = await request(
+        fixture.users.admin.id,
+        "PATCH",
+        `/users/${employee.id}`,
+        { status: "suspended" },
+      );
+      assert.equal(genericStatusEdit.status, 400);
+
+      const invalidReplacement = await request(
+        fixture.users.admin.id,
+        "PATCH",
+        `/order-items/${item.id}`,
+        {
+          designerUserId: fixture.users.designerInactiveA.id,
+          reassignmentReason: "إعادة توزيع بسبب إيقاف الموظف",
+        },
+      );
+      assert.equal(invalidReplacement.status, 400);
+      assert.equal(
+        (await request(fixture.users.admin.id, "POST", `/users/${employee.id}/deactivate`)).status,
+        409,
+      );
+      assert.equal(clerkBannedUserIds.has(employee.id), false);
+    }),
+  );
+
+  await t.test("reassigns multiple items to one replacement and never restores them on reactivation", () =>
+    withFixture(async (fixture) => {
+      const employee = fixture.users.designerA;
+      const replacement = fixture.users.designerOtherA;
+      const first = await fixture.createItem();
+      const second = await fixture.createItem();
+      const firstTask = await createTrackedDesignerTask(fixture, first.item.id, employee.id, "in_design");
+      const secondTask = await createTrackedDesignerTask(fixture, second.item.id, employee.id, "newly_assigned");
+
+      const impact = await request(
+        fixture.users.admin.id,
+        "GET",
+        `/users/${employee.id}/deactivation-assignments`,
+      );
+      assert.equal(impact.status, 200, JSON.stringify(impact.data));
+      assert.equal(impact.data.length, 2);
+      const firstAssignment = impact.data.find((assignment) => assignment.itemId === first.item.id);
+      assert.ok(firstAssignment);
+      const eligibleIds = firstAssignment.eligibleDesigners.map((designer) => designer.designerId);
+      assert.ok(eligibleIds.includes(replacement.id));
+      assert.equal(eligibleIds.includes(fixture.users.designerInactiveA.id), false);
+      assert.equal(eligibleIds.includes(fixture.users.designerB.id), false);
+      assert.deepEqual(firstAssignment.activeTaskStatuses, ["in_design"]);
+
+      for (const item of [first.item, second.item]) {
+        const reassigned = await request(
+          fixture.users.admin.id,
+          "PATCH",
+          `/order-items/${item.id}`,
+          {
+            designerUserId: replacement.id,
+            reassignmentReason: "توزيع المهام قبل إيقاف حساب المصمم",
+          },
+        );
+        assert.equal(reassigned.status, 200, JSON.stringify(reassigned.data));
+      }
+
+      const deactivated = await request(
+        fixture.users.admin.id,
+        "POST",
+        `/users/${employee.id}/deactivate`,
+      );
+      assert.equal(deactivated.status, 200, JSON.stringify(deactivated.data));
+      assert.equal((await request(employee.id, "GET", "/designer-tasks")).status, 403);
+
+      for (const item of [first.item, second.item]) {
+        assert.equal((await readItem(item.id)).designerUserId, replacement.id);
+      }
+      for (const oldTask of [firstTask, secondTask]) {
+        const [savedTask] = await db
+          .select()
+          .from(schema.designerTasks)
+          .where(eq(schema.designerTasks.id, oldTask.id))
+          .limit(1);
+        assert.equal(savedTask.status, "cancelled");
+        const events = await db
+          .select()
+          .from(schema.designerTaskEvents)
+          .where(eq(schema.designerTaskEvents.taskId, oldTask.id));
+        const cancellation = events.find((event) => event.action === "cancelled");
+        assert.ok(cancellation);
+        assert.equal(cancellation.reason, "توزيع المهام قبل إيقاف حساب المصمم");
+      }
+      const activity = await db
+        .select()
+        .from(schema.orderActivity)
+        .where(inArray(schema.orderActivity.orderId, [first.order.id, second.order.id]));
+      assert.equal(activity.filter((event) => event.action === "designer_reassigned").length, 2);
+      assert.ok(activity.some((event) => event.summary.includes("توزيع المهام قبل إيقاف حساب المصمم")));
+
+      const reactivated = await request(
+        fixture.users.admin.id,
+        "POST",
+        `/users/${employee.id}/reactivate`,
+      );
+      assert.equal(reactivated.status, 200, JSON.stringify(reactivated.data));
+      assert.equal(reactivated.data.status, "active");
+      assert.equal((await request(employee.id, "GET", "/designer-tasks")).status, 200);
+      for (const item of [first.item, second.item]) {
+        assert.equal((await readItem(item.id)).designerUserId, replacement.id);
+      }
+      const replacementTasks = await db
+        .select()
+        .from(schema.designerTasks)
+        .where(
+          and(
+            inArray(schema.designerTasks.itemId, [first.item.id, second.item.id]),
+            eq(schema.designerTasks.designerUserId, replacement.id),
+          ),
+        );
+      assert.equal(replacementTasks.length, 2);
+      assert.ok(replacementTasks.every((task) => task.status === "newly_assigned"));
+    }),
+  );
+
+  await t.test("supports different eligible replacements for different assignments", () =>
+    withFixture(async (fixture) => {
+      const employee = fixture.users.designerA;
+      const replacements = [fixture.users.designerOtherA, fixture.users.designerThirdA];
+      const items = [await fixture.createItem(), await fixture.createItem()];
+      for (let index = 0; index < items.length; index += 1) {
+        const result = await request(
+          fixture.users.admin.id,
+          "PATCH",
+          `/order-items/${items[index].item.id}`,
+          {
+            designerUserId: replacements[index].id,
+            reassignmentReason: "تقسيم مهام المصمم قبل إيقاف الحساب",
+          },
+        );
+        assert.equal(result.status, 200, JSON.stringify(result.data));
+      }
+      const deactivated = await request(
+        fixture.users.admin.id,
+        "POST",
+        `/users/${employee.id}/deactivate`,
+      );
+      assert.equal(deactivated.status, 200, JSON.stringify(deactivated.data));
+      for (let index = 0; index < items.length; index += 1) {
+        assert.equal((await readItem(items[index].item.id)).designerUserId, replacements[index].id);
+      }
+    }),
+  );
+
+  await t.test("restricts deactivation, assignment review, and reactivation to Admin users", () =>
+    withFixture(async (fixture) => {
+      const activeEmployee = fixture.users.designerA;
+      const suspendedEmployee = fixture.users.designerInactiveA;
+      const unauthorizedRequests = [
+        request(
+          fixture.users.receptionA.id,
+          "GET",
+          `/users/${activeEmployee.id}/deactivation-assignments`,
+        ),
+        request(
+          fixture.users.receptionA.id,
+          "POST",
+          `/users/${activeEmployee.id}/deactivate`,
+        ),
+        request(
+          fixture.users.receptionA.id,
+          "POST",
+          `/users/${suspendedEmployee.id}/reactivate`,
+        ),
+      ];
+      const results = await Promise.all(unauthorizedRequests);
+      assert.deepEqual(results.map((result) => result.status), [403, 403, 403]);
+      assert.equal((await readItem((await fixture.createItem()).item.id)).designerUserId, activeEmployee.id);
+      assert.equal(clerkBannedUserIds.has(activeEmployee.id), false);
+      assert.equal(clerkBannedUserIds.has(suspendedEmployee.id), false);
     }),
   );
 });

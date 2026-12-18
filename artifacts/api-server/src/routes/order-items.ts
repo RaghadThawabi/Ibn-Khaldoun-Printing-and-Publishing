@@ -292,6 +292,39 @@ router.patch(
         .where(eq(orderItems.id, item.id))
         .for("update");
       if (!current) return { missingReason: false, updated: false };
+      if (
+        updates.designerUserId &&
+        updates.designerUserId !== current.designerUserId
+      ) {
+        const [lockedDesigner] = await tx
+          .select({
+            id: appUsers.id,
+            role: appUsers.role,
+            status: appUsers.status,
+          })
+          .from(appUsers)
+          .where(eq(appUsers.id, updates.designerUserId))
+          .for("share")
+          .limit(1);
+        const [branchMembership] = await tx
+          .select({ branchId: userBranches.branchId })
+          .from(userBranches)
+          .where(
+            and(
+              eq(userBranches.userId, updates.designerUserId),
+              eq(userBranches.branchId, order.branchId),
+            ),
+          )
+          .limit(1);
+        if (
+          !lockedDesigner ||
+          lockedDesigner.role !== "designer" ||
+          lockedDesigner.status !== "active" ||
+          !branchMembership
+        ) {
+          return { missingReason: false, updated: false, invalidAssignee: true };
+        }
+      }
       const designLockKeys = [
         "designStatus",
         "designRequired",
@@ -587,6 +620,10 @@ router.patch(
     });
     if (transactionResult.missingReason) {
       res.status(400).json({ error: "Enter a reason when reassigning or unassigning a designer." });
+      return;
+    }
+    if ("invalidAssignee" in transactionResult && transactionResult.invalidAssignee) {
+      res.status(400).json({ error: "Choose an active designer assigned to this branch." });
       return;
     }
     if ("cancellationBlocked" in transactionResult && transactionResult.cancellationBlocked) {

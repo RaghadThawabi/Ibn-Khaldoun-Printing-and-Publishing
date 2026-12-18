@@ -251,12 +251,41 @@ export interface MyProfileResponse {
 
 export interface AppUserUpdate {
   role?: UserRoleInput;
-  status?: UserStatus;
   branchIds?: number[];
   departmentIds?: number[];
   skillIds?: number[];
   specializationIds?: number[];
 }
+
+export type EmployeeDeactivationAssignmentEligibleDesignersItem = {
+  designerId: string;
+  /** @nullable */
+  compatibilityPercent: number | null;
+};
+
+export interface EmployeeDeactivationAssignment {
+  itemId: number;
+  orderId: number;
+  orderNumber: string;
+  branchId: number;
+  branchName: string;
+  customerName: string;
+  productName: string;
+  quantity: string;
+  /** @nullable */
+  unit: string | null;
+  itemStatus: string;
+  designStatus: string;
+  assignmentPriority: string;
+  /** @nullable */
+  assignmentDueDate: string | null;
+  /** @nullable */
+  requestedDeliveryDate: string | null;
+  activeTaskStatuses: string[];
+  eligibleDesigners: EmployeeDeactivationAssignmentEligibleDesignersItem[];
+}
+
+export type EmployeeDeactivationAssignmentsResponse = EmployeeDeactivationAssignment[];
 
 export interface UserInvitation {
   id: number;

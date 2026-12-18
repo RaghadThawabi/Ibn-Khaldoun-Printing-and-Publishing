@@ -300,7 +300,7 @@ export const RevokeUserInvitationResponse = zod.void()
 
 
 /**
- * @summary Change an employee's app role, branch access, or active state
+ * @summary Change an employee's role, branch access, departments, or skills
  */
 export const UpdateAppUserParams = zod.object({
   "userId": zod.coerce.string()
@@ -308,7 +308,6 @@ export const UpdateAppUserParams = zod.object({
 
 export const UpdateAppUserBody = zod.object({
   "role": zod.enum(['admin', 'manager', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator']).optional().describe('Manager is accepted temporarily as a legacy input alias and normalized to admin. Accountant is not assignable.'),
-  "status": zod.enum(['pending', 'active', 'suspended']).optional(),
   "branchIds": zod.array(zod.int()).optional(),
   "departmentIds": zod.array(zod.int()).optional(),
   "skillIds": zod.array(zod.int()).optional(),
@@ -316,6 +315,105 @@ export const UpdateAppUserBody = zod.object({
 })
 
 export const UpdateAppUserResponse = zod.object({
+  "id": zod.string(),
+  "email": zod.email(),
+  "firstName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
+  "status": zod.enum(['pending', 'active', 'suspended']),
+  "branchIds": zod.array(zod.int()),
+  "departments": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "skills": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "specializations": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary List active design assignments for employee deactivation
+ */
+export const GetEmployeeDeactivationAssignmentsParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const GetEmployeeDeactivationAssignmentsResponseItem = zod.object({
+  "itemId": zod.int(),
+  "orderId": zod.int(),
+  "orderNumber": zod.string(),
+  "branchId": zod.int(),
+  "branchName": zod.string(),
+  "customerName": zod.string(),
+  "productName": zod.string(),
+  "quantity": zod.string(),
+  "unit": zod.string().nullable(),
+  "itemStatus": zod.string(),
+  "designStatus": zod.string(),
+  "assignmentPriority": zod.string(),
+  "assignmentDueDate": zod.coerce.date().nullable(),
+  "requestedDeliveryDate": zod.coerce.date().nullable(),
+  "activeTaskStatuses": zod.array(zod.string()),
+  "eligibleDesigners": zod.array(zod.object({
+  "designerId": zod.string(),
+  "compatibilityPercent": zod.int().nullable()
+}))
+})
+export const GetEmployeeDeactivationAssignmentsResponse = zod.array(GetEmployeeDeactivationAssignmentsResponseItem)
+
+
+/**
+ * @summary Deactivate an employee after active assignments are resolved
+ */
+export const DeactivateAppUserParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const DeactivateAppUserResponse = zod.object({
+  "id": zod.string(),
+  "email": zod.email(),
+  "firstName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "role": zod.enum(['admin', 'order_reception', 'designer', 'production_employee', 'delivery_coordinator', 'accountant']).describe('Canonical roles plus accountant as a legacy stored value for historical accounts. Manager records are normalized to admin.'),
+  "status": zod.enum(['pending', 'active', 'suspended']),
+  "branchIds": zod.array(zod.int()),
+  "departments": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "skills": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "specializations": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "isActive": zod.boolean()
+})),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Reactivate an employee account without restoring old assignments
+ */
+export const ReactivateAppUserParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const ReactivateAppUserResponse = zod.object({
   "id": zod.string(),
   "email": zod.email(),
   "firstName": zod.string().nullable(),

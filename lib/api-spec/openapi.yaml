@@ -220,7 +220,7 @@ paths:
     patch:
       operationId: updateAppUser
       tags: [users]
-      summary: Change an employee's app role, branch access, or active state
+      summary: Change an employee's role, branch access, departments, or skills
       parameters:
         - $ref: "#/components/parameters/UserId"
       requestBody:
@@ -238,6 +238,90 @@ paths:
                 $ref: "#/components/schemas/AppUser"
         "404":
           description: App user not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /users/{userId}/deactivation-assignments:
+    get:
+      operationId: getEmployeeDeactivationAssignments
+      tags: [users]
+      summary: List active design assignments for employee deactivation
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: Current assignments and eligible replacement designers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDeactivationAssignmentsResponse"
+        "404":
+          description: Employee not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /users/{userId}/deactivate:
+    post:
+      operationId: deactivateAppUser
+      tags: [users]
+      summary: Deactivate an employee after active assignments are resolved
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: Employee account deactivated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppUser"
+        "404":
+          description: Employee not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Active assignments remain or no active administrator would remain.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: The identity provider could not disable sign-in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /users/{userId}/reactivate:
+    post:
+      operationId: reactivateAppUser
+      tags: [users]
+      summary: Reactivate an employee account without restoring old assignments
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: Employee account reactivated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppUser"
+        "404":
+          description: Employee not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Employee is not currently deactivated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: The identity provider could not restore sign-in.
           content:
             application/json:
               schema:
@@ -1632,8 +1716,6 @@ components:
       properties:
         role:
           $ref: "#/components/schemas/UserRoleInput"
-        status:
-          $ref: "#/components/schemas/UserStatus"
         branchIds:
           type: array
           uniqueItems: true
@@ -1654,6 +1736,74 @@ components:
           uniqueItems: true
           items:
             type: integer
+    EmployeeDeactivationAssignmentsResponse:
+      type: array
+      items:
+        $ref: "#/components/schemas/EmployeeDeactivationAssignment"
+    EmployeeDeactivationAssignment:
+      type: object
+      required:
+        - itemId
+        - orderId
+        - orderNumber
+        - branchId
+        - branchName
+        - customerName
+        - productName
+        - quantity
+        - unit
+        - itemStatus
+        - designStatus
+        - assignmentPriority
+        - assignmentDueDate
+        - requestedDeliveryDate
+        - activeTaskStatuses
+        - eligibleDesigners
+      properties:
+        itemId:
+          type: integer
+        orderId:
+          type: integer
+        orderNumber:
+          type: string
+        branchId:
+          type: integer
+        branchName:
+          type: string
+        customerName:
+          type: string
+        productName:
+          type: string
+        quantity:
+          type: string
+        unit:
+          type: [string, "null"]
+        itemStatus:
+          type: string
+        designStatus:
+          type: string
+        assignmentPriority:
+          type: string
+        assignmentDueDate:
+          type: [string, "null"]
+          format: date
+        requestedDeliveryDate:
+          type: [string, "null"]
+          format: date
+        activeTaskStatuses:
+          type: array
+          items:
+            type: string
+        eligibleDesigners:
+          type: array
+          items:
+            type: object
+            required: [designerId, compatibilityPercent]
+            properties:
+              designerId:
+                type: string
+              compatibilityPercent:
+                type: [integer, "null"]
     UserInvitation:
       type: object
       required: [id, email, role, branchIds, createdAt]

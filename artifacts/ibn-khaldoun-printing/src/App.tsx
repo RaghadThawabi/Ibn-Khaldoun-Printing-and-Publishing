@@ -20,12 +20,12 @@ import {
   getGetNotificationQueryKey, useGetNotification,
   useListOrderActivity, getListOrderActivityQueryKey, useRequestUploadUrl, useGetPrivateStorageObject, getGetPrivateStorageObjectQueryKey,
 } from '@workspace/api-client-react';
-import type { GetDesignerRecommendationsQueryResult } from '@workspace/api-client-react';
+import type { AppUser, GetDesignerRecommendationsQueryResult } from '@workspace/api-client-react';
 import { Link, Route, Switch, Redirect, Router as WouterRouter, useLocation, useParams } from 'wouter';
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowUpRight, Bell, Building2, Check, CircleAlert, ClipboardCheck,
   ClipboardList, FileText, Layers, LayoutDashboard, LayoutGrid, Library, LoaderCircle, LogOut, PackageCheck, Plus, Search,
-  Settings2, ShieldCheck, Store, Upload, UsersRound, X,
+  MoreHorizontal, Settings2, ShieldCheck, Store, Upload, UsersRound, X,
 } from 'lucide-react';
 import NotFound from '@/pages/not-found';
 import DesignerTasksPage from '@/pages/designer-tasks';
@@ -42,6 +42,7 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { StaffMultiSelect, type StaffMultiSelectOption } from '@/components/team/staff-multi-select';
+import { EmployeeLifecycleDialog } from '@/components/team/employee-lifecycle-dialog';
 import { DesignerWorkflowPanel } from '@/components/designer-workflow-panel';
 import { productWorkflowLabels, ProductWorkflowBadge } from '@/lib/product-workflow';
 import { designerSelectOptionLabel, eligibleDesignersForBranch } from '@/lib/designer-assignment';
@@ -91,7 +92,7 @@ const roleNames: Record<string, string> = {
   admin: 'Admin', order_reception: 'استقبال الطلبات', designer: 'مصمم',
   production_employee: 'موظف إنتاج', delivery_coordinator: 'منسق تسليم',
 };
-type StaffField = 'role' | 'departmentIds' | 'skillIds' | 'specializationIds' | 'branchIds' | 'status';
+type StaffField = 'role' | 'departmentIds' | 'skillIds' | 'specializationIds' | 'branchIds';
 type StaffDraftValue = string | string[];
 const statusClass = (s: string) => ['on_hold', 'cancelled'].includes(s) ? 'badge badge-red' :
   ['new', 'in_progress', 'partially_ready'].includes(s) ? 'badge badge-warn' : 'badge';
@@ -1342,6 +1343,12 @@ function Team() {
   const [staffDrafts, setStaffDrafts] = useState<Record<string, StaffDraftValue>>({});
   const [staffErrors, setStaffErrors] = useState<Record<string, string>>({});
   const [staffSavingUserId, setStaffSavingUserId] = useState<string | null>(null);
+  const [editingStaffUserId, setEditingStaffUserId] = useState<string | null>(null);
+  const [lifecycleTarget, setLifecycleTarget] = useState<{
+    user: AppUser;
+    mode: 'deactivate' | 'reactivate';
+  } | null>(null);
+  const [lifecycleSuccess, setLifecycleSuccess] = useState('');
   const staffSavingUserRef = useRef<string | null>(null);
   const [compactStaffLayout, setCompactStaffLayout] = useState(() =>
     typeof window !== 'undefined' && !window.matchMedia('(min-width: 1320px)').matches,
@@ -1433,6 +1440,17 @@ function Team() {
   };
   const hasStaffChanges = (userId: string) =>
     Object.keys(staffDrafts).some(key => key.startsWith(`${userId}:`));
+  const startStaffEdit = (userId: string) => {
+    if (editingStaffUserId && editingStaffUserId !== userId && hasStaffChanges(editingStaffUserId)) {
+      setStaffErrors(current => ({
+        ...current,
+        [editingStaffUserId]: 'احفظ تعديلات الموظف الحالي أو ألغها قبل تحرير موظف آخر.',
+      }));
+      return;
+    }
+    setStaffErrors(current => ({ ...current, [userId]: '' }));
+    setEditingStaffUserId(userId);
+  };
   const clearStaffChanges = (userId: string) => {
     setStaffDrafts(current => {
       const next = { ...current };
@@ -1451,13 +1469,11 @@ function Team() {
     const skillIds = staffDrafts[staffKey(userId, 'skillIds')];
     const specializationIds = staffDrafts[staffKey(userId, 'specializationIds')];
     const branchIds = staffDrafts[staffKey(userId, 'branchIds')];
-    const statusValue = staffDrafts[staffKey(userId, 'status')];
     if (roleValue !== undefined) data.role = roleValue as never;
     if (departmentIds !== undefined) data.departmentIds = (departmentIds as string[]).map(Number);
     if (skillIds !== undefined) data.skillIds = (skillIds as string[]).map(Number);
     if (specializationIds !== undefined) data.specializationIds = (specializationIds as string[]).map(Number);
     if (branchIds !== undefined) data.branchIds = (branchIds as string[]).map(Number);
-    if (statusValue !== undefined) data.status = statusValue as never;
     if (!Object.keys(data).length) return;
     staffSavingUserRef.current = userId;
     setStaffSavingUserId(userId);
@@ -1466,6 +1482,7 @@ function Team() {
       const saved = await update.mutateAsync({ userId, data });
       qc.setQueryData<typeof users.data>(getListAppUsersQueryKey(), current => current?.map(user => user.id === saved.id ? saved : user));
       clearStaffChanges(userId);
+      setEditingStaffUserId(current => current === userId ? null : current);
       try {
         await refresh();
       } catch {
@@ -1478,15 +1495,24 @@ function Team() {
       setStaffSavingUserId(null);
     }
   };
-  const staffRowActions = (userId: string) => {
+  const staffRowActions = (user: AppUser) => {
+    const userId = user.id;
     const hasChanges = hasStaffChanges(userId);
-    if (!hasChanges && !staffErrors[userId]) return null;
+    const isEditing = editingStaffUserId === userId;
     return <div className="stack team-staff-actions">
-      {hasChanges && <div className="inline team-staff-action-buttons">
-          <button type="button" className="btn btn-primary" disabled={staffSavingUserId !== null} onClick={() => void saveStaffChanges(userId)} data-testid={`button-save-staff-${userId}`}>
+      {canGrantAdmin && <details className="team-staff-menu">
+        <summary aria-label={`إجراءات ${[user.firstName, user.lastName].filter(Boolean).join(' ') || user.email}`} title="إجراءات الموظف"><MoreHorizontal size={19} /></summary>
+        <div className="team-staff-menu-items">
+          <button type="button" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); startStaffEdit(userId); }} disabled={isEditing || staffSavingUserId !== null}>تحرير بيانات الموظف</button>
+          {user.status === 'active' && <button type="button" className="is-danger" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); setLifecycleSuccess(''); setLifecycleTarget({ user, mode: 'deactivate' }); }} disabled={hasChanges || isEditing}>إيقاف الموظف</button>}
+          {user.status === 'suspended' && <button type="button" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); setLifecycleSuccess(''); setLifecycleTarget({ user, mode: 'reactivate' }); }} disabled={hasChanges || isEditing}>إعادة تفعيل الموظف</button>}
+        </div>
+      </details>}
+      {isEditing && <div className="inline team-staff-action-buttons">
+          <button type="button" className="btn btn-primary" disabled={!hasChanges || staffSavingUserId !== null} onClick={() => void saveStaffChanges(userId)} data-testid={`button-save-staff-${userId}`}>
             {staffSavingUserId === userId && <LoaderCircle size={16} className="animate-spin" />}{staffSavingUserId === userId ? 'جارٍ الحفظ...' : 'حفظ التعديلات'}
           </button>
-          <button type="button" className="btn btn-outline" disabled={staffSavingUserId !== null} onClick={() => clearStaffChanges(userId)} data-testid={`button-cancel-staff-${userId}`}>إلغاء</button>
+          <button type="button" className="btn btn-outline" disabled={staffSavingUserId !== null} onClick={() => { clearStaffChanges(userId); setEditingStaffUserId(null); }} data-testid={`button-cancel-staff-${userId}`}>إلغاء</button>
         </div>}
       {staffErrors[userId] && <small role="alert" style={{ color: '#a64434' }} data-testid={`error-staff-${userId}`}>{staffErrors[userId]}</small>}
     </div>;
@@ -1513,7 +1539,7 @@ function Team() {
     const skillValues = getStaffValue(u.id, 'skillIds', savedSkillIds) as string[];
     const specializationValues = getStaffValue(u.id, 'specializationIds', savedSpecializationIds) as string[];
     const branchValues = getStaffValue(u.id, 'branchIds', savedBranchIds) as string[];
-    const statusValue = getStaffValue(u.id, 'status', u.status) as string;
+    const isEditing = editingStaffUserId === u.id;
     const showDesignerFields = roleValue === 'designer' || u.role === 'designer' ||
       staffDrafts[staffKey(u.id, 'skillIds')] !== undefined ||
       staffDrafts[staffKey(u.id, 'specializationIds')] !== undefined;
@@ -1527,14 +1553,14 @@ function Team() {
         label: branch.isActive ? branch.name : `${branch.name} · غير نشط`,
         disabled: !branch.isActive,
       }));
-    const roleControl = <select className="select" value={roleValue} disabled={staffSavingUserId !== null} onChange={e => setStaffValue(u.id, 'role', e.target.value, u.role)} data-testid={`select-user-role-${u.id}`}>{u.role === 'accountant' && roleValue === 'accountant' && <option value="accountant" disabled>دور تاريخي محفوظ وغير متاح للتعيين</option>}{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select>;
-    const departmentControl = <StaffMultiSelect ariaLabel={`أقسام ${u.email}`} placeholder="اختر الأقسام" value={departmentValues} options={departmentOptions} onChange={value => setStaffValue(u.id, 'departmentIds', value, savedDepartmentIds)} disabled={departments.isLoading || departments.isError || staffSavingUserId !== null} testId={`select-user-departments-${u.id}`} />;
+    const roleControl = <select className="select" value={roleValue} disabled={!isEditing || staffSavingUserId !== null} onChange={e => setStaffValue(u.id, 'role', e.target.value, u.role)} data-testid={`select-user-role-${u.id}`}>{u.role === 'accountant' && roleValue === 'accountant' && <option value="accountant" disabled>دور تاريخي محفوظ وغير متاح للتعيين</option>}{Object.entries(roleNames).filter(([v]) => canGrantAdmin || v !== 'admin').map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select>;
+    const departmentControl = <StaffMultiSelect ariaLabel={`أقسام ${u.email}`} placeholder="اختر الأقسام" value={departmentValues} options={departmentOptions} onChange={value => setStaffValue(u.id, 'departmentIds', value, savedDepartmentIds)} disabled={!isEditing || departments.isLoading || departments.isError || staffSavingUserId !== null} testId={`select-user-departments-${u.id}`} />;
     const designerControl = showDesignerFields ? <div className="team-designer-fields">
-      <div className="field"><label>المهارات</label><StaffMultiSelect ariaLabel={`مهارات ${u.email}`} placeholder="اختر المهارات" value={skillValues} options={skillOptions} onChange={value => setStaffValue(u.id, 'skillIds', value, savedSkillIds)} disabled={capabilities.isLoading || capabilities.isError || staffSavingUserId !== null} testId={`select-user-skills-${u.id}`} /></div>
-      <div className="field"><label>التخصصات</label><StaffMultiSelect ariaLabel={`تخصصات ${u.email}`} placeholder="اختر التخصصات" value={specializationValues} options={specializationOptions} onChange={value => setStaffValue(u.id, 'specializationIds', value, savedSpecializationIds)} disabled={capabilities.isLoading || capabilities.isError || staffSavingUserId !== null} testId={`select-user-specializations-${u.id}`} /></div>
+      <div className="field"><label>المهارات</label><StaffMultiSelect ariaLabel={`مهارات ${u.email}`} placeholder="اختر المهارات" value={skillValues} options={skillOptions} onChange={value => setStaffValue(u.id, 'skillIds', value, savedSkillIds)} disabled={!isEditing || capabilities.isLoading || capabilities.isError || staffSavingUserId !== null} testId={`select-user-skills-${u.id}`} /></div>
+      <div className="field"><label>التخصصات</label><StaffMultiSelect ariaLabel={`تخصصات ${u.email}`} placeholder="اختر التخصصات" value={specializationValues} options={specializationOptions} onChange={value => setStaffValue(u.id, 'specializationIds', value, savedSpecializationIds)} disabled={!isEditing || capabilities.isLoading || capabilities.isError || staffSavingUserId !== null} testId={`select-user-specializations-${u.id}`} /></div>
     </div> : <span className="team-not-applicable">—</span>;
-    const branchControl = <StaffMultiSelect ariaLabel={`فروع ${u.email}`} placeholder="اختر الفروع" value={branchValues} options={branchOptions} onChange={value => setStaffValue(u.id, 'branchIds', value, savedBranchIds)} disabled={branches.isLoading || branches.isError || staffSavingUserId !== null} testId={`select-user-branches-${u.id}`} />;
-    const statusControl = <select className="select" value={statusValue} disabled={staffSavingUserId !== null} onChange={e => setStaffValue(u.id, 'status', e.target.value, u.status)} data-testid={`select-user-status-${u.id}`}><option value="active">نشط</option><option value="pending">معلّق</option><option value="suspended">موقوف</option></select>;
+    const branchControl = <StaffMultiSelect ariaLabel={`فروع ${u.email}`} placeholder="اختر الفروع" value={branchValues} options={branchOptions} onChange={value => setStaffValue(u.id, 'branchIds', value, savedBranchIds)} disabled={!isEditing || branches.isLoading || branches.isError || staffSavingUserId !== null} testId={`select-user-branches-${u.id}`} />;
+    const statusControl = <span className={`badge ${u.status === 'suspended' ? 'badge-muted' : u.status === 'pending' ? 'badge-warn' : ''}`} data-testid={`badge-user-status-${u.id}`}>{u.status === 'suspended' ? 'موقوف' : u.status === 'pending' ? 'بانتظار التفعيل' : 'نشط'}</span>;
     return {
       user: u,
       name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email,
@@ -1544,7 +1570,7 @@ function Team() {
       designerControl,
       branchControl,
       statusControl,
-      actions: staffRowActions(u.id),
+      actions: staffRowActions(u),
     };
   });
 
@@ -1565,6 +1591,7 @@ function Team() {
     <div className="stack">
       <section className="panel team-staff-panel">
         <h2 style={{ fontSize: 20, marginTop: 0 }}>الموظفون</h2>
+        {lifecycleSuccess && <p role="status" className="employee-lifecycle-success">{lifecycleSuccess}</p>}
         {users.isLoading ? <div className="skeleton" /> : users.isError ? <ErrorBox retry={() => void users.refetch()} /> : !users.data?.length ? <Empty title="لا يوجد موظفون مضافون" detail="تظهر الحسابات بعد تفعيل حساب الموظف." /> : compactStaffLayout ? <div className="team-staff-cards">
           {staffRows.map(row => <article className="team-staff-card" key={row.user.id} data-testid={`card-staff-${row.user.id}`}>
             <header className="team-staff-card-head">
@@ -1583,7 +1610,7 @@ function Team() {
             </div>
             {row.actions}
           </article>)}
-        </div> : <div className="table-wrap team-staff-table-wrap"><table className="team-staff-table"><colgroup><col className="staff-col-employee" /><col className="staff-col-role" /><col className="staff-col-departments" /><col className="staff-col-designer" /><col className="staff-col-branches" /><col className="staff-col-status" /><col className="staff-col-actions" /></colgroup><thead><tr><th>الموظف</th><th>الدور</th><th>الأقسام</th><th>مهارات المصمم وتخصصاته</th><th>الفروع</th><th>الحالة</th><th>التعديلات</th></tr></thead><tbody>{staffRows.map(row => <tr key={row.user.id} data-testid={`row-staff-${row.user.id}`}>
+        </div> : <div className="table-wrap team-staff-table-wrap"><table className="team-staff-table"><colgroup><col className="staff-col-employee" /><col className="staff-col-role" /><col className="staff-col-departments" /><col className="staff-col-designer" /><col className="staff-col-branches" /><col className="staff-col-status" /><col className="staff-col-actions" /></colgroup><thead><tr><th>الموظف</th><th>الدور</th><th>الأقسام</th><th>مهارات المصمم وتخصصاته</th><th>الفروع</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>{staffRows.map(row => <tr key={row.user.id} data-testid={`row-staff-${row.user.id}`}>
           <td><div className="team-staff-identity"><strong>{row.name}</strong><span dir="ltr">{row.user.email}</span></div></td>
           <td>{row.roleControl}</td>
           <td>{row.departmentControl}</td>
@@ -1608,6 +1635,21 @@ function Team() {
       {error && <p role="alert" style={{ color: '#a64434' }}>{error}</p>}
       <section className="panel"><h2 style={{ fontSize: 20, marginTop: 0 }}>دعوات الوصول غير المفعلة</h2>{invites.isLoading ? <div className="skeleton" /> : invites.isError ? <ErrorBox retry={() => void invites.refetch()} /> : !invites.data?.length ? <Empty title="لا توجد صلاحيات بانتظار التسجيل" detail="تظهر هنا صلاحيات الوصول التي حفظتها الإدارة ولم يقبلها الموظف بعد. لم يُرسل بريد تلقائي." /> : <div className="table-wrap"><table><thead><tr><th>البريد</th><th>الدور</th><th>تاريخ التسجيل</th><th></th></tr></thead><tbody>{invites.data.map(i => <tr key={i.id}><td>{i.email}</td><td>{roleNames[i.role] || i.role}</td><td>{niceDate(i.createdAt)}</td><td><button className="btn btn-danger" onClick={() => void revokeInvite(i.id)} data-testid={`button-revoke-invitation-${i.id}`}>إلغاء الصلاحية</button></td></tr>)}</tbody></table></div>}</section>
     </div>
+    {lifecycleTarget && canGrantAdmin && <EmployeeLifecycleDialog
+      employee={lifecycleTarget.user}
+      activeUsers={users.data || []}
+      mode={lifecycleTarget.mode}
+      onClose={() => setLifecycleTarget(null)}
+      onComplete={() => {
+        setLifecycleSuccess(
+          lifecycleTarget.mode === 'deactivate'
+            ? 'أُعيد إسناد المهام النشطة وأُوقف الحساب مع الاحتفاظ بالسجل.'
+            : 'أُعيد تفعيل الحساب دون استعادة أي إسناد سابق.',
+        );
+        setLifecycleTarget(null);
+        void refresh();
+      }}
+    />}
   </>;
 }
 function CustomerRecord() {

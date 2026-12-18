@@ -616,3 +616,21 @@ export const plateEvents = pgTable(
   },
   (table) => [index("plate_events_plate_time_idx").on(table.plateId, table.occurredAt)],
 );
+
+export const userAccountEvents = pgTable(
+  "user_account_events",
+  {
+    id: serial("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    actorUserId: text("actor_user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    action: varchar("action", { length: 30 }).notNull(),
+    occurredAt: createdAt(),
+  },
+  (table) => [
+    index("user_account_events_user_time_idx").on(table.userId, table.occurredAt),
+  ],
+);

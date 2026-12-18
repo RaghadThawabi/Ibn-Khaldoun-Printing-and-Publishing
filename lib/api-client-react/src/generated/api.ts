@@ -55,6 +55,7 @@ import type {
   DesignerTaskEvent,
   DesignerTaskLifecycle,
   DesignerTaskTransition,
+  EmployeeDeactivationAssignmentsResponse,
   ErrorEnvelope,
   FindPossibleDuplicateOrdersParams,
   GetProjectBoardParams,
@@ -1181,7 +1182,7 @@ export const getUpdateAppUserUrl = (userId: string,) => {
 }
 
 /**
- * @summary Change an employee's app role, branch access, or active state
+ * @summary Change an employee's role, branch access, departments, or skills
  */
 export const updateAppUser = async (userId: string,
     appUserUpdate: AppUserUpdate, options?: Parameters<typeof customFetch>[1]): Promise<AppUser> => {
@@ -1248,7 +1249,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateAppUserMutationVariables = {userId: string;data: BodyType<AppUserUpdate>}
 
     /**
- * @summary Change an employee's app role, branch access, or active state
+ * @summary Change an employee's role, branch access, departments, or skills
  */
 export const useUpdateAppUser = <TError = ErrorType<ErrorEnvelope>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAppUser>>, TError,UpdateAppUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -1259,6 +1260,255 @@ export const useUpdateAppUser = <TError = ErrorType<ErrorEnvelope>,
         TContext
       > => {
       return useMutation(getUpdateAppUserMutationOptions(options), queryClient);
+    }
+
+export const getGetEmployeeDeactivationAssignmentsUrl = (userId: string,) => {
+
+
+
+
+  return `/api/users/${userId}/deactivation-assignments`
+}
+
+/**
+ * @summary List active design assignments for employee deactivation
+ */
+export const getEmployeeDeactivationAssignments = async (userId: string, options?: Parameters<typeof customFetch>[1]): Promise<EmployeeDeactivationAssignmentsResponse> => {
+
+  return customFetch<EmployeeDeactivationAssignmentsResponse>(getGetEmployeeDeactivationAssignmentsUrl(userId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetEmployeeDeactivationAssignmentsQueryKey = (userId: string,) => {
+    return [
+    `/api/users/${userId}/deactivation-assignments`
+    ] as const;
+    }
+
+
+export const getGetEmployeeDeactivationAssignmentsQueryOptions = <TData = Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError = ErrorType<ErrorEnvelope>>(userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEmployeeDeactivationAssignmentsQueryKey(userId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>> = ({ signal }) => getEmployeeDeactivationAssignments(userId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetEmployeeDeactivationAssignmentsQueryResult = NonNullable<Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>>
+export type GetEmployeeDeactivationAssignmentsQueryError = ErrorType<ErrorEnvelope>
+
+
+export function useGetEmployeeDeactivationAssignments<TData = Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError = ErrorType<ErrorEnvelope>>(
+ userId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>,
+          TError,
+          Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetEmployeeDeactivationAssignments<TData = Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError = ErrorType<ErrorEnvelope>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>,
+          TError,
+          Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetEmployeeDeactivationAssignments<TData = Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError = ErrorType<ErrorEnvelope>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List active design assignments for employee deactivation
+ */
+
+export function useGetEmployeeDeactivationAssignments<TData = Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError = ErrorType<ErrorEnvelope>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEmployeeDeactivationAssignments>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetEmployeeDeactivationAssignmentsQueryOptions(userId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDeactivateAppUserUrl = (userId: string,) => {
+
+
+
+
+  return `/api/users/${userId}/deactivate`
+}
+
+/**
+ * @summary Deactivate an employee after active assignments are resolved
+ */
+export const deactivateAppUser = async (userId: string, options?: Parameters<typeof customFetch>[1]): Promise<AppUser> => {
+
+  return customFetch<AppUser>(getDeactivateAppUserUrl(userId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeactivateAppUserMutationKey = () => ['deactivateAppUser'] as const;
+
+export const getDeactivateAppUserMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deactivateAppUser>>, TError,DeactivateAppUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deactivateAppUser>>, TError,DeactivateAppUserMutationVariables, TContext> => {
+
+const mutationKey = getDeactivateAppUserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deactivateAppUser>>, DeactivateAppUserMutationVariables> = (props) => {
+          const {userId} = props ?? {};
+
+          return  deactivateAppUser(userId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeactivateAppUserMutationResult = NonNullable<Awaited<ReturnType<typeof deactivateAppUser>>>
+
+    export type DeactivateAppUserMutationError = ErrorType<ErrorEnvelope>
+    export type DeactivateAppUserMutationVariables = {userId: string}
+
+    /**
+ * @summary Deactivate an employee after active assignments are resolved
+ */
+export const useDeactivateAppUser = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deactivateAppUser>>, TError,DeactivateAppUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deactivateAppUser>>,
+        TError,
+        DeactivateAppUserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeactivateAppUserMutationOptions(options), queryClient);
+    }
+
+export const getReactivateAppUserUrl = (userId: string,) => {
+
+
+
+
+  return `/api/users/${userId}/reactivate`
+}
+
+/**
+ * @summary Reactivate an employee account without restoring old assignments
+ */
+export const reactivateAppUser = async (userId: string, options?: Parameters<typeof customFetch>[1]): Promise<AppUser> => {
+
+  return customFetch<AppUser>(getReactivateAppUserUrl(userId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getReactivateAppUserMutationKey = () => ['reactivateAppUser'] as const;
+
+export const getReactivateAppUserMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reactivateAppUser>>, TError,ReactivateAppUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reactivateAppUser>>, TError,ReactivateAppUserMutationVariables, TContext> => {
+
+const mutationKey = getReactivateAppUserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reactivateAppUser>>, ReactivateAppUserMutationVariables> = (props) => {
+          const {userId} = props ?? {};
+
+          return  reactivateAppUser(userId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReactivateAppUserMutationResult = NonNullable<Awaited<ReturnType<typeof reactivateAppUser>>>
+
+    export type ReactivateAppUserMutationError = ErrorType<ErrorEnvelope>
+    export type ReactivateAppUserMutationVariables = {userId: string}
+
+    /**
+ * @summary Reactivate an employee account without restoring old assignments
+ */
+export const useReactivateAppUser = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reactivateAppUser>>, TError,ReactivateAppUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reactivateAppUser>>,
+        TError,
+        ReactivateAppUserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReactivateAppUserMutationOptions(options), queryClient);
     }
 
 export const getListStaffDepartmentsUrl = () => {

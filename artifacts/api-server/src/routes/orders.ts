@@ -57,6 +57,8 @@ import {
 
 const router: IRouter = Router();
 
+class InvalidAssignmentTargetError extends Error {}
+
 const dateOnly = (value: Date | null | undefined): string | null | undefined =>
   value == null ? value : value.toISOString().slice(0, 10);
 
@@ -254,7 +256,44 @@ router.post(
       }
     }
     const pushNotificationIds: number[] = [];
-    const orderId = await db.transaction(async (tx) => {
+    let orderId: number;
+    try {
+      orderId = await db.transaction(async (tx) => {
+      if (requestedDesignerIds.length) {
+        const lockedDesigners = await tx
+          .select({
+            id: appUsers.id,
+            role: appUsers.role,
+            status: appUsers.status,
+          })
+          .from(appUsers)
+          .where(inArray(appUsers.id, requestedDesignerIds))
+          .for("share");
+        const currentDesignerIds = new Set(
+          lockedDesigners
+            .filter((designer) => designer.role === "designer" && designer.status === "active")
+            .map((designer) => designer.id),
+        );
+        const currentBranchMemberships = await tx
+          .select({ userId: userBranches.userId })
+          .from(userBranches)
+          .where(
+            and(
+              inArray(userBranches.userId, requestedDesignerIds),
+              eq(userBranches.branchId, input.branchId),
+            ),
+          );
+        const currentBranchMemberIds = new Set(currentBranchMemberships.map((row) => row.userId));
+        if (
+          requestedDesignerIds.some(
+            (designerId) =>
+              !currentDesignerIds.has(designerId) ||
+              !currentBranchMemberIds.has(designerId),
+          )
+        ) {
+          throw new InvalidAssignmentTargetError();
+        }
+      }
       const [created] = await tx
         .insert(orders)
         .values({
@@ -398,7 +437,14 @@ router.post(
         });
       }
       return created.id;
-    });
+      });
+    } catch (error) {
+      if (error instanceof InvalidAssignmentTargetError) {
+        res.status(400).json({ error: "Choose an active designer assigned to this branch." });
+        return;
+      }
+      throw error;
+    }
     for (const notificationId of pushNotificationIds) {
       dispatchNotificationPushBestEffort(notificationId, req.log);
     }

@@ -6,11 +6,9 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { UserRoleInput } from './userRoleInput';
-import type { UserStatus } from './userStatus';
 
 export interface AppUserUpdate {
   role?: UserRoleInput;
-  status?: UserStatus;
   branchIds?: number[];
   departmentIds?: number[];
   skillIds?: number[];

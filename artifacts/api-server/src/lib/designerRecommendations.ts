@@ -12,7 +12,7 @@ import { getAppUsersByIds } from "./orderData";
 import { businessDate } from "./projectBoard";
 import { calculateDesignerCompatibilityPercent } from "./designerCompatibility";
 
-const activeDesignStatuses = [
+export const activeDesignStatuses = [
   "waiting",
   "in_progress",
   "awaiting_customer_approval",
