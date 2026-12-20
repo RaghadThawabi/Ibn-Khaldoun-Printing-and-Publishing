@@ -33,14 +33,14 @@ export default function DesignerTasksPage() {
 
   return <div dir="rtl" className="designer-tasks-page">
     <div className="page-heading">
-      <div><span className="designer-eyebrow">مساحة التصميم / قائمة العمل</span><h1>مهامي التصميمية</h1><p>نظرة واضحة على المنتجات المسندة إليك وما يحتاج انتباهك اليوم.</p></div>
+      <div><span className="designer-eyebrow">مساحة التصميم / قائمة العمل</span><h1>مهامي التصميمية</h1><p>المنتجات المسندة إليك.</p></div>
       <div className="inline">
         <div className="designer-task-count"><ClipboardCheck size={18} /><span>{visible.length} مهمة ظاهرة</span>{pausedCount > 0 && <span className="paused-task-count"><PauseCircle size={14} />{pausedCount} متوقفة</span>}</div>
         <Link href="/designer-tasks/archive" className="btn btn-outline">أرشيف المهام المنجزة</Link>
       </div>
     </div>
     <div className="designer-task-filterbar">
-      <div className="designer-task-search"><Search size={18} aria-hidden="true" /><input className="input" placeholder="رقم الطلب أو اسم العميل" value={search} onChange={event => setSearch(event.target.value)} aria-label="البحث برقم الطلب أو اسم العميل" data-testid="input-search-designer-tasks" /></div>
+      <div className="designer-task-search"><Search size={18} aria-hidden="true" /><input className="input" placeholder="رقم الطلب أو العميل" value={search} onChange={event => setSearch(event.target.value)} aria-label="البحث برقم الطلب أو اسم العميل" data-testid="input-search-designer-tasks" /></div>
       <select className="select" value={status} onChange={event => setStatus(event.target.value)} aria-label="تصفية حسب حالة التصميم" data-testid="select-designer-task-status"><option value="">كل حالات التصميم</option>{designerDesignStatusKeys.map(value => <option key={value} value={value}>{designStatusLabels[value]}</option>)}</select>
       <select className="select" value={lifecycle} onChange={event => setLifecycle(event.target.value as typeof lifecycle)} aria-label="تصفية حسب حالة المهمة" data-testid="select-task-lifecycle-filter"><option value="all">كل المهام</option><option value="paused">المهام المتوقفة مؤقتاً</option><option value="not_paused">المهام غير المتوقفة</option></select>
       <select className="select" value={priority} onChange={event => setPriority(event.target.value)} aria-label="تصفية حسب الأولوية" data-testid="select-designer-task-priority"><option value="">كل الأولويات</option><option value="urgent">عاجلة</option><option value="high">عالية</option><option value="normal">عادية</option><option value="low">منخفضة</option></select>

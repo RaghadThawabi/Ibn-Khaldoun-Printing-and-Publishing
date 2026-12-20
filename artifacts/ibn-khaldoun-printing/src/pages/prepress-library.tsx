@@ -269,7 +269,7 @@ export default function PrepressLibraryPage() {
           <input
             className="input"
             style={{ paddingRight: 40 }}
-            placeholder="بحث باسم المنتج، رقم الطلب، العميل، أو الخامة"
+            placeholder="المنتج، الطلب، العميل، أو الخامة"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             data-testid="input-search-library"

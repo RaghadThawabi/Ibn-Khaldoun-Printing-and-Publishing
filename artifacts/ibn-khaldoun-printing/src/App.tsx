@@ -286,6 +286,12 @@ function Shell({ children }: { children: ReactNode }) {
       : path === '/orders/board'
         ? 'يمكن لـ Admin متابعة الطلبات من هنا.'
         : 'لا يملك حسابك صلاحية إدارة الفروع أو الفريق.';
+  const mobileNavigation = role === 'designer'
+    ? designerSidebarNavigation.map(([href, label, Icon]) => [href, label, Icon] as const)
+    : [
+        ...visibleNavigation.map(([href, label, Icon]) => [href, label, Icon] as const),
+        ...(role === 'admin' ? [['/designer-tasks/archive', 'أرشيف المهام المنجزة', ClipboardCheck] as const] : []),
+      ];
   return <div className="app-shell" dir="rtl">
     <aside className="sidebar">
       <div className="brand-row"><BrandLogo size={50} /><div><strong>ابن خلدون</strong><div style={{ fontSize: 11, color: '#b9cbc5' }}>إدارة الطلبات</div></div></div>
@@ -312,11 +318,11 @@ function Shell({ children }: { children: ReactNode }) {
     <div className="workspace">
       <header className="topbar">
         <div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div>
-        <div className="inline"><NotificationsInbox key={user?.id || 'no-user'} userId={user?.id || ''} role={role} /><span style={{ color: '#203b45', fontWeight: 700 }}>{fullName}</span><span className="badge">{roleNames[user?.role || ''] || user?.role}</span></div>
+        <div className="inline"><NotificationsInbox key={user?.id || 'no-user'} userId={user?.id || ''} role={role} /><span className="topbar-user-name" title={fullName}>{fullName}</span><span className="badge topbar-user-role">{roleNames[user?.role || ''] || user?.role}</span></div>
       </header>
       <main className="page-content">{restrictedPage ? <div className="panel"><Empty title={restrictedTitle} detail={restrictedDetail} /></div> : children}</main>
     </div>
-    <nav className="mobile-nav">{(canSeeDesignerTasks ? [['/designer-tasks', 'مهامي التصميمية', ClipboardCheck] as const, ...visibleNavigation.slice(0, 3)] : visibleNavigation.slice(0, 5)).map(([href, label, Icon]) => <Link href={href} key={href} className={path === href ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
+    <nav className="mobile-nav" aria-label="التنقل الرئيسي">{mobileNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={path === href || (href === '/designer-tasks' && path.startsWith('/designer-tasks/')) ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
   </div>;
 }
 function NotificationsInbox({ role, userId }: { role: string; userId: string }) {
@@ -698,7 +704,7 @@ function Orders() {
         <button type="button" role="tab" aria-selected={!showCancelled} className={showCancelled ? 'btn btn-outline' : 'btn btn-primary'} onClick={() => setShowCancelled(false)} data-testid="tab-active-orders">الطلبات</button>
         <button type="button" role="tab" aria-selected={showCancelled} className={showCancelled ? 'btn btn-primary' : 'btn btn-outline'} onClick={() => setShowCancelled(true)} data-testid="tab-cancelled-orders">الطلبات الملغاة</button>
       </div>
-      <div style={{ position: 'relative', flex: 1, minWidth: 220 }}><Search size={18} style={{ position: 'absolute', right: 13, top: 14, color: '#758480' }} /><input className="input" style={{ paddingRight: 40 }} placeholder="رقم الطلب أو اسم العميل" value={search} onChange={e => setSearch(e.target.value)} data-testid="input-search-orders" /></div><select className="select" style={{ maxWidth: 280 }} value={workflowStatus} onChange={e => setWorkflowStatus(e.target.value)} data-testid="select-order-status"><option value="">كل حالات المنتجات</option>{Object.entries(productWorkflowLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select>
+      <div style={{ position: 'relative', flex: 1, minWidth: 220 }}><Search size={18} style={{ position: 'absolute', right: 13, top: 14, color: '#758480' }} /><input className="input" style={{ paddingRight: 40 }} placeholder="رقم الطلب أو العميل" value={search} onChange={e => setSearch(e.target.value)} data-testid="input-search-orders" /></div><select className="select" style={{ maxWidth: 280 }} value={workflowStatus} onChange={e => setWorkflowStatus(e.target.value)} data-testid="select-order-status"><option value="">كل حالات المنتجات</option>{Object.entries(productWorkflowLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select>
     </div>
     {q.isLoading ? <Busy /> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : !q.data?.length ? <div className="panel"><Empty title={showCancelled ? 'لا توجد طلبات ملغاة' : search || workflowStatus ? 'لا توجد نتائج مطابقة' : 'لا توجد طلبات حتى الآن'} detail={showCancelled ? 'ستظهر هنا الطلبات الملغاة للمراجعة التاريخية.' : search || workflowStatus ? 'جرّب تغيير كلمات البحث أو حالة المنتج.' : 'سيظهر هنا كل طلب جديد يتم تسجيله في النظام.'} action={canCreateOrder && !showCancelled && !search && !workflowStatus ? <Link href="/orders/new" className="btn btn-primary">إنشاء طلب</Link> : undefined} /></div> :
       <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>حالة المنتجات</th><th>المصمم</th><th>المسؤول</th><th>الموعد المطلوب</th>{showCancelled && <><th>تاريخ الإلغاء</th><th>سبب الإلغاء</th></>}</tr></thead><tbody>{q.data.map(o => {

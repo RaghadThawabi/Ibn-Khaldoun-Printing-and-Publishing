@@ -82,7 +82,7 @@ export default function DesignerTasksArchivePage() {
           <Search size={18} aria-hidden="true" />
           <input
             className="input"
-            placeholder="ابحث برقم الطلب أو اسم العميل أو المنتج..."
+            placeholder="رقم الطلب أو العميل أو المنتج"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             data-testid="input-search-designer-archive"
