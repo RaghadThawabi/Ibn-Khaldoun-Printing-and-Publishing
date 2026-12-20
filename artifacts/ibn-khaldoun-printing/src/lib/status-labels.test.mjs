@@ -48,6 +48,20 @@ test("designer sidebar navigation has the exact five items in order for designer
   assert.ok(source.includes("role === 'designer' ? ("));
 });
 
+test("mobile navigation preserves role-allowed links and closes with selection, outside click, and Escape", () => {
+  const app = fs.readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const css = fs.readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  assert.ok(app.includes("const mobileNavigation = role === 'designer'"));
+  assert.ok(app.includes("visibleNavigation.map(([href, label, Icon])"));
+  assert.ok(app.includes("role === 'admin' ? [['/designer-tasks/archive'"));
+  assert.ok(app.includes("aria-expanded={mobileMenuOpen}"));
+  assert.ok(app.includes("event.key === 'Escape'"));
+  assert.ok(app.includes("document.addEventListener('pointerdown', closeOnOutsideClick)"));
+  assert.ok(app.includes("onClick={() => setMobileMenuOpen(false)}"));
+  assert.ok(css.includes(".mobile-navigation-panel"));
+  assert.ok(css.includes("overflow-y:auto"));
+});
+
 test("designer dashboard places معادة للتعديل before بانتظار موافقة الإدارة", () => {
   const source = fs.readFileSync(
     new URL("../components/designer-dashboard.tsx", import.meta.url),

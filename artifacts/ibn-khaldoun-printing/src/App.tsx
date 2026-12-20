@@ -25,7 +25,7 @@ import { Link, Route, Switch, Redirect, Router as WouterRouter, useLocation, use
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowUpRight, Bell, Building2, Check, CircleAlert, ClipboardCheck,
   ClipboardList, FileText, Layers, LayoutDashboard, LayoutGrid, Library, LoaderCircle, LogOut, PackageCheck, Plus, Search,
-  MoreHorizontal, Settings2, ShieldCheck, Store, Upload, UsersRound, X,
+  Menu, MoreHorizontal, Settings2, ShieldCheck, Store, Upload, UsersRound, X,
 } from 'lucide-react';
 import NotFound from '@/pages/not-found';
 import DesignerTasksPage from '@/pages/designer-tasks';
@@ -241,6 +241,29 @@ function Shell({ children }: { children: ReactNode }) {
   const clerk = useClerk();
   const queryClient = useQueryClient();
   const profile = useGetMyAppProfile();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileNavigationRef = useRef<HTMLDivElement | null>(null);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !mobileNavigationRef.current?.contains(event.target)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+        mobileMenuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [mobileMenuOpen]);
   if (profile.isLoading) return <div className="page-content"><Busy label="جارٍ فتح مساحة العمل" /></div>;
   if (profile.isError || profile.data?.state !== 'active') return <AuthStatus />;
   const user = profile.data.user;
@@ -322,7 +345,46 @@ function Shell({ children }: { children: ReactNode }) {
       </header>
       <main className="page-content">{restrictedPage ? <div className="panel"><Empty title={restrictedTitle} detail={restrictedDetail} /></div> : children}</main>
     </div>
-    <nav className="mobile-nav" aria-label="التنقل الرئيسي">{mobileNavigation.map(([href, label, Icon]) => <Link href={href} key={href} className={path === href || (href === '/designer-tasks' && path.startsWith('/designer-tasks/')) ? 'active' : ''} data-testid={`mobile-nav-${href.slice(1)}`}><Icon size={19} />{label}</Link>)}</nav>
+    <div className="mobile-navigation" ref={mobileNavigationRef}>
+      <div className="mobile-navigation-panel" id="mobile-primary-navigation" hidden={!mobileMenuOpen}>
+        <div className="mobile-navigation-heading">
+          <strong>التنقل</strong>
+          <span>{roleNames[user?.role || ''] || user?.role}</span>
+        </div>
+        <nav className="mobile-navigation-links" aria-label="التنقل الرئيسي">
+          {mobileNavigation.map(([href, label, Icon]) => {
+            const isActive = path === href
+              || (href === '/orders' && path.startsWith('/orders/') && path !== '/orders/board')
+              || (href === '/customers' && path.startsWith('/customers/'))
+              || (href === '/designer-tasks' && /^\/designer-tasks\/\d+$/.test(path));
+            return <Link
+              href={href}
+              key={href}
+              className={`mobile-navigation-link${isActive ? ' active' : ''}`}
+              aria-current={isActive ? 'page' : undefined}
+              data-testid={`mobile-nav-${href.slice(1)}`}
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <Icon size={19} aria-hidden="true" />
+              <span>{label}</span>
+              {isActive && <span className="mobile-navigation-current">الحالية</span>}
+            </Link>;
+          })}
+        </nav>
+      </div>
+      <button
+        ref={mobileMenuButtonRef}
+        type="button"
+        className="mobile-navigation-trigger"
+        aria-label={mobileMenuOpen ? 'إغلاق قائمة التنقل' : 'فتح قائمة التنقل'}
+        aria-expanded={mobileMenuOpen}
+        aria-controls="mobile-primary-navigation"
+        onClick={() => setMobileMenuOpen(open => !open)}
+        data-testid="button-mobile-navigation"
+      >
+        {mobileMenuOpen ? <X size={23} aria-hidden="true" /> : <Menu size={23} aria-hidden="true" />}
+      </button>
+    </div>
   </div>;
 }
 function NotificationsInbox({ role, userId }: { role: string; userId: string }) {

@@ -398,7 +398,7 @@ export default function PrepressPlatesPage() {
         ))}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(260px, 320px) 1fr", gap: 18, alignItems: "start" }}>
+      <div className="prepress-plate-layout">
         {/* Left sidebar: Plates list */}
         <div className="panel" style={{ padding: 12 }}>
           <strong style={{ display: "block", marginBottom: 10 }}>قائمة البليتات ({platesQuery.data?.length ?? 0})</strong>
