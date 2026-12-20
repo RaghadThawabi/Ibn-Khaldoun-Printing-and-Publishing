@@ -31,6 +31,7 @@ type WorkflowPanelProps = {
   designerUserId: string | null;
   currentUserId: string;
   role: string;
+  readOnly?: boolean;
   existingFiles?: Array<{ id: number; fileName: string }>;
 };
 
@@ -43,7 +44,7 @@ const feedbackText = (error: unknown) => {
 };
 
 export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
-  const { orderId, itemId, productName, designType, designStatus, designerUserId, currentUserId, role, existingFiles = [] } = props;
+  const { orderId, itemId, productName, designType, designStatus, designerUserId, currentUserId, role, readOnly = false, existingFiles = [] } = props;
   const qc = useQueryClient();
   const revisions = useListDesignRevisions(itemId, {
     query: { queryKey: getListDesignRevisionsQueryKey(itemId), enabled: Boolean(designType) },
@@ -73,9 +74,9 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
   const [requestUploading, setRequestUploading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const isAssignedDesigner = role === 'designer' && designerUserId === currentUserId;
-  const canRecordCustomer = role === 'admin' || isAssignedDesigner;
-  const canRecordManagement = role === 'admin';
+  const isAssignedDesigner = !readOnly && role === 'designer' && designerUserId === currentUserId;
+  const canRecordCustomer = !readOnly && (role === 'admin' || isAssignedDesigner);
+  const canRecordManagement = !readOnly && role === 'admin';
   const isDesignPermanentlyLocked =
     designStatus === 'approved' ||
     Boolean(
@@ -267,6 +268,7 @@ export function DesignerWorkflowPanel(props: WorkflowPanelProps) {
 
   return <section className="designer-workflow-panel" aria-label={`سير التصميم للمنتج ${productName}`}>
     <h3>النسخ والمراجعات</h3>
+    {readOnly && <p role="status" className="designer-task-feedback">الطلب ملغي؛ سجل التصميم متاح للقراءة فقط.</p>}
     {revisions.isLoading ? <p>جارٍ تحميل سجل النسخ...</p> : revisions.isError
       ? <p role="alert">تعذّر تحميل سجل النسخ.</p>
       : !revisions.data?.length

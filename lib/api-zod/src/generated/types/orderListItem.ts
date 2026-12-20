@@ -21,6 +21,10 @@ export interface OrderListItem {
   source: OrderSource;
   status: OrderStatus;
   orderExceptionStatus: OrderExceptionStatus;
+  /** @nullable */
+  cancellationReason: string | null;
+  /** @nullable */
+  cancelledAt: Date | null;
   responsibleUser?: AppUser | null;
   /** @nullable */
   requestedDeliveryDate?: Date | null;

@@ -89,6 +89,10 @@ router.patch(
       res.status(404).json({ error: "Order item not found." });
       return;
     }
+    if (order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; product workflow changes are disabled." });
+      return;
+    }
 
     const updates = parsed.data;
     const isAdminCancellationAction =
@@ -305,6 +309,18 @@ router.patch(
     let managementHandoffPending = false;
     const pushNotificationIds: number[] = [];
     const transactionResult = await db.transaction(async (tx) => {
+      const [lockedOrder] = await tx
+        .select({ statusOverride: orders.statusOverride })
+        .from(orders)
+        .where(eq(orders.id, order.id))
+        .for("update");
+      if (!lockedOrder || lockedOrder.statusOverride === "cancelled") {
+        return {
+          missingReason: false,
+          updated: false,
+          orderCancelled: true,
+        };
+      }
       const [current] = await tx
         .select()
         .from(orderItems)
@@ -707,6 +723,10 @@ router.patch(
     }
     if ("invalidAssignee" in transactionResult && transactionResult.invalidAssignee) {
       res.status(400).json({ error: "Choose an active designer assigned to this branch." });
+      return;
+    }
+    if ("orderCancelled" in transactionResult && transactionResult.orderCancelled) {
+      res.status(409).json({ error: "This order is cancelled; product workflow changes are disabled." });
       return;
     }
     if ("cancellationBlocked" in transactionResult && transactionResult.cancellationBlocked) {

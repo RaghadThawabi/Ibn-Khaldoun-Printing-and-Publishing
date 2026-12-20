@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, notInArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
 import {
@@ -154,6 +154,7 @@ router.get("/orders", requireAppUser, requireGeneralDataReadAccess, async (req, 
     search: query.data.search,
     branchId: query.data.branchId,
     status: query.data.status,
+    orderExceptionStatus: query.data.orderExceptionStatus,
     workflowStatus: query.data.workflowStatus,
     source: query.data.source,
     assignedUserId: query.data.assignedUserId,
@@ -533,6 +534,19 @@ router.patch(
 
     const changes = parsed.data;
     if (
+      current.statusOverride === "cancelled" &&
+      (
+        Object.keys(changes).some((key) => !["statusOverride", "statusReason"].includes(key)) ||
+        (changes.statusReason !== undefined &&
+          changes.statusReason?.trim() !== current.statusReason)
+      )
+    ) {
+      res.status(409).json({
+        error: "Cancelled order details are read-only. Change the order exception status explicitly to continue.",
+      });
+      return;
+    }
+    if (
       changes.statusOverride === "cancelled" &&
       !changes.statusReason?.trim()
     ) {
@@ -553,36 +567,192 @@ router.patch(
     } else if (changes.statusReason !== undefined) {
       update.statusReason = changes.statusReason?.trim() || null;
     }
-    const orderStatusChanged =
-      changes.statusOverride !== undefined &&
-      changes.statusOverride !== current.statusOverride;
-    const summary = orderStatusChanged
-      ? `تم تغيير ${workflowStatusTransition(
-          "orderStatusOverride",
-          current.statusOverride,
-          changes.statusOverride!,
-        )}${changes.statusReason?.trim() ? `؛ السبب: ${changes.statusReason.trim()}` : ""}.`
-      : changes.responsibleUserId !== undefined
-      ? changes.responsibleUserId
-        ? "تم تحديث المسؤول عن الطلب"
-        : "تم إلغاء تعيين المسؤول عن الطلب"
-      : changes.statusOverride !== undefined
-        ? `تم تحديث الحالة الاستثنائية للطلب${changes.statusReason?.trim() ? `؛ السبب: ${changes.statusReason.trim()}` : ""}`
-        : changes.branchId !== undefined
-          ? "تم نقل الطلب إلى فرع آخر"
-          : changes.requestedDeliveryDate !== undefined
-            ? "تم تحديث موعد التسليم المطلوب"
-            : "تم تحديث تفاصيل الطلب";
+    const pushNotificationIds: number[] = [];
+    const updateResult = await db.transaction(async (tx) => {
+      const [lockedOrder] = await tx
+        .select({
+          statusOverride: orders.statusOverride,
+          statusReason: orders.statusReason,
+        })
+        .from(orders)
+        .where(eq(orders.id, current.id))
+        .for("update");
+      if (!lockedOrder) return { kind: "missing" as const };
+      if (
+        lockedOrder.statusOverride === "cancelled" &&
+        (
+          Object.keys(changes).some((key) => !["statusOverride", "statusReason"].includes(key)) ||
+          (changes.statusReason !== undefined &&
+            changes.statusReason?.trim() !== lockedOrder.statusReason)
+        )
+      ) {
+        return { kind: "read_only" as const };
+      }
 
-    await db.transaction(async (tx) => {
-      await tx.update(orders).set(update).where(eq(orders.id, current.id));
+      const changedStatus =
+        changes.statusOverride !== undefined &&
+        changes.statusOverride !== lockedOrder.statusOverride;
+      if (
+        lockedOrder.statusOverride === "cancelled" &&
+        (changes.statusOverride === undefined || changes.statusOverride === "cancelled") &&
+        Object.keys(changes).every((key) => ["statusOverride", "statusReason"].includes(key)) &&
+        (changes.statusReason === undefined ||
+          changes.statusReason?.trim() === lockedOrder.statusReason)
+      ) {
+        return { kind: "unchanged" as const };
+      }
+      const hasNonStatusChanges = Object.keys(changes).some(
+        (key) => key !== "statusOverride",
+      );
+      if (!changedStatus && !hasNonStatusChanges) {
+        return { kind: "unchanged" as const };
+      }
+
+      const currentUpdate = {
+        ...update,
+        ...(changes.statusOverride !== undefined
+          ? {
+              statusOverride: changes.statusOverride,
+              statusReason:
+                changes.statusOverride === "none"
+                  ? null
+                  : changes.statusReason?.trim() || null,
+            }
+          : {}),
+      };
+      await tx.update(orders).set(currentUpdate).where(eq(orders.id, current.id));
+      const statusTransition = changedStatus
+        ? workflowStatusTransition(
+            "orderStatusOverride",
+            lockedOrder.statusOverride,
+            changes.statusOverride!,
+          )
+        : null;
+      const summary = changedStatus && changes.statusOverride === "cancelled"
+        ? `تم إلغاء الطلب ${current.orderNumber}؛ ${statusTransition}${changes.statusReason?.trim() ? `؛ السبب: ${changes.statusReason.trim()}` : ""}.`
+        : changedStatus
+          ? `تم تغيير ${statusTransition}${changes.statusReason?.trim() ? `؛ السبب: ${changes.statusReason.trim()}` : ""}.`
+          : changes.responsibleUserId !== undefined
+            ? changes.responsibleUserId
+              ? "تم تحديث المسؤول عن الطلب"
+              : "تم إلغاء تعيين المسؤول عن الطلب"
+            : changes.statusOverride !== undefined
+              ? `تم تحديث الحالة الاستثنائية للطلب${changes.statusReason?.trim() ? `؛ السبب: ${changes.statusReason.trim()}` : ""}`
+              : changes.branchId !== undefined
+                ? "تم نقل الطلب إلى فرع آخر"
+                : changes.requestedDeliveryDate !== undefined
+                  ? "تم تحديث موعد التسليم المطلوب"
+                  : "تم تحديث تفاصيل الطلب";
+
+      if (changedStatus && changes.statusOverride === "cancelled") {
+        const activeItems = await tx
+          .select({
+            id: orderItems.id,
+            productName: orderItems.productName,
+            designerUserId: orderItems.designerUserId,
+          })
+          .from(orderItems)
+          .where(and(
+            eq(orderItems.orderId, current.id),
+            isNotNull(orderItems.designerUserId),
+            notInArray(orderItems.status, ["cancelled", "delivered"]),
+          ));
+        const activeItemIds = activeItems.map((item) => item.id);
+        const activeTasks = activeItemIds.length
+          ? await tx
+              .select({
+                id: designerTasks.id,
+                itemId: designerTasks.itemId,
+                designerUserId: designerTasks.designerUserId,
+                status: designerTasks.status,
+              })
+              .from(designerTasks)
+              .where(and(
+                inArray(designerTasks.itemId, activeItemIds),
+                notInArray(designerTasks.status, ["completed", "cancelled"]),
+              ))
+          : [];
+        const activeItemsById = new Map(activeItems.map((item) => [item.id, item]));
+        for (const task of activeTasks) {
+          const item = activeItemsById.get(task.itemId);
+          if (!item || item.designerUserId !== task.designerUserId) continue;
+          await tx
+            .update(designerTasks)
+            .set({ status: "cancelled", pausedFromStatus: null, updatedAt: new Date() })
+            .where(eq(designerTasks.id, task.id));
+          await tx.insert(designerTaskEvents).values({
+            taskId: task.id,
+            itemId: task.itemId,
+            designerUserId: task.designerUserId,
+            actorUserId: user.id,
+            action: "cancelled",
+            previousStatus: task.status,
+            nextStatus: "cancelled",
+            reason: changes.statusReason?.trim() || null,
+          });
+        }
+
+        const notificationTargets = new Map<
+          string,
+          { itemId: number; productName: string; taskId: number | null }
+        >();
+        for (const item of activeItems) {
+          if (!item.designerUserId || notificationTargets.has(item.designerUserId)) continue;
+          const task = activeTasks.find(
+            (candidate) =>
+              candidate.itemId === item.id &&
+              candidate.designerUserId === item.designerUserId,
+          );
+          notificationTargets.set(item.designerUserId, {
+            itemId: item.id,
+            productName: item.productName,
+            taskId: task?.id ?? null,
+          });
+        }
+        const [orderContext] = await tx
+          .select({ orderNumber: orders.orderNumber, customerName: customers.name })
+          .from(orders)
+          .innerJoin(customers, eq(orders.customerId, customers.id))
+          .where(eq(orders.id, current.id))
+          .limit(1);
+        for (const [designerUserId, target] of notificationTargets) {
+          const notification = await createNotificationInTransaction(tx, {
+            recipientUserId: designerUserId,
+            actorUserId: user.id,
+            itemId: target.itemId,
+            taskId: target.taskId,
+            kind: "order_cancelled",
+            message: `تم إلغاء الطلب ${orderContext?.orderNumber ?? current.orderNumber} للعميل ${orderContext?.customerName ?? "غير محدد"}؛ المنتج «${target.productName}».${changes.statusReason?.trim() ? ` السبب: ${changes.statusReason.trim()}` : ""}`,
+          }, req.log);
+          pushNotificationIds.push(notification.id);
+        }
+      }
+
       await tx.insert(orderActivity).values({
         orderId: current.id,
         actorUserId: user.id,
-        action: orderStatusChanged ? "order_exception_status_changed" : "order_updated",
+        action: changedStatus && changes.statusOverride === "cancelled"
+          ? "order_cancelled"
+          : changedStatus
+            ? "order_exception_status_changed"
+            : "order_updated",
         summary,
       });
+      return { kind: "updated" as const };
     });
+    if (updateResult.kind === "read_only") {
+      res.status(409).json({
+        error: "Cancelled order details are read-only. Change the order exception status explicitly to continue.",
+      });
+      return;
+    }
+    if (updateResult.kind === "missing") {
+      res.status(404).json({ error: "Order not found." });
+      return;
+    }
+    for (const notificationId of pushNotificationIds) {
+      dispatchNotificationPushBestEffort(notificationId, req.log);
+    }
     const detail = await fetchOrderDetail(current.id);
     if (!detail) {
       res.status(404).json({ error: "Order not found." });
@@ -611,7 +781,15 @@ router.post(
     const receivedAt = parsed.data.receivedAt
       ? new Date(parsed.data.receivedAt)
       : new Date();
-    const [reference] = await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
+      const [lockedOrder] = await tx
+        .select({ statusOverride: orders.statusOverride })
+        .from(orders)
+        .where(eq(orders.id, order.id))
+        .for("update");
+      if (!lockedOrder || lockedOrder.statusOverride === "cancelled") {
+        return { kind: "order_cancelled" as const };
+      }
       const [created] = await tx
         .insert(incomingReferences)
         .values({
@@ -627,8 +805,13 @@ router.post(
         action: "reference_linked",
         summary: "تم ربط رسالة واردة بالطلب",
       });
-      return [created];
+      return { kind: "created" as const, reference: created };
     });
+    if (result.kind === "order_cancelled") {
+      res.status(409).json({ error: "This order is cancelled; new references are disabled." });
+      return;
+    }
+    const reference = result.reference;
     res.status(201).json(
       LinkIncomingReferenceResponse.parse({
         ...reference,

@@ -5,6 +5,7 @@
  * Internal operations API for Ibn Khaldoun Printing
  * OpenAPI spec version: 0.1.0
  */
+import type { OrderExceptionStatus } from './orderExceptionStatus';
 import type { OrderStatus } from './orderStatus';
 import type { ProductWorkflowStatus } from './productWorkflowStatus';
 
@@ -15,6 +16,7 @@ branchId?: number;
  */
 responsibleUserId?: string;
 status?: OrderStatus;
+orderExceptionStatus?: OrderExceptionStatus;
 workflowStatus?: ProductWorkflowStatus;
 /**
  * @pattern ^\d{4}-\d{2}-\d{2}$

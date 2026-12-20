@@ -78,6 +78,7 @@ const workingStatuses = [
 ] as const;
 
 type Actor = NonNullable<Express.Request["appUser"]>;
+type WorkflowTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function serializeTask(task: typeof designerTasks.$inferSelect) {
   return {
@@ -101,6 +102,18 @@ async function itemContext(itemId: number, actor: Actor) {
   if (!record || !(await orderForUser(record.order.id, actor))) return null;
   if (actor.role === "designer" && record.item.designerUserId !== actor.id) return null;
   return record;
+}
+
+async function lockActiveOrder(
+  tx: WorkflowTransaction,
+  orderId: number,
+): Promise<boolean> {
+  const [order] = await tx
+    .select({ statusOverride: orders.statusOverride })
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .for("update");
+  return Boolean(order && order.statusOverride !== "cancelled");
 }
 
 async function canAccessTask(taskId: number, actor: Actor) {
@@ -128,12 +141,31 @@ async function createTask(
   itemId: number,
   designerUserId: string,
   actorUserId: string,
+  orderId?: number,
 ) {
-  const [task] = await db
+  return db.transaction(async (tx) => {
+    const [item] = await tx
+      .select({ orderId: orderItems.orderId })
+      .from(orderItems)
+      .where(eq(orderItems.id, itemId))
+      .limit(1);
+    const activeOrderId = orderId ?? item?.orderId;
+    if (!activeOrderId || !(await lockActiveOrder(tx, activeOrderId))) return null;
+    return createTaskInTransaction(tx, itemId, designerUserId, actorUserId);
+  });
+}
+
+async function createTaskInTransaction(
+  tx: WorkflowTransaction,
+  itemId: number,
+  designerUserId: string,
+  actorUserId: string,
+) {
+  const [task] = await tx
     .insert(designerTasks)
     .values({ itemId, designerUserId, createdBy: actorUserId })
     .returning();
-  await db.insert(designerTaskEvents).values({
+  await tx.insert(designerTaskEvents).values({
     taskId: task.id,
     itemId,
     designerUserId,
@@ -237,33 +269,73 @@ router.post(
       res.status(404).json({ error: "Assigned design item not found." });
       return;
     }
+    if (record.order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; new design tasks are disabled." });
+      return;
+    }
     if (actor.role !== "designer" && actor.role !== "admin") {
       res.status(403).json({ error: "This action is not available for your role." });
       return;
     }
-    if (await isItemDesignPermanentlyLocked(db, record.item.id)) {
+    const outcome = await db.transaction(async (tx) => {
+      if (!(await lockActiveOrder(tx, record.order.id))) {
+        return { kind: "order_cancelled" as const };
+      }
+      const [currentItem] = await tx
+        .select({ id: orderItems.id, designerUserId: orderItems.designerUserId })
+        .from(orderItems)
+        .where(eq(orderItems.id, record.item.id))
+        .for("update");
+      if (!currentItem?.designerUserId) return { kind: "missing" as const };
+      if (await isItemDesignPermanentlyLocked(tx, currentItem.id)) {
+        return { kind: "design_locked" as const };
+      }
+      const [latest] = await tx
+        .select()
+        .from(designerTasks)
+        .where(eq(designerTasks.itemId, currentItem.id))
+        .orderBy(desc(designerTasks.createdAt), desc(designerTasks.id))
+        .limit(1);
+      if (latest && !terminalStatuses.includes(latest.status as (typeof terminalStatuses)[number])) {
+        return { kind: "existing" as const, task: latest };
+      }
+      const task = await createTaskInTransaction(
+        tx,
+        currentItem.id,
+        currentItem.designerUserId,
+        actor.id,
+      );
+      return { kind: "created" as const, task };
+    });
+    if (outcome.kind === "order_cancelled") {
+      res.status(409).json({ error: "This order is cancelled; new design tasks are disabled." });
+      return;
+    }
+    if (outcome.kind === "design_locked") {
       res.status(409).json({
         error: "تم اعتماد التصميم نهائياً من الإدارة وقُفل بشكل دائم؛ لا يمكن إعادة فتح مهمة التصميم.",
       });
       return;
     }
-    let task = await latestTask(record.item.id);
-    let created = false;
-    if (!task || terminalStatuses.includes(task.status as (typeof terminalStatuses)[number])) {
-      task = await createTask(record.item.id, record.item.designerUserId, actor.id);
-      created = true;
+    if (outcome.kind === "missing") {
+      res.status(404).json({ error: "Assigned design item not found." });
+      return;
+    }
+    if (outcome.kind === "created") {
       await notify({
         recipientUserId: record.item.designerUserId,
         actorUserId: actor.id,
         itemId: record.item.id,
-        taskId: task.id,
+        taskId: outcome.task.id,
         kind: "task_assigned",
         message: `تم إنشاء مهمة تصميم للمنتج «${record.item.productName}».`,
         log: req.log,
       });
       await logOrderEvent(record.order.id, actor.id, "designer_task_created", `تم إنشاء مهمة تصميم للمنتج «${record.item.productName}».`);
     }
-    res.status(created ? 201 : 200).json(EnsureDesignerTaskResponse.parse(serializeTask(task)));
+    res.status(outcome.kind === "created" ? 201 : 200).json(
+      EnsureDesignerTaskResponse.parse(serializeTask(outcome.task)),
+    );
   },
 );
 
@@ -314,7 +386,14 @@ router.post(
       res.status(404).json({ error: "Task not found." });
       return;
     }
+    if (record.order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; designer task actions are disabled." });
+      return;
+    }
     const result = await db.transaction(async (tx) => {
+      if (!(await lockActiveOrder(tx, record.order.id))) {
+        return { orderCancelled: true as const };
+      }
       const [current] = await tx.select().from(designerTasks).where(eq(designerTasks.id, task.id)).for("update");
       if (!current || current.status !== task.status) return null;
       const [updated] = await tx
@@ -355,18 +434,23 @@ router.post(
                 : "تم تحديث حالة مهمة التصميم"
         } للمنتج «${record.item.productName}»: من «${designerTaskStatusLabel(current.status)}» إلى «${designerTaskStatusLabel(resolved.nextStatus)}»${body.data.reason?.trim() ? `؛ السبب: ${body.data.reason.trim()}` : ""}.`,
       });
-      return updated;
+      return { updated };
     });
+    if (result && "orderCancelled" in result) {
+      res.status(409).json({ error: "This order is cancelled; designer task actions are disabled." });
+      return;
+    }
     if (!result) {
       res.status(409).json({ error: "The task changed. Refresh and try again." });
       return;
     }
+    const updatedTask = result.updated;
     if (actor.id !== task.designerUserId) {
-      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: task.itemId, taskId: task.id, kind: "task_updated", message: `تم تحديث مهمة «${record.item.productName}» إلى ${result.status}.`, log: req.log });
+      await notify({ recipientUserId: task.designerUserId, actorUserId: actor.id, itemId: task.itemId, taskId: task.id, kind: "task_updated", message: `تم تحديث مهمة «${record.item.productName}» إلى ${updatedTask.status}.`, log: req.log });
     } else {
-      await notifyAdmins(actor.id, task.itemId, task.id, "task_updated", `تم تحديث مهمة «${record.item.productName}» إلى ${result.status}.`, req.log);
+      await notifyAdmins(actor.id, task.itemId, task.id, "task_updated", `تم تحديث مهمة «${record.item.productName}» إلى ${updatedTask.status}.`, req.log);
     }
-    res.json(TransitionDesignerTaskResponse.parse(serializeTask(result)));
+    res.json(TransitionDesignerTaskResponse.parse(serializeTask(updatedTask)));
   },
 );
 
@@ -468,6 +552,10 @@ router.post(
       res.status(404).json({ error: "Assigned design item not found." });
       return;
     }
+    if (record.order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; new design revisions are disabled." });
+      return;
+    }
     if (actor.role === "designer" && record.item.designerUserId !== actor.id) {
       res.status(403).json({ error: "Only the assigned designer can add revisions." });
       return;
@@ -486,6 +574,9 @@ router.post(
       return;
     }
     const outcome = await db.transaction(async (tx) => {
+      if (!(await lockActiveOrder(tx, record.order.id))) {
+        return { kind: "order_cancelled" as const };
+      }
       const [currentItem] = await tx
         .select({ id: orderItems.id, designStatus: orderItems.designStatus })
         .from(orderItems)
@@ -581,6 +672,10 @@ router.post(
       });
       return;
     }
+    if (outcome.kind === "order_cancelled") {
+      res.status(409).json({ error: "This order is cancelled; new design revisions are disabled." });
+      return;
+    }
     if (outcome.kind === "active_plate_locked") {
       res.status(409).json({
         error: `لا يمكن رفع نسخة تصميم جديدة أثناء ارتباط المنتج بالبليت النشط ${outcome.plateCode}. يجب إزالة المنتج من البليت أولاً عبر إجراء مصرح به.`,
@@ -607,8 +702,13 @@ router.post(
     }
     const actor = req.appUser!;
     const [revision] = await db.select().from(designRevisions).where(eq(designRevisions.id, params.data.revisionId)).limit(1);
-    if (!revision || !(await itemContext(revision.itemId, actor))) {
+    const record = revision ? await itemContext(revision.itemId, actor) : null;
+    if (!revision || !record) {
       res.status(404).json({ error: "Design revision not found." });
+      return;
+    }
+    if (record.order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; design review actions are disabled." });
       return;
     }
     const [item] = await db.select().from(orderItems).where(eq(orderItems.id, revision.itemId)).limit(1);
@@ -656,6 +756,9 @@ router.post(
       productName: orderItems.productName,
     }).from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id)).where(eq(orderItems.id, revision.itemId)).limit(1);
     const decisionResult = await db.transaction(async (tx) => {
+      if (!(await lockActiveOrder(tx, record.order.id))) {
+        return { kind: "order_cancelled" as const };
+      }
       const [lockedItem] = await tx
         .select({ id: orderItems.id, designStatus: orderItems.designStatus })
         .from(orderItems)
@@ -767,6 +870,10 @@ router.post(
       });
       return;
     }
+    if (decisionResult.kind === "order_cancelled") {
+      res.status(409).json({ error: "This order is cancelled; design review actions are disabled." });
+      return;
+    }
     if (decisionResult.kind === "stale_revision") {
       res.status(409).json({ error: "Reviews can only be recorded against the latest revision." });
       return;
@@ -854,6 +961,10 @@ router.post(
       res.status(record ? 403 : 404).json({ error: "Only the assigned designer can submit a request." });
       return;
     }
+    if (record.order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; designer requests are disabled." });
+      return;
+    }
     if (await isItemDesignPermanentlyLocked(db, record.item.id)) {
       res.status(409).json({
         error: "تم اعتماد التصميم نهائياً من الإدارة وقُفل بشكل دائم؛ لا يمكن تقديم طلبات تعديل تصميم إضافية.",
@@ -862,7 +973,11 @@ router.post(
     }
     let task = await latestTask(record.item.id);
     if (!task || task.designerUserId !== actor.id || terminalStatuses.includes(task.status as (typeof terminalStatuses)[number])) {
-      task = await createTask(record.item.id, actor.id, actor.id);
+      task = await createTask(record.item.id, actor.id, actor.id, record.order.id);
+      if (!task) {
+        res.status(409).json({ error: "This order is cancelled; new design tasks are disabled." });
+        return;
+      }
     }
     const attachmentIds = [...new Set(body.data.attachmentIds ?? [])];
     const attachedFiles = attachmentIds.length
@@ -876,7 +991,10 @@ router.post(
       res.status(400).json({ error: "Reference files must already be attached to this item." });
       return;
     }
-    const [request] = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx) => {
+      if (!(await lockActiveOrder(tx, record.order.id))) {
+        return { kind: "order_cancelled" as const };
+      }
       const [created] = await tx.insert(designerRequests).values({
         itemId: record.item.id,
         taskId: task!.id,
@@ -899,10 +1017,14 @@ router.post(
         action: "designer_request_submitted",
         summary: `قدّم المصمم طلب ${body.data.requestType} للمنتج «${record.item.productName}».`,
       });
-      return [created];
+      return { kind: "created" as const, request: created };
     });
+    if (outcome.kind === "order_cancelled") {
+      res.status(409).json({ error: "This order is cancelled; designer requests are disabled." });
+      return;
+    }
     await notifyAdmins(actor.id, record.item.id, task.id, "designer_request", `قدّم المصمم طلب عمل إضافي للمنتج «${record.item.productName}».`, req.log);
-    const response = await getRequestResponse(request.id);
+    const response = await getRequestResponse(outcome.request.id);
     res.status(201).json(CreateDesignerRequestResponse.parse(response));
   },
 );
@@ -932,7 +1054,14 @@ router.post(
       res.status(404).json({ error: "Designer request not found." });
       return;
     }
+    if (record.order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; designer request reviews are disabled." });
+      return;
+    }
     const result = await db.transaction(async (tx) => {
+      if (!(await lockActiveOrder(tx, record.order.id))) {
+        return { orderCancelled: true as const };
+      }
       const [current] = await tx.select().from(designerRequests).where(eq(designerRequests.id, requestRow.id)).for("update");
       if (!current) return null;
       if (current.status === "approved" || current.status === "rejected") {
@@ -1006,6 +1135,10 @@ router.post(
       });
       return { request: updated, changed: true };
     });
+    if (result && "orderCancelled" in result) {
+      res.status(409).json({ error: "This order is cancelled; designer request reviews are disabled." });
+      return;
+    }
     if (!result) {
       res.status(409).json({ error: "The request could not be integrated. Refresh and try again." });
       return;
@@ -1047,6 +1180,10 @@ router.patch(
       res.status(404).json({ error: "Designer request not found." });
       return;
     }
+    if (record.order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; designer request updates are disabled." });
+      return;
+    }
     if (actor.role !== "designer" || request.requestedBy !== actor.id) {
       res.status(403).json({ error: "Only the designer who submitted this request can respond." });
       return;
@@ -1056,6 +1193,9 @@ router.patch(
       return;
     }
     const result = await db.transaction(async (tx) => {
+      if (!(await lockActiveOrder(tx, record.order.id))) {
+        return { orderCancelled: true as const };
+      }
       const [current] = await tx.select().from(designerRequests)
         .where(eq(designerRequests.id, request.id))
         .for("update");
@@ -1079,6 +1219,10 @@ router.patch(
       });
       return updated;
     });
+    if (result && "orderCancelled" in result) {
+      res.status(409).json({ error: "This order is cancelled; designer request updates are disabled." });
+      return;
+    }
     if (!result) {
       res.status(409).json({ error: "The request changed. Refresh and try again." });
       return;

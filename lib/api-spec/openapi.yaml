@@ -570,6 +570,11 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/OrderStatus"
+        - name: orderExceptionStatus
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/OrderExceptionStatus"
         - name: workflowStatus
           in: query
           required: false
@@ -2726,7 +2731,7 @@ components:
           type: [integer, "null"]
     OrderListItem:
       type: object
-      required: [id, orderNumber, customer, branch, source, status, orderExceptionStatus, itemCount, workflowItems, createdAt]
+      required: [id, orderNumber, customer, branch, source, status, orderExceptionStatus, itemCount, workflowItems, createdAt, cancellationReason, cancelledAt]
       properties:
         id:
           type: integer
@@ -2742,6 +2747,11 @@ components:
           $ref: "#/components/schemas/OrderStatus"
         orderExceptionStatus:
           $ref: "#/components/schemas/OrderExceptionStatus"
+        cancellationReason:
+          type: ["string", "null"]
+        cancelledAt:
+          type: ["string", "null"]
+          format: date-time
         responsibleUser:
           anyOf:
             - $ref: "#/components/schemas/AppUser"

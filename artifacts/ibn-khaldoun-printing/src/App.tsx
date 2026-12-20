@@ -486,7 +486,9 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   const openNotification = async (notification: NonNullable<typeof notifications.data>[number]) => {
     if (!notification.readAt) await read(notification.id);
     setOpen(false);
-    if (
+    if (notification.kind === 'order_cancelled' && notification.orderId) {
+      setLocation(`/orders/${notification.orderId}`);
+    } else if (
       role === 'designer' &&
       notification.taskId &&
       notification.itemId &&
@@ -567,17 +569,29 @@ function Orders() {
   const [search, setSearch] = useState('');
   const [, setLocation] = useLocation();
   const [workflowStatus, setWorkflowStatus] = useState('');
+  const [showCancelled, setShowCancelled] = useState(false);
   const profile = useGetMyAppProfile();
   const canCreateOrder = ['admin', 'order_reception'].includes(profile.data?.user?.role || '');
   const canUseBoard = profile.data?.user?.role === 'admin';
-  const params = useMemo(() => ({ search: search || undefined, workflowStatus: workflowStatus ? workflowStatus as never : undefined, limit: 100 }), [search, workflowStatus]);
+  const params = useMemo(() => ({
+    search: search || undefined,
+    workflowStatus: workflowStatus ? workflowStatus as never : undefined,
+    orderExceptionStatus: showCancelled ? 'cancelled' as const : undefined,
+    limit: 100,
+  }), [search, workflowStatus, showCancelled]);
   const q = useListOrders(params);
-  return <><PageTitle title="الطلبات" subtitle="تابع حالة كل منتج داخل الطلب، مع بقاء تعليق الطلب أو إلغائه كاستثناء منفصل." action={<div className="inline">{canUseBoard && <Link href="/orders/board" className="btn btn-outline" data-testid="link-orders-board">لوحة متابعة الطلبات</Link>}{canCreateOrder ? <Link href="/orders/new" className="btn btn-primary" data-testid="button-new-order"><Plus size={18} />طلب جديد</Link> : undefined}</div>} />
-    <div className="toolbar"><div style={{ position: 'relative', flex: 1 }}><Search size={18} style={{ position: 'absolute', right: 13, top: 14, color: '#758480' }} /><input className="input" style={{ paddingRight: 40 }} placeholder="رقم الطلب أو اسم العميل" value={search} onChange={e => setSearch(e.target.value)} data-testid="input-search-orders" /></div><select className="select" style={{ maxWidth: 280 }} value={workflowStatus} onChange={e => setWorkflowStatus(e.target.value)} data-testid="select-order-status"><option value="">كل حالات المنتجات</option>{Object.entries(productWorkflowLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div>
-    {q.isLoading ? <Busy /> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : !q.data?.length ? <div className="panel"><Empty title={search || workflowStatus ? 'لا توجد نتائج مطابقة' : 'لا توجد طلبات حتى الآن'} detail={search || workflowStatus ? 'جرّب تغيير كلمات البحث أو حالة المنتج.' : 'سيظهر هنا كل طلب جديد يتم تسجيله في النظام.'} action={canCreateOrder && !search && !workflowStatus ? <Link href="/orders/new" className="btn btn-primary">إنشاء طلب</Link> : undefined} /></div> :
-      <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>حالة المنتجات</th><th>المصمم</th><th>المسؤول</th><th>الموعد المطلوب</th></tr></thead><tbody>{q.data.map(o => {
+  return <><PageTitle title={showCancelled ? 'الطلبات الملغاة' : 'الطلبات'} subtitle={showCancelled ? 'سجل الطلبات الملغاة متاح للمراجعة دون تعديل سير العمل.' : 'تابع حالة كل منتج داخل الطلب، مع بقاء تعليق الطلب كاستثناء منفصل.'} action={<div className="inline">{canUseBoard && <Link href="/orders/board" className="btn btn-outline" data-testid="link-orders-board">لوحة متابعة الطلبات</Link>}{canCreateOrder && !showCancelled ? <Link href="/orders/new" className="btn btn-primary" data-testid="button-new-order"><Plus size={18} />طلب جديد</Link> : undefined}</div>} />
+    <div className="toolbar" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+      <div className="inline" role="tablist" aria-label="تصفية الطلبات">
+        <button type="button" role="tab" aria-selected={!showCancelled} className={showCancelled ? 'btn btn-outline' : 'btn btn-primary'} onClick={() => setShowCancelled(false)} data-testid="tab-active-orders">الطلبات</button>
+        <button type="button" role="tab" aria-selected={showCancelled} className={showCancelled ? 'btn btn-primary' : 'btn btn-outline'} onClick={() => setShowCancelled(true)} data-testid="tab-cancelled-orders">الطلبات الملغاة</button>
+      </div>
+      <div style={{ position: 'relative', flex: 1, minWidth: 220 }}><Search size={18} style={{ position: 'absolute', right: 13, top: 14, color: '#758480' }} /><input className="input" style={{ paddingRight: 40 }} placeholder="رقم الطلب أو اسم العميل" value={search} onChange={e => setSearch(e.target.value)} data-testid="input-search-orders" /></div><select className="select" style={{ maxWidth: 280 }} value={workflowStatus} onChange={e => setWorkflowStatus(e.target.value)} data-testid="select-order-status"><option value="">كل حالات المنتجات</option>{Object.entries(productWorkflowLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select>
+    </div>
+    {q.isLoading ? <Busy /> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : !q.data?.length ? <div className="panel"><Empty title={showCancelled ? 'لا توجد طلبات ملغاة' : search || workflowStatus ? 'لا توجد نتائج مطابقة' : 'لا توجد طلبات حتى الآن'} detail={showCancelled ? 'ستظهر هنا الطلبات الملغاة للمراجعة التاريخية.' : search || workflowStatus ? 'جرّب تغيير كلمات البحث أو حالة المنتج.' : 'سيظهر هنا كل طلب جديد يتم تسجيله في النظام.'} action={canCreateOrder && !showCancelled && !search && !workflowStatus ? <Link href="/orders/new" className="btn btn-primary">إنشاء طلب</Link> : undefined} /></div> :
+      <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>حالة المنتجات</th><th>المصمم</th><th>المسؤول</th><th>الموعد المطلوب</th>{showCancelled && <><th>تاريخ الإلغاء</th><th>سبب الإلغاء</th></>}</tr></thead><tbody>{q.data.map(o => {
         const assignedDesigners = [...new Set(o.workflowItems.map(item => item.designerName?.trim()).filter(Boolean))];
-        return <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}{o.orderExceptionStatus !== 'none' && <div><span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span></div>}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><div className="workflow-product-list">{o.workflowItems.map(item => <div className="workflow-product-row" key={item.id}><span>{item.productName}</span><ProductWorkflowBadge status={item.workflowStatus} /></div>)}{!o.workflowItems.length && <span className="board-no-products">لا توجد منتجات.</span>}</div></td><td>{assignedDesigners.length ? assignedDesigners.join('، ') : 'غير معيّن'}</td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td></tr>;
+        return <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}{o.orderExceptionStatus !== 'none' && <div><span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span></div>}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><div className="workflow-product-list">{o.workflowItems.map(item => <div className="workflow-product-row" key={item.id}><span>{item.productName}</span><ProductWorkflowBadge status={item.workflowStatus} /></div>)}{!o.workflowItems.length && <span className="board-no-products">لا توجد منتجات.</span>}</div></td><td>{assignedDesigners.length ? assignedDesigners.join('، ') : 'غير معيّن'}</td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td>{showCancelled && <><td>{o.cancelledAt ? niceDate(o.cancelledAt) : '—'}</td><td>{o.cancellationReason || '—'}</td></>}</tr>;
       })}</tbody></table></div>}
   </>;
 }
@@ -838,10 +852,12 @@ function OrderDetail() {
   const activity = useListOrderActivity(id, { query: { queryKey: getListOrderActivityQueryKey(id) } });
   const profile = useGetMyAppProfile();
   const role = profile.data?.user?.role || '';
-  const canEditOrder = ['admin', 'order_reception'].includes(role);
-  const canAssignDesigner = ['admin', 'order_reception'].includes(role);
-  const canEditDesign = role === 'designer';
-  const canEditProduction = role === 'production_employee';
+  const isOrderCancelled = q.data?.orderExceptionStatus === 'cancelled';
+  const canChangeOrderException = ['admin', 'order_reception'].includes(role);
+  const canEditOrder = canChangeOrderException && !isOrderCancelled;
+  const canAssignDesigner = canEditOrder;
+  const canEditDesign = role === 'designer' && !isOrderCancelled;
+  const canEditProduction = role === 'production_employee' && !isOrderCancelled;
   const canAssignOrder = canEditOrder;
   const team = useListAppUsers({ query: { enabled: canAssignOrder, queryKey: getListAppUsersQueryKey() } });
   const recommendationItemIds = (q.data?.items ?? [])
@@ -1025,6 +1041,10 @@ function OrderDetail() {
     </div>} />
     <div className="order-layout">
       <div className="stack order-main-stack">
+        {isOrderCancelled && <div className="panel" role="status" data-testid="cancelled-order-readonly">
+          <strong>الطلب ملغي · {niceDateTime(o.updatedAt)}</strong>
+          <p style={{ marginBottom: 0 }}>سبب الإلغاء: {o.statusReason || 'لم يُسجل سبب.'} — التفاصيل التاريخية للعرض فقط.</p>
+        </div>}
         <section className="panel">
           <div className="inline" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
             <h2 style={{ margin: 0, fontSize: 20 }}>ملخص الطلب</h2>
@@ -1076,7 +1096,7 @@ function OrderDetail() {
           </div>
           <div className="meta-row order-created-at"><span>تاريخ التسجيل</span><strong>{niceDate(o.createdAt)}</strong></div>
           {o.notes && <p className="order-summary-notes">{o.notes}</p>}
-          {canEditOrder && <div className="inline" style={{ marginTop: 16 }}>
+          {canChangeOrderException && <div className="inline" style={{ marginTop: 16 }}>
             <select id={`override-status-${id}`} className="select" style={{ maxWidth: 210 }} defaultValue="none" data-testid="select-order-exception">
               {orderStatusOptions.map(s => <option value={s} key={s}>{s === 'none' ? 'تغيير حالة الطلب' : displayStatus(s)}</option>)}
             </select>
@@ -1140,10 +1160,10 @@ function OrderDetail() {
                 {item.designInternalNotes && (canEditOrder || role === 'designer') && <div className="design-copy"><span>ملاحظات داخلية للتصميم</span><p>{item.designInternalNotes}</p></div>}
                 {!!item.requiredCapabilities?.length && <div className="design-copy"><span>المهارات المطلوبة</span><div className="inline">{item.requiredCapabilities.map(capability => <span className="badge" key={capability.id}>{capability.name}</span>)}</div></div>}
                 <div className="design-copy"><span>مراجع مرتبطة بهذا المنتج</span>{itemAttachments.length ? <div className="inline">{itemAttachments.map(attachment => <AttachmentLink key={attachment.id} attachment={attachment} />)}</div> : <small>لا توجد مراجع خاصة بهذا المنتج.</small>}</div>
-                <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} onUploaded={invalidate} />
+                {!isOrderCancelled && <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} onUploaded={invalidate} />}
                 </>}
                 {!item.designType && itemAttachments.length > 0 && <div className="design-copy"><span>{item.requiresSorting ? 'ملف المصدر المرتبط بالفرز' : 'ملفات مرتبطة بهذا المنتج'}</span><div className="inline">{itemAttachments.map(attachment => <AttachmentLink key={attachment.id} attachment={attachment} />)}</div></div>}
-                {!item.designType && <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} label={item.requiresSorting ? 'إرفاق ملف جاهز للفرز والطباعة' : 'إرفاق ملف جاهز للطباعة المباشرة'} helperText="يجب أن يكون الملف خاصاً بهذا المنتج؛ لا تستخدم مرفقاً عاماً للطلب." onUploaded={invalidate} />}
+                {!item.designType && !isOrderCancelled && <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} label={item.requiresSorting ? 'إرفاق ملف جاهز للفرز والطباعة' : 'إرفاق ملف جاهز للطباعة المباشرة'} helperText="يجب أن يكون الملف خاصاً بهذا المنتج؛ لا تستخدم مرفقاً عاماً للطلب." onUploaded={invalidate} />}
               </div>
               <div className="meta-row"><span>أولوية الإسناد</span><strong>{({ low: 'منخفضة', normal: 'عادية', high: 'عالية', urgent: 'عاجلة' } as Record<string, string>)[item.assignmentPriority] || item.assignmentPriority}</strong></div>
               <div className="meta-row"><span>موعد إنجاز التصميم</span><strong>{niceDate(item.assignmentDueDate)}</strong></div>
@@ -1224,6 +1244,7 @@ function OrderDetail() {
                 designerUserId={item.designerUserId ?? null}
                 currentUserId={profile.data?.user?.id || ''}
                 role={role}
+                readOnly={isOrderCancelled}
                 existingFiles={itemAttachments.map(attachment => ({ id: attachment.id, fileName: attachment.fileName }))}
               />}
               <div className="form-grid">
@@ -1253,7 +1274,7 @@ function OrderDetail() {
                     {Object.entries(productStatusLabels).filter(([value]) => value !== 'cancelled').map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </div> : <div className="meta-row" data-testid={`readonly-product-status-${item.id}`}><span>حالة المنتج</span><strong>{displayStageStatus(productStatusLabels, item.status)}</strong></div>}
-                {role === 'admin' && !['cancelled', 'delivered'].includes(item.status) && <div className="field">
+                {role === 'admin' && !isOrderCancelled && !['cancelled', 'delivered'].includes(item.status) && <div className="field">
                   <label>إجراء المنتج</label>
                   <button type="button" className="btn btn-danger" onClick={() => void updateItemValue(item.id, 'status', 'cancelled')} disabled={updateItem.isPending} data-testid={`button-cancel-product-${item.id}`}>إلغاء المنتج</button>
                   <small>يتطلب الإلغاء إدخال السبب.</small>
@@ -1262,7 +1283,7 @@ function OrderDetail() {
               <OrderItemAddToPlate
                 status={prepressItemStatuses.data?.find(entry => entry.itemId === item.id)}
                 productName={item.productName}
-                canManagePlates={['admin', 'designer'].includes(role)}
+                canManagePlates={!isOrderCancelled && ['admin', 'designer'].includes(role)}
                 onChanged={invalidate}
               />
             </div>;
@@ -1273,7 +1294,7 @@ function OrderDetail() {
             <h2 style={{ fontSize: 20, marginTop: 0 }}>الملفات المرفقة</h2>
             {o.attachments.some(attachment => !attachment.itemId) ? <><h3 className="attachment-subtitle">ملفات الطلب</h3><div className="inline">{o.attachments.filter(attachment => !attachment.itemId).map(a => <AttachmentLink key={a.id} attachment={a} />)}</div></> : <p style={{ color: '#718080' }}>لا توجد ملفات عامة للطلب.</p>}
             {o.attachments.some(attachment => attachment.itemId) && <div className="attachment-item-index"><h3 className="attachment-subtitle">ملفات المنتجات</h3>{o.items.filter(item => o.attachments.some(attachment => attachment.itemId === item.id)).map(item => <div className="attachment-item-row" key={item.id}><strong>{item.productName}</strong><div className="inline">{o.attachments.filter(attachment => attachment.itemId === item.id).map(a => <AttachmentLink key={a.id} attachment={a} />)}</div></div>)}</div>}
-            <AttachmentUploader orderId={id} onUploaded={invalidate} />
+            {!isOrderCancelled && <AttachmentUploader orderId={id} onUploaded={invalidate} />}
           </section>
           <section className="panel">
             <h2 style={{ fontSize: 20, marginTop: 0 }}>المراجع الواردة</h2>

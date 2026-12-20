@@ -682,6 +682,7 @@ export const GetProjectBoardQueryParams = zod.object({
   "branchId": zod.coerce.number().int().optional(),
   "responsibleUserId": zod.coerce.string().optional().describe('Use "unassigned" to show orders without a responsible employee.'),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']).optional(),
+  "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']).optional(),
   "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "createdFrom": zod.coerce.string().regex(getProjectBoardQueryCreatedFromRegExp).optional(),
   "createdTo": zod.coerce.string().regex(getProjectBoardQueryCreatedToRegExp).optional(),
@@ -823,6 +824,8 @@ export const ListOrdersResponseItem = zod.object({
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
   "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
+  "cancellationReason": zod.string().nullable(),
+  "cancelledAt": zod.coerce.date().nullable(),
   "responsibleUser": zod.union([zod.object({
   "id": zod.string(),
   "email": zod.email(),
@@ -972,6 +975,8 @@ export const CreateOrderResponse = zod.object({
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
   "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
+  "cancellationReason": zod.string().nullable(),
+  "cancelledAt": zod.coerce.date().nullable(),
   "responsibleUser": zod.union([zod.object({
   "id": zod.string(),
   "email": zod.email(),
@@ -1120,6 +1125,8 @@ export const FindPossibleDuplicateOrdersResponseItem = zod.object({
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
   "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
+  "cancellationReason": zod.string().nullable(),
+  "cancelledAt": zod.coerce.date().nullable(),
   "responsibleUser": zod.union([zod.object({
   "id": zod.string(),
   "email": zod.email(),
@@ -1787,6 +1794,8 @@ export const GetOrderResponse = zod.object({
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
   "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
+  "cancellationReason": zod.string().nullable(),
+  "cancelledAt": zod.coerce.date().nullable(),
   "responsibleUser": zod.union([zod.object({
   "id": zod.string(),
   "email": zod.email(),
@@ -1970,6 +1979,8 @@ export const UpdateOrderResponse = zod.object({
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']),
   "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']),
+  "cancellationReason": zod.string().nullable(),
+  "cancelledAt": zod.coerce.date().nullable(),
   "responsibleUser": zod.union([zod.object({
   "id": zod.string(),
   "email": zod.email(),

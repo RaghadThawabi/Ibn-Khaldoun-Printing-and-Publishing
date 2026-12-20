@@ -42,6 +42,7 @@ router.get(
     const conditions = [
       eq(orderItems.designerUserId, designer.id),
       inArray(orders.branchId, designer.branchIds),
+      ne(orders.statusOverride, "cancelled"),
     ];
     if (parsed.data.designStatus) {
       conditions.push(eq(orderItems.designStatus, parsed.data.designStatus));
@@ -173,7 +174,7 @@ router.get(
         pausedFromStatus: task?.pausedFromStatus ?? null,
         referenceFiles: referenceFilesByItem.get(row.itemId) ?? [],
       };
-    })));
+    }).filter((row) => row.taskStatus !== "cancelled")));
   },
 );
 

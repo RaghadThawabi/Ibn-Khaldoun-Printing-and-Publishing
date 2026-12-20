@@ -16,6 +16,7 @@ import {
   orderAttachments,
   orderActivity,
   orderItems,
+  orders,
   plateItems,
   plates,
 } from "@workspace/db";
@@ -63,6 +64,10 @@ router.post(
     const order = await orderForUser(orderId, req.appUser!);
     if (!order) {
       res.status(404).json({ error: "Order not found." });
+      return;
+    }
+    if (order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; uploads are disabled." });
       return;
     }
     if (itemId !== undefined && itemId !== null) {
@@ -120,6 +125,10 @@ router.post(
       res.status(404).json({ error: "Order not found." });
       return;
     }
+    if (order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; uploads are disabled." });
+      return;
+    }
     const input = parsed.data;
     if (!input.objectPath.startsWith("/objects/uploads/")) {
       res.status(400).json({ error: "The attachment path is not valid." });
@@ -167,24 +176,40 @@ router.post(
         res.status(400).json({ error: "The uploaded file type does not match." });
         return;
       }
-      const [attachment] = await db
-        .insert(orderAttachments)
-        .values({
+      const result = await db.transaction(async (tx) => {
+        const [lockedOrder] = await tx
+          .select({ statusOverride: orders.statusOverride })
+          .from(orders)
+          .where(eq(orders.id, order.id))
+          .for("update");
+        if (!lockedOrder || lockedOrder.statusOverride === "cancelled") {
+          return { kind: "order_cancelled" as const };
+        }
+        const [attachment] = await tx
+          .insert(orderAttachments)
+          .values({
+            orderId: order.id,
+            itemId: input.itemId ?? null,
+            fileName: input.fileName.trim(),
+            objectPath: input.objectPath,
+            contentType: input.contentType,
+            fileSize: input.fileSize,
+            uploadedBy: req.appUser!.id,
+          })
+          .returning();
+        await tx.insert(orderActivity).values({
           orderId: order.id,
-          itemId: input.itemId ?? null,
-          fileName: input.fileName.trim(),
-          objectPath: input.objectPath,
-          contentType: input.contentType,
-          fileSize: input.fileSize,
-          uploadedBy: req.appUser!.id,
-        })
-        .returning();
-      await db.insert(orderActivity).values({
-        orderId: order.id,
-        actorUserId: req.appUser!.id,
-        action: "attachment_added",
-        summary: `تم إرفاق الملف: ${attachment.fileName}`,
+          actorUserId: req.appUser!.id,
+          action: "attachment_added",
+          summary: `تم إرفاق الملف: ${attachment.fileName}`,
+        });
+        return { kind: "added" as const, attachment };
       });
+      if (result.kind === "order_cancelled") {
+        res.status(409).json({ error: "This order is cancelled; uploads are disabled." });
+        return;
+      }
+      const { attachment } = result;
       res.status(201).json(
         AddOrderAttachmentResponse.parse({
           ...attachment,

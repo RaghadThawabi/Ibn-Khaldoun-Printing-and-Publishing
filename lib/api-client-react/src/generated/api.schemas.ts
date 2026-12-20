@@ -1175,6 +1175,10 @@ export interface OrderListItem {
   source: OrderSource;
   status: OrderStatus;
   orderExceptionStatus: OrderExceptionStatus;
+  /** @nullable */
+  cancellationReason: string | null;
+  /** @nullable */
+  cancelledAt: string | null;
   responsibleUser?: AppUser | null;
   /** @nullable */
   requestedDeliveryDate?: string | null;
@@ -1328,6 +1332,7 @@ branchId?: number;
  */
 responsibleUserId?: string;
 status?: OrderStatus;
+orderExceptionStatus?: OrderExceptionStatus;
 workflowStatus?: ProductWorkflowStatus;
 /**
  * @pattern ^\d{4}-\d{2}-\d{2}$

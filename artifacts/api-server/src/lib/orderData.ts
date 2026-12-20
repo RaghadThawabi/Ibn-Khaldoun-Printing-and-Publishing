@@ -462,6 +462,7 @@ export async function fetchOrderSummaries({
   search,
   branchId,
   status,
+  orderExceptionStatus,
   workflowStatus,
   source,
   assignedUserId,
@@ -471,6 +472,7 @@ export async function fetchOrderSummaries({
   search?: string;
   branchId?: number;
   status?: string;
+  orderExceptionStatus?: string;
   workflowStatus?: string;
   source?: string;
   assignedUserId?: string;
@@ -486,6 +488,11 @@ export async function fetchOrderSummaries({
     conditions.push(eq(orders.branchId, branchId));
   }
   if (source) conditions.push(eq(orders.source, source));
+  if (orderExceptionStatus) {
+    conditions.push(eq(orders.statusOverride, orderExceptionStatus));
+  } else {
+    conditions.push(ne(orders.statusOverride, "cancelled"));
+  }
   if (assignedUserId) conditions.push(eq(orders.responsibleUserId, assignedUserId));
   if (search?.trim()) {
     const term = `%${search.trim()}%`;
@@ -525,6 +532,10 @@ export async function fetchOrderSummaries({
       source: order.source,
       status: derivedOrderStatus(order.statusOverride, orderItems),
       orderExceptionStatus: order.statusOverride,
+      cancellationReason:
+        order.statusOverride === "cancelled" ? order.statusReason : null,
+      cancelledAt:
+        order.statusOverride === "cancelled" ? toIso(order.updatedAt) : null,
       responsibleUser: order.responsibleUserId
         ? users.get(order.responsibleUserId) ?? null
         : null,
