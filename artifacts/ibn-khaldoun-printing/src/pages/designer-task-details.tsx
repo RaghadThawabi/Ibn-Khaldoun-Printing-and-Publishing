@@ -101,7 +101,7 @@ export default function DesignerTaskDetailsPage() {
   if (!validId) return <section className="panel designer-detail-empty"><h2>رابط المهمة غير صالح</h2><Link className="btn btn-outline" href="/designer-tasks">العودة إلى مهامي</Link></section>;
   if (tasks.isError) return <section className="panel designer-detail-empty" role="alert"><h2>تعذّر تحميل تفاصيل المهمة</h2><p>تحقق من الاتصال ثم أعد المحاولة.</p><button className="btn btn-outline" onClick={() => void tasks.refetch()}>إعادة المحاولة</button></section>;
   if (archivedTaskQuery.isError && !activeTask) return <section className="panel designer-detail-empty" role="alert"><h2>تعذّر تحميل الأرشيف</h2><p>تحقق من الاتصال ثم أعد المحاولة.</p><button className="btn btn-outline" onClick={() => void archivedTaskQuery.refetch()}>إعادة المحاولة</button></section>;
-  if (!task) return <section className="panel designer-detail-empty"><span className="detail-overline">مهمة غير متاحة</span><h2>لم نعثر على هذه المهمة ضمن مهامك المسندة</h2><p>قد تكون أُعيدت إسنادها أو لم تعد متاحة لحسابك.</p><Link className="btn btn-primary" href="/designer-tasks">العودة إلى مهامي</Link></section>;
+  if (!task) return <section className="panel designer-detail-empty"><span className="detail-overline">مهمة غير متاحة</span><h2>لم نعثر على هذه المهمة ضمن مهامك المسندة</h2><p>قد تكون أُلغيت أو أُعيد إسنادها أو لم تعد متاحة لحسابك.</p><Link className="btn btn-primary" href="/designer-tasks">العودة إلى مهامي</Link></section>;
 
   const phoneCopy = async () => {
     if (!task.customerPhone) return;

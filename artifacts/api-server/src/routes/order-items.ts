@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, or } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
   GetDesignerRecommendationsResponse,
@@ -91,6 +91,10 @@ router.patch(
     }
     if (order.statusOverride === "cancelled") {
       res.status(409).json({ error: "This order is cancelled; product workflow changes are disabled." });
+      return;
+    }
+    if (item.status === "cancelled") {
+      res.status(409).json({ error: "This product is cancelled; workflow changes are disabled." });
       return;
     }
 
@@ -383,6 +387,9 @@ router.patch(
       ) {
         return { missingReason: false, updated: false, cancellationBlocked: true };
       }
+      if (current.status === "cancelled") {
+        return { missingReason: false, updated: false, itemCancelled: true };
+      }
       const effectiveDesignRequired = update.designRequired ?? current.designRequired;
       const effectiveDesignType =
         update.designType !== undefined ? update.designType : current.designType;
@@ -482,6 +489,47 @@ router.patch(
             .limit(1))[0] ?? null
         : null;
       await tx.update(orderItems).set(update).where(eq(orderItems.id, current.id));
+      if (updates.status === "cancelled" && current.status !== "cancelled") {
+        const openTasks = await tx
+          .select()
+          .from(designerTasks)
+          .where(
+            and(
+              eq(designerTasks.itemId, current.id),
+              notInArray(designerTasks.status, ["completed", "cancelled"]),
+            ),
+          );
+        for (const openTask of openTasks) {
+          await tx
+            .update(designerTasks)
+            .set({ status: "cancelled", pausedFromStatus: null, updatedAt: new Date() })
+            .where(eq(designerTasks.id, openTask.id));
+          await tx.insert(designerTaskEvents).values({
+            taskId: openTask.id,
+            itemId: current.id,
+            designerUserId: openTask.designerUserId,
+            actorUserId: actor.id,
+            action: "cancelled",
+            previousStatus: openTask.status,
+            nextStatus: "cancelled",
+            reason: updates.cancellationReason?.trim() || null,
+          });
+        }
+        if (current.designerUserId) {
+          const latestTaskForDesigner = openTasks.find(
+            (task) => task.designerUserId === current.designerUserId,
+          );
+          const notification = await createNotificationInTransaction(tx, {
+            recipientUserId: current.designerUserId,
+            actorUserId: actor.id,
+            itemId: current.id,
+            taskId: latestTaskForDesigner?.id ?? null,
+            kind: "task_cancelled",
+            message: `تم إلغاء المنتج «${current.productName}» في الطلب ${order.orderNumber}.${updates.cancellationReason?.trim() ? ` السبب: ${updates.cancellationReason.trim()}` : ""}`,
+          }, req.log);
+          pushNotificationIds.push(notification.id);
+        }
+      }
       if (designerAssignmentChanged && current.designerUserId) {
         const openTasks = await tx
           .select()
@@ -727,6 +775,10 @@ router.patch(
     }
     if ("orderCancelled" in transactionResult && transactionResult.orderCancelled) {
       res.status(409).json({ error: "This order is cancelled; product workflow changes are disabled." });
+      return;
+    }
+    if ("itemCancelled" in transactionResult && transactionResult.itemCancelled) {
+      res.status(409).json({ error: "This product is cancelled; workflow changes are disabled." });
       return;
     }
     if ("cancellationBlocked" in transactionResult && transactionResult.cancellationBlocked) {

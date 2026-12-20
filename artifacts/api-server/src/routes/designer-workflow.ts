@@ -107,13 +107,23 @@ async function itemContext(itemId: number, actor: Actor) {
 async function lockActiveOrder(
   tx: WorkflowTransaction,
   orderId: number,
+  itemId?: number,
 ): Promise<boolean> {
   const [order] = await tx
     .select({ statusOverride: orders.statusOverride })
     .from(orders)
     .where(eq(orders.id, orderId))
     .for("update");
-  return Boolean(order && order.statusOverride !== "cancelled");
+  if (!order || order.statusOverride === "cancelled") return false;
+  if (itemId !== undefined) {
+    const [item] = await tx
+      .select({ status: orderItems.status })
+      .from(orderItems)
+      .where(eq(orderItems.id, itemId))
+      .for("update");
+    if (!item || item.status === "cancelled") return false;
+  }
+  return true;
 }
 
 async function canAccessTask(taskId: number, actor: Actor) {
@@ -150,7 +160,7 @@ async function createTask(
       .where(eq(orderItems.id, itemId))
       .limit(1);
     const activeOrderId = orderId ?? item?.orderId;
-    if (!activeOrderId || !(await lockActiveOrder(tx, activeOrderId))) return null;
+    if (!activeOrderId || !(await lockActiveOrder(tx, activeOrderId, itemId))) return null;
     return createTaskInTransaction(tx, itemId, designerUserId, actorUserId);
   });
 }
@@ -269,7 +279,7 @@ router.post(
       res.status(404).json({ error: "Assigned design item not found." });
       return;
     }
-    if (record.order.statusOverride === "cancelled") {
+    if (record.order.statusOverride === "cancelled" || record.item.status === "cancelled") {
       res.status(409).json({ error: "This order is cancelled; new design tasks are disabled." });
       return;
     }
@@ -278,7 +288,7 @@ router.post(
       return;
     }
     const outcome = await db.transaction(async (tx) => {
-      if (!(await lockActiveOrder(tx, record.order.id))) {
+      if (!(await lockActiveOrder(tx, record.order.id, record.item.id))) {
         return { kind: "order_cancelled" as const };
       }
       const [currentItem] = await tx
@@ -369,7 +379,7 @@ router.post(
       res.status(404).json({ error: "Task not found." });
       return;
     }
-    if (record.order.statusOverride === "cancelled") {
+    if (record.order.statusOverride === "cancelled" || record.item.status === "cancelled") {
       res.status(409).json({ error: "This order is cancelled; designer task actions are disabled." });
       return;
     }
@@ -391,7 +401,7 @@ router.post(
       return;
     }
     const result = await db.transaction(async (tx) => {
-      if (!(await lockActiveOrder(tx, record.order.id))) {
+      if (!(await lockActiveOrder(tx, record.order.id, record.item.id))) {
         return { orderCancelled: true as const };
       }
       const [current] = await tx.select().from(designerTasks).where(eq(designerTasks.id, task.id)).for("update");
@@ -552,7 +562,7 @@ router.post(
       res.status(404).json({ error: "Assigned design item not found." });
       return;
     }
-    if (record.order.statusOverride === "cancelled") {
+    if (record.order.statusOverride === "cancelled" || record.item.status === "cancelled") {
       res.status(409).json({ error: "This order is cancelled; new design revisions are disabled." });
       return;
     }
@@ -574,7 +584,7 @@ router.post(
       return;
     }
     const outcome = await db.transaction(async (tx) => {
-      if (!(await lockActiveOrder(tx, record.order.id))) {
+      if (!(await lockActiveOrder(tx, record.order.id, record.item.id))) {
         return { kind: "order_cancelled" as const };
       }
       const [currentItem] = await tx
@@ -707,7 +717,7 @@ router.post(
       res.status(404).json({ error: "Design revision not found." });
       return;
     }
-    if (record.order.statusOverride === "cancelled") {
+    if (record.order.statusOverride === "cancelled" || record.item.status === "cancelled") {
       res.status(409).json({ error: "This order is cancelled; design review actions are disabled." });
       return;
     }
@@ -756,7 +766,7 @@ router.post(
       productName: orderItems.productName,
     }).from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id)).where(eq(orderItems.id, revision.itemId)).limit(1);
     const decisionResult = await db.transaction(async (tx) => {
-      if (!(await lockActiveOrder(tx, record.order.id))) {
+      if (!(await lockActiveOrder(tx, record.order.id, record.item.id))) {
         return { kind: "order_cancelled" as const };
       }
       const [lockedItem] = await tx
@@ -961,7 +971,7 @@ router.post(
       res.status(record ? 403 : 404).json({ error: "Only the assigned designer can submit a request." });
       return;
     }
-    if (record.order.statusOverride === "cancelled") {
+    if (record.order.statusOverride === "cancelled" || record.item.status === "cancelled") {
       res.status(409).json({ error: "This order is cancelled; designer requests are disabled." });
       return;
     }
@@ -993,7 +1003,7 @@ router.post(
       return;
     }
     const outcome = await db.transaction(async (tx) => {
-      if (!(await lockActiveOrder(tx, record.order.id))) {
+      if (!(await lockActiveOrder(tx, record.order.id, record.item.id))) {
         return { kind: "order_cancelled" as const };
       }
       const [created] = await tx.insert(designerRequests).values({
@@ -1055,12 +1065,12 @@ router.post(
       res.status(404).json({ error: "Designer request not found." });
       return;
     }
-    if (record.order.statusOverride === "cancelled") {
+    if (record.order.statusOverride === "cancelled" || record.item.status === "cancelled") {
       res.status(409).json({ error: "This order is cancelled; designer request reviews are disabled." });
       return;
     }
     const result = await db.transaction(async (tx) => {
-      if (!(await lockActiveOrder(tx, record.order.id))) {
+      if (!(await lockActiveOrder(tx, record.order.id, record.item.id))) {
         return { orderCancelled: true as const };
       }
       const [current] = await tx.select().from(designerRequests).where(eq(designerRequests.id, requestRow.id)).for("update");
@@ -1181,7 +1191,7 @@ router.patch(
       res.status(404).json({ error: "Designer request not found." });
       return;
     }
-    if (record.order.statusOverride === "cancelled") {
+    if (record.order.statusOverride === "cancelled" || record.item.status === "cancelled") {
       res.status(409).json({ error: "This order is cancelled; designer request updates are disabled." });
       return;
     }
@@ -1194,7 +1204,7 @@ router.patch(
       return;
     }
     const result = await db.transaction(async (tx) => {
-      if (!(await lockActiveOrder(tx, record.order.id))) {
+      if (!(await lockActiveOrder(tx, record.order.id, record.item.id))) {
         return { orderCancelled: true as const };
       }
       const [current] = await tx.select().from(designerRequests)

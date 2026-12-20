@@ -43,6 +43,7 @@ router.get(
       eq(orderItems.designerUserId, designer.id),
       inArray(orders.branchId, designer.branchIds),
       ne(orders.statusOverride, "cancelled"),
+      ne(orderItems.status, "cancelled"),
     ];
     if (parsed.data.designStatus) {
       conditions.push(eq(orderItems.designStatus, parsed.data.designStatus));

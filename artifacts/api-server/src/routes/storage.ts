@@ -72,7 +72,11 @@ router.post(
     }
     if (itemId !== undefined && itemId !== null) {
       const [item] = await db
-        .select({ id: orderItems.id, designerUserId: orderItems.designerUserId })
+        .select({
+          id: orderItems.id,
+          designerUserId: orderItems.designerUserId,
+          status: orderItems.status,
+        })
         .from(orderItems)
         .where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, orderId)))
         .limit(1);
@@ -82,6 +86,10 @@ router.post(
       }
       if (req.appUser!.role === "designer" && item.designerUserId !== req.appUser!.id) {
         res.status(404).json({ error: "Order item not found." });
+        return;
+      }
+      if (item.status === "cancelled") {
+        res.status(409).json({ error: "This product is cancelled; uploads are disabled." });
         return;
       }
     } else if (req.appUser!.role === "designer") {
@@ -140,7 +148,11 @@ router.post(
     }
     if (input.itemId !== undefined && input.itemId !== null) {
       const [item] = await db
-        .select({ id: orderItems.id, designerUserId: orderItems.designerUserId })
+        .select({
+          id: orderItems.id,
+          designerUserId: orderItems.designerUserId,
+          status: orderItems.status,
+        })
         .from(orderItems)
         .where(
           and(
@@ -155,6 +167,10 @@ router.post(
       }
       if (req.appUser!.role === "designer" && item.designerUserId !== req.appUser!.id) {
         res.status(404).json({ error: "Order item not found." });
+        return;
+      }
+      if (item.status === "cancelled") {
+        res.status(409).json({ error: "This product is cancelled; uploads are disabled." });
         return;
       }
     } else if (req.appUser!.role === "designer") {

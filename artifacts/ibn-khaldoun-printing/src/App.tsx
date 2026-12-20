@@ -892,8 +892,14 @@ function OrderDetail() {
   const responsibleUserSavingRef = useRef(false);
   const [responsibleUserError, setResponsibleUserError] = useState('');
   const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
+  const [exceptionStatusDraft, setExceptionStatusDraft] = useState<string>('none');
   const activityToggleButtonRef = useRef<HTMLButtonElement | null>(null);
   const activityCloseButtonRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (q.data?.orderExceptionStatus) {
+      setExceptionStatusDraft(q.data.orderExceptionStatus);
+    }
+  }, [q.data?.orderExceptionStatus]);
   useEffect(() => {
     if (!activityDrawerOpen) return;
     const previousBodyOverflow = document.body.style.overflow;
@@ -923,6 +929,7 @@ function OrderDetail() {
       qc.invalidateQueries({ queryKey: getGetOrderQueryKey(id) }),
       qc.invalidateQueries({ queryKey: getListOrderActivityQueryKey(id) }),
       qc.invalidateQueries({ queryKey: getListOrdersQueryKey() }),
+      qc.invalidateQueries({ queryKey: ['/api/designer-tasks'] }),
       qc.invalidateQueries({ queryKey: ['/api/orders/project-board'] }),
       qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
       qc.invalidateQueries({ queryKey: ['prepress-order-items-status', id] }),
@@ -1036,7 +1043,6 @@ function OrderDetail() {
       setResponsibleUserSaving(false);
     }
   };
-  const orderStatusOptions = ['none', 'on_hold', 'cancelled'];
   const currentResponsibleUserId = o.responsibleUser?.id || '';
   const selectedResponsibleUserId = responsibleUserDraft ?? currentResponsibleUserId;
   return <>
@@ -1101,22 +1107,27 @@ function OrderDetail() {
           </div>
           <div className="meta-row order-created-at"><span>تاريخ التسجيل</span><strong>{niceDate(o.createdAt)}</strong></div>
           {o.notes && <p className="order-summary-notes">{o.notes}</p>}
-          {canChangeOrderException && <div className="inline" style={{ marginTop: 16 }}>
-            <select id={`override-status-${id}`} className="select" style={{ maxWidth: 210 }} defaultValue="none" data-testid="select-order-exception">
-              {orderStatusOptions.map(s => <option value={s} key={s}>{s === 'none' ? 'تغيير حالة الطلب' : displayStatus(s)}</option>)}
-            </select>
-            <button className="btn btn-quiet" onClick={async () => {
-              const el = document.getElementById(`override-status-${id}`) as HTMLSelectElement;
-              const statusReason = el.value === 'cancelled' ? window.prompt('اكتب سبب إلغاء الطلب') : null;
-              if (el.value === 'cancelled' && !statusReason?.trim()) {
-                setError('يجب إدخال سبب لإلغاء الطلب.');
-                return;
-              }
-              try {
-                await updateOrder.mutateAsync({ orderId: id, data: { statusOverride: el.value as never, ...(statusReason ? { statusReason: statusReason.trim() } : {}) } });
-                await invalidate();
-              } catch (err) { setError(errText(err)); }
-            }} disabled={updateOrder.isPending} data-testid="button-apply-order-exception">تطبيق حالة استثنائية</button>
+          {canChangeOrderException && <div className="field" style={{ marginTop: 16 }}>
+            <label htmlFor={`override-status-${id}`}>حالة الطلب بالكامل (تعليق أو إلغاء الطلب)</label>
+            <div className="inline">
+              <select id={`override-status-${id}`} className="select" style={{ maxWidth: 250 }} value={exceptionStatusDraft} onChange={e => setExceptionStatusDraft(e.target.value)} data-testid="select-order-exception">
+                <option value="none">نشط (لا توجد حالة استثنائية)</option>
+                <option value="on_hold">تعليق الطلب بالكامل</option>
+                <option value="cancelled">إلغاء الطلب بالكامل</option>
+              </select>
+              <button className={exceptionStatusDraft === 'cancelled' && !isOrderCancelled ? 'btn btn-danger' : 'btn btn-quiet'} onClick={async () => {
+                setError('');
+                const statusReason = exceptionStatusDraft === 'cancelled' ? window.prompt('اكتب سبب إلغاء الطلب بالكامل') : null;
+                if (exceptionStatusDraft === 'cancelled' && !statusReason?.trim()) {
+                  setError('يجب إدخال سبب لإلغاء الطلب.');
+                  return;
+                }
+                try {
+                  await updateOrder.mutateAsync({ orderId: id, data: { statusOverride: exceptionStatusDraft as never, ...(statusReason ? { statusReason: statusReason.trim() } : {}) } });
+                  await invalidate();
+                } catch (err) { setError(errText(err)); }
+              }} disabled={updateOrder.isPending || exceptionStatusDraft === o.orderExceptionStatus} data-testid="button-apply-order-exception">تطبيق على الطلب بالكامل</button>
+            </div>
           </div>}
         </section>
         <section className="panel">
@@ -1165,10 +1176,10 @@ function OrderDetail() {
                 {item.designInternalNotes && (canEditOrder || role === 'designer') && <div className="design-copy"><span>ملاحظات داخلية للتصميم</span><p>{item.designInternalNotes}</p></div>}
                 {!!item.requiredCapabilities?.length && <div className="design-copy"><span>المهارات المطلوبة</span><div className="inline">{item.requiredCapabilities.map(capability => <span className="badge" key={capability.id}>{capability.name}</span>)}</div></div>}
                 <div className="design-copy"><span>مراجع مرتبطة بهذا المنتج</span>{itemAttachments.length ? <div className="inline">{itemAttachments.map(attachment => <AttachmentLink key={attachment.id} attachment={attachment} />)}</div> : <small>لا توجد مراجع خاصة بهذا المنتج.</small>}</div>
-                {!isOrderCancelled && <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} onUploaded={invalidate} />}
+                {!isOrderCancelled && item.status !== 'cancelled' && <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} onUploaded={invalidate} />}
                 </>}
                 {!item.designType && itemAttachments.length > 0 && <div className="design-copy"><span>{item.requiresSorting ? 'ملف المصدر المرتبط بالفرز' : 'ملفات مرتبطة بهذا المنتج'}</span><div className="inline">{itemAttachments.map(attachment => <AttachmentLink key={attachment.id} attachment={attachment} />)}</div></div>}
-                {!item.designType && !isOrderCancelled && <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} label={item.requiresSorting ? 'إرفاق ملف جاهز للفرز والطباعة' : 'إرفاق ملف جاهز للطباعة المباشرة'} helperText="يجب أن يكون الملف خاصاً بهذا المنتج؛ لا تستخدم مرفقاً عاماً للطلب." onUploaded={invalidate} />}
+                {!item.designType && !isOrderCancelled && item.status !== 'cancelled' && <AttachmentUploader orderId={id} itemId={item.id} itemName={item.productName} label={item.requiresSorting ? 'إرفاق ملف جاهز للفرز والطباعة' : 'إرفاق ملف جاهز للطباعة المباشرة'} helperText="يجب أن يكون الملف خاصاً بهذا المنتج؛ لا تستخدم مرفقاً عاماً للطلب." onUploaded={invalidate} />}
               </div>
               <div className="meta-row"><span>أولوية الإسناد</span><strong>{({ low: 'منخفضة', normal: 'عادية', high: 'عالية', urgent: 'عاجلة' } as Record<string, string>)[item.assignmentPriority] || item.assignmentPriority}</strong></div>
               <div className="meta-row"><span>موعد إنجاز التصميم</span><strong>{niceDate(item.assignmentDueDate)}</strong></div>
@@ -1178,7 +1189,7 @@ function OrderDetail() {
                   <span>مصمم المنتج</span>
                   <strong data-testid={`text-item-designer-${item.id}`}>{currentDesignerDisplay}</strong>
                 </div>
-                {canAssignDesigner && <div className="field designer-assignment-control">
+                {canAssignDesigner && item.status !== 'cancelled' && <div className="field designer-assignment-control">
                   <label htmlFor={`select-item-designer-${item.id}`}>إسناد التصميم</label>
                   <select id={`select-item-designer-${item.id}`} className="select"
                     value={selectedDesignerUserId}
@@ -1236,7 +1247,7 @@ function OrderDetail() {
                   {assignmentErrors[item.id] && <small role="alert" style={{ color: '#a64434' }} data-testid={`error-item-assignment-${item.id}`}>{assignmentErrors[item.id]}</small>}
                 </div>}
               </div>
-              {canAssignDesigner && item.designRequired && <DesignerRecommendations itemId={item.id} data={recommendationQuery?.data} isLoading={recommendationQuery?.isLoading ?? false} isError={recommendationQuery?.isError ?? false} onChoose={userId => {
+              {canAssignDesigner && item.status !== 'cancelled' && item.designRequired && <DesignerRecommendations itemId={item.id} data={recommendationQuery?.data} isLoading={recommendationQuery?.isLoading ?? false} isError={recommendationQuery?.isError ?? false} onChoose={userId => {
                 setAssignmentDrafts(current => ({ ...current, [item.id]: userId }));
                 setAssignmentErrors(current => ({ ...current, [item.id]: '' }));
               }} />}
@@ -1249,11 +1260,11 @@ function OrderDetail() {
                 designerUserId={item.designerUserId ?? null}
                 currentUserId={profile.data?.user?.id || ''}
                 role={role}
-                readOnly={isOrderCancelled}
+                readOnly={isOrderCancelled || item.status === 'cancelled'}
                 existingFiles={itemAttachments.map(attachment => ({ id: attachment.id, fileName: attachment.fileName }))}
               />}
               <div className="form-grid">
-                {canEditDesign && canEditThisDesignStatus ? <div className="field">
+                {canEditDesign && canEditThisDesignStatus && item.status !== 'cancelled' ? <div className="field">
                   <label htmlFor={`select-design-status-${item.id}`}>حالة التصميم</label>
                   <select id={`select-design-status-${item.id}`} className="select" value={item.designStatus} onChange={e => void updateItemValue(item.id, 'designStatus', e.target.value)} data-testid={`select-design-status-${item.id}`}>
                     {designerDesignStatusKeys.map(value => (
@@ -1282,13 +1293,13 @@ function OrderDetail() {
                 {role === 'admin' && !isOrderCancelled && !['cancelled', 'delivered'].includes(item.status) && <div className="field">
                   <label>إجراء المنتج</label>
                   <button type="button" className="btn btn-danger" onClick={() => void updateItemValue(item.id, 'status', 'cancelled')} disabled={updateItem.isPending} data-testid={`button-cancel-product-${item.id}`}>إلغاء المنتج</button>
-                  <small>يتطلب الإلغاء إدخال السبب.</small>
+                  <small>يلغي هذا المنتج فقط دون إلغاء الطلب بالكامل (يتطلب إدخال السبب).</small>
                 </div>}
               </div>
               <OrderItemAddToPlate
                 status={prepressItemStatuses.data?.find(entry => entry.itemId === item.id)}
                 productName={item.productName}
-                canManagePlates={!isOrderCancelled && ['admin', 'designer'].includes(role)}
+                canManagePlates={!isOrderCancelled && item.status !== 'cancelled' && ['admin', 'designer'].includes(role)}
                 onChanged={invalidate}
               />
             </div>;

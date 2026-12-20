@@ -2435,11 +2435,11 @@ test("order-level cancellation workflow across orders, designer tasks, and notif
       const cancelledOrders = await request(admin.id, "GET", "/orders?orderExceptionStatus=cancelled");
       assert.equal(cancelledOrders.data.some((o) => o.id === heldOrder.id), false);
 
-      // 11. Individual product cancellation does NOT cancel the entire order.
+      // 11. Individual product cancellation cancels only that product's active task, blocks designer edits on it, and does NOT cancel the entire order.
       const { order: multiOrder, item: item1 } = await fixture.createItem({
         designerUserId: designerA.id,
       });
-      await db.insert(schema.orderItems).values({
+      const [item2] = await db.insert(schema.orderItems).values({
         orderId: multiOrder.id,
         productName: "Remaining Active Product",
         quantity: "300",
@@ -2448,7 +2448,12 @@ test("order-level cancellation workflow across orders, designer tasks, and notif
         designerUserId: designerA.id,
         status: "new",
         designStatus: "waiting",
-      });
+      }).returning();
+      const item1Task = await request(designerA.id, "POST", `/order-items/${item1.id}/tasks`);
+      assert.equal(item1Task.status, 201);
+      const item2Task = await request(designerA.id, "POST", `/order-items/${item2.id}/tasks`);
+      assert.equal(item2Task.status, 201);
+
       const cancelItemRes = await request(admin.id, "PATCH", `/order-items/${item1.id}`, {
         status: "cancelled",
         cancellationReason: "إلغاء منتج واحد فقط",
@@ -2465,6 +2470,42 @@ test("order-level cancellation workflow across orders, designer tasks, and notif
         "/orders?orderExceptionStatus=cancelled",
       );
       assert.equal(cancelledAfterItemCancel.data.some((o) => o.id === multiOrder.id), false);
+
+      // Cancelled item disappears from designer's active tasks while remaining active item stays visible.
+      const designerTasksAfterItemCancel = await request(designerA.id, "GET", "/designer-tasks");
+      assert.equal(designerTasksAfterItemCancel.status, 200);
+      assert.equal(designerTasksAfterItemCancel.data.some((row) => row.itemId === item1.id), false);
+      assert.equal(designerTasksAfterItemCancel.data.some((row) => row.itemId === item2.id), true);
+
+      // Cancelled item's task is marked cancelled in DB and cannot be modified by designer.
+      const [savedItem1Task] = await db
+        .select()
+        .from(schema.designerTasks)
+        .where(eq(schema.designerTasks.id, item1Task.data.id))
+        .limit(1);
+      assert.equal(savedItem1Task.status, "cancelled");
+      assert.equal(
+        (await request(designerA.id, "PATCH", `/order-items/${item1.id}`, {
+          designStatus: "in_progress",
+        })).status,
+        409,
+      );
+      assert.equal(
+        (await request(designerA.id, "POST", `/designer-tasks/${item1Task.data.id}/transitions`, {
+          status: "in_design",
+        })).status,
+        409,
+      );
+      assert.equal(
+        (await request(designerA.id, "POST", "/storage/uploads/request-url", {
+          orderId: multiOrder.id,
+          itemId: item1.id,
+          name: "blocked-item.pdf",
+          size: 128,
+          contentType: "application/pdf",
+        })).status,
+        409,
+      );
     }),
   );
 });
