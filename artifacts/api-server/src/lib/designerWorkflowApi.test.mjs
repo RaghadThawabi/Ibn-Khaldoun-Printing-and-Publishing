@@ -901,10 +901,80 @@ test("designer workflow API authorization, isolation, and approval contracts", a
     }),
   );
 
+  await t.test("blocks Admin status edits and records exact authorized status transitions", () =>
+    withFixture(async (fixture) => {
+      const { order, item } = await fixture.createItem();
+      for (const statusUpdate of [
+        { designStatus: "in_progress" },
+        { productionStatus: "in_progress" },
+        { status: "in_progress" },
+      ]) {
+        const blocked = await request(
+          fixture.users.admin.id,
+          "PATCH",
+          `/order-items/${item.id}`,
+          statusUpdate,
+        );
+        assert.equal(blocked.status, 403, JSON.stringify(blocked.data));
+      }
+      assert.deepEqual(
+        {
+          designStatus: (await readItem(item.id)).designStatus,
+          productionStatus: (await readItem(item.id)).productionStatus,
+          status: (await readItem(item.id)).status,
+        },
+        { designStatus: "waiting", productionStatus: "not_started", status: "new" },
+      );
+
+      const designerUpdate = await request(
+        fixture.users.designerA.id,
+        "PATCH",
+        `/order-items/${item.id}`,
+        { designStatus: "in_progress" },
+      );
+      assert.equal(designerUpdate.status, 200, JSON.stringify(designerUpdate.data));
+      const productionUpdate = await request(
+        fixture.users.productionA.id,
+        "PATCH",
+        `/order-items/${item.id}`,
+        { productionStatus: "in_progress", status: "in_progress" },
+      );
+      assert.equal(productionUpdate.status, 200, JSON.stringify(productionUpdate.data));
+
+      const rows = await db.select().from(schema.orderActivity)
+        .where(eq(schema.orderActivity.orderId, order.id));
+      const designEvent = rows.find((row) => row.action === "design_status_changed");
+      const productionEvent = rows.find((row) => row.action === "production_status_changed");
+      const productEvent = rows.find((row) => row.action === "product_status_changed");
+      assert.match(designEvent.summary, /حالة التصميم من «لم يبدأ» إلى «قيد التصميم»/);
+      assert.match(productionEvent.summary, /حالة الإنتاج من «لم يبدأ» إلى «قيد الإنتاج»/);
+      assert.match(productEvent.summary, /حالة المنتج من «جديد» إلى «قيد العمل»/);
+      assert.equal(designEvent.actorUserId, fixture.users.designerA.id);
+      assert.equal(productionEvent.actorUserId, fixture.users.productionA.id);
+      assert.equal(productEvent.actorUserId, fixture.users.productionA.id);
+      assert.ok(designEvent.occurredAt instanceof Date);
+      assert.ok(productionEvent.occurredAt instanceof Date);
+      assert.ok(productEvent.occurredAt instanceof Date);
+      assert.equal(rows.filter((row) => row.action === "item_updated").length, 0);
+
+      const activityResponse = await request(
+        fixture.users.admin.id,
+        "GET",
+        `/orders/${order.id}/activity`,
+      );
+      assert.equal(activityResponse.status, 200);
+      const visibleDesignEvent = activityResponse.data.find(
+        (row) => row.action === "design_status_changed",
+      );
+      assert.equal(visibleDesignEvent.actorName, "designerA API Test");
+      assert.ok(Number.isFinite(Date.parse(visibleDesignEvent.occurredAt)));
+    }),
+  );
+
   await t.test("blocks management review and handoff until customer approval comes first", () =>
     withFixture(async (fixture) => {
       const { item } = await fixture.createItem();
-      const noRevision = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      const noRevision = await request(fixture.users.productionA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(noRevision.status, 409);
       const noRevisionProduction = await request(fixture.users.productionA.id, "PATCH", `/order-items/${item.id}`, { productionStatus: "ready" });
       assert.equal(noRevisionProduction.status, 409);
@@ -1021,8 +1091,8 @@ test("designer workflow API authorization, isolation, and approval contracts", a
         activityRows.some(
           (row) =>
             row.action === "design_revision_reviewed" &&
-            row.summary.includes("customer") &&
-            row.summary.includes("approved"),
+            row.summary.includes("وافق العميل") &&
+            row.summary.includes("النسخة 2"),
         ),
       );
       assert.ok(
@@ -1030,15 +1100,34 @@ test("designer workflow API authorization, isolation, and approval contracts", a
           (row) => row.action === "design_submitted_for_approval",
         ),
       );
+      assert.equal(
+        activityRows.filter((row) => row.action === "design_submitted_for_approval").length,
+        1,
+        "designer submission has one specific activity entry, not a duplicate generic status entry",
+      );
+      const submissionActivity = activityRows.find(
+        (row) => row.action === "design_submitted_for_approval",
+      );
+      assert.match(submissionActivity.summary, /حالة التصميم من «.*» إلى «بانتظار موافقة الإدارة»/);
+      assert.equal(submissionActivity.actorUserId, fixture.users.designerA.id);
+      assert.ok(submissionActivity.occurredAt instanceof Date);
 
       const activeBeforeMgmtApproval = await request(fixture.users.designerA.id, "GET", "/designer-tasks");
       assert.equal(activeBeforeMgmtApproval.status, 200);
       assert.ok(activeBeforeMgmtApproval.data.some((task) => task.itemId === item.id));
 
-      const missingManagement = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      const missingManagement = await request(fixture.users.productionA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(missingManagement.status, 409);
       const managementDecision = await recordDecision(fixture.users.managerA.id, revision2.id, "management", "approved");
       assert.equal(managementDecision.status, 201);
+      const approvalActivities = await db.select().from(schema.orderActivity)
+        .where(eq(schema.orderActivity.orderId, item.orderId));
+      const approvalActivity = approvalActivities.find(
+        (row) => row.action === "design_revision_reviewed" && row.summary.includes("وافقت الإدارة"),
+      );
+      assert.ok(approvalActivity);
+      assert.match(approvalActivity.summary, /حالة التصميم من «بانتظار موافقة الإدارة» إلى «تمت الموافقة»/);
+      assert.equal(approvalActivity.actorUserId, fixture.users.managerA.id);
 
       // 11. Management approval immediately removes the design from the Designer's active design tasks
       const activeAfterMgmtApproval = await request(fixture.users.designerA.id, "GET", "/designer-tasks");
@@ -1060,7 +1149,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
         409,
       );
       const missingCustomer = await request(
-        fixture.users.managerA.id,
+        fixture.users.productionA.id,
         "PATCH",
         `/order-items/${managerOnlyItem.item.id}`,
         { status: "ready" },
@@ -1079,19 +1168,27 @@ test("designer workflow API authorization, isolation, and approval contracts", a
 
       // Uploading revision 2 resets submission and requires fresh customer approval on revision 2
       const latest = await createRevision(fixture, item.orderId, item.id);
+      assert.equal((await readItem(item.id)).designStatus, "in_progress");
+      const revisionActivities = await db.select().from(schema.orderActivity)
+        .where(eq(schema.orderActivity.orderId, item.orderId));
+      const revisionActivity = revisionActivities.find(
+        (row) => row.action === "design_revision_added" && row.summary.includes("النسخة 2"),
+      );
+      assert.match(revisionActivity.summary, /حالة التصميم من «يحتاج تعديلات» إلى «قيد التصميم»/);
+      assert.equal(revisionActivity.actorUserId, fixture.users.designerA.id);
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 409);
       // Customer requests changes on revision 2 -> revision 2 still cannot be submitted to management
       assert.equal((await recordDecision(fixture.users.designerA.id, latest.id, "customer", "changes_requested", "تعديل المقاس")).status, 201);
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 409);
       const staleDecision = await recordDecision(fixture.users.managerA.id, first.id, "management", "approved");
       assert.equal(staleDecision.status, 409);
-      const blocked = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      const blocked = await request(fixture.users.productionA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(blocked.status, 409);
 
       assert.equal((await recordDecision(fixture.users.designerA.id, latest.id, "customer", "approved")).status, 201);
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "under_review" })).status, 200);
       assert.equal((await recordDecision(fixture.users.managerA.id, latest.id, "management", "approved")).status, 201);
-      const allowed = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      const allowed = await request(fixture.users.productionA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(allowed.status, 200, JSON.stringify(allowed.data));
       assert.equal((await readItem(item.id)).status, "ready");
     }),
@@ -1119,7 +1216,7 @@ test("designer workflow API authorization, isolation, and approval contracts", a
 
       // 3. Reopening designStatus or editing design fields via PATCH /order-items/:itemId is blocked
       assert.equal((await request(fixture.users.designerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "in_progress" })).status, 409);
-      assert.equal((await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "requires_revision" })).status, 409);
+      assert.equal((await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { designStatus: "requires_revision" })).status, 403);
       assert.equal((await request(fixture.users.receptionA.id, "PATCH", `/order-items/${item.id}`, { designBrief: "تعديل بعد القفل" })).status, 409);
 
       // 4. Reopening task or submitting additional-work request is blocked
@@ -1143,6 +1240,19 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       });
       assert.equal(receptionCancel.status, 200);
       assert.equal(receptionCancel.data.orderExceptionStatus, "cancelled");
+      const activity = await request(
+        fixture.users.admin.id,
+        "GET",
+        `/orders/${order.id}/activity`,
+      );
+      const exceptionEvents = activity.data.filter(
+        (event) => event.action === "order_exception_status_changed",
+      );
+      assert.equal(exceptionEvents.length, 2);
+      assert.match(exceptionEvents[0].summary, /حالة الطلب الاستثنائية من «لا توجد حالة استثنائية» إلى «معلّق»/);
+      assert.match(exceptionEvents[1].summary, /حالة الطلب الاستثنائية من «معلّق» إلى «ملغي»/);
+      assert.ok(exceptionEvents.every((event) => event.actorName === "receptionA API Test"));
+      assert.ok(exceptionEvents.every((event) => Number.isFinite(Date.parse(event.occurredAt))));
     }),
   );
 
@@ -1156,12 +1266,12 @@ test("designer workflow API authorization, isolation, and approval contracts", a
 
       const rejectedTechnical = await recordDecision(fixture.users.designerA.id, revision.id, "technical", "approved");
       assert.equal(rejectedTechnical.status, 400, "technical approval is no longer an active decision gate");
-      const allowed = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
+      const allowed = await request(fixture.users.productionA.id, "PATCH", `/order-items/${item.id}`, { status: "ready" });
       assert.equal(allowed.status, 200, JSON.stringify(allowed.data));
     }),
   );
 
-  await t.test("checks the approval gate when design is enabled in the same ready update", () =>
+  await t.test("Admin cannot combine design setup with a direct product-status update", () =>
     withFixture(async (fixture) => {
       const { item } = await fixture.createItem({ designRequired: false });
       const result = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
@@ -1171,24 +1281,27 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       const saved = await readItem(item.id);
       assert.deepEqual(
         { responseStatus: result.status, designRequired: saved.designRequired, status: saved.status },
-        { responseStatus: 409, designRequired: false, status: "new" },
-        "Enabling design and marking the item ready together must be rejected without changing the item.",
+        { responseStatus: 403, designRequired: false, status: "new" },
+        "Admin cannot enable design and directly change product status in the same general update.",
       );
     }),
   );
 
-  await t.test("checks the approval gate for a same-request production-ready update", () =>
+  await t.test("checks the approval gate when a production employee marks a design-required item ready", () =>
     withFixture(async (fixture) => {
       const { item } = await fixture.createItem({ designRequired: false });
-      const result = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
-        designRequired: true,
+      const enabledDesign = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
+        designType: "new_design",
+      });
+      assert.equal(enabledDesign.status, 200, JSON.stringify(enabledDesign.data));
+      const result = await request(fixture.users.productionA.id, "PATCH", `/order-items/${item.id}`, {
         productionStatus: "ready",
       });
       const saved = await readItem(item.id);
       assert.deepEqual(
         { responseStatus: result.status, designRequired: saved.designRequired, productionStatus: saved.productionStatus },
-        { responseStatus: 409, designRequired: false, productionStatus: "not_started" },
-        "Enabling design and marking production ready together must be rejected without changing the item.",
+        { responseStatus: 409, designRequired: true, productionStatus: "not_started" },
+        "Production progress must not bypass the approval gate after design is enabled.",
       );
     }),
   );
@@ -1493,6 +1606,11 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       const missingReason = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, { status: "cancelled" });
       assert.equal(missingReason.status, 400);
       assert.equal((await readItem(item.id)).status, "new");
+      const productionCancellation = await request(fixture.users.productionA.id, "PATCH", `/order-items/${item.id}`, {
+        status: "cancelled",
+        cancellationReason: "Production cannot cancel items directly",
+      });
+      assert.equal(productionCancellation.status, 403);
       const cancelled = await request(fixture.users.managerA.id, "PATCH", `/order-items/${item.id}`, {
         status: "cancelled",
         cancellationReason: "isolated test cancellation",
@@ -1502,7 +1620,10 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       const activity = await db.select().from(schema.orderActivity)
         .where(eq(schema.orderActivity.orderId, order.id));
       assert.ok(activity.some((event) =>
-        event.action === "item_updated" && event.summary.includes("isolated test cancellation"),
+        event.action === "item_cancelled" &&
+        event.summary.includes("حالة المنتج من «جديد» إلى «ملغي»") &&
+        event.summary.includes("isolated test cancellation") &&
+        event.actorUserId === fixture.users.managerA.id,
       ));
     }),
   );

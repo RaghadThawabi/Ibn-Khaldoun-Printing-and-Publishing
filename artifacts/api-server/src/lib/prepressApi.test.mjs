@@ -1651,11 +1651,11 @@ test("Task #7 prepress sorting, library, plate grouping, urgent exception, and i
     assert.equal((await request(users.admin.id, "POST", `/prepress/plates/${plate2Id}/status`, { status: "printing_completed" })).status, 200);
     assert.equal((await attemptRevision()).status, 409);
 
-    // 6. Trying to reset designStatus back to in_progress via PATCH /order-items/:itemId is also blocked
+    // 6. Admin cannot bypass the design review workflow through direct status updates
     const resetDesignStatus = await request(users.admin.id, "PATCH", `/order-items/${design.item.id}`, {
       designStatus: "in_progress",
     });
-    assert.equal(resetDesignStatus.status, 409);
+    assert.equal(resetDesignStatus.status, 403);
   });
 
   await t.test("unifies prepress eligibility for on_hold, delivered, cancelled items and held/cancelled orders while preserving plate history", async () => {

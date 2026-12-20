@@ -59,6 +59,11 @@ import { nextRevisionNumber, resolveTaskTransition, shouldIntegrateApprovedReque
 import { ACTIVE_PLATE_STATUSES } from "../lib/prepressRules";
 import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
 import {
+  designRevisionKindLabel,
+  designerTaskStatusLabel,
+  workflowStatusTransition,
+} from "../lib/workflowActivity";
+import {
   createNotificationWithPushOutbox,
   dispatchNotificationPushBestEffort,
 } from "../lib/notificationPush";
@@ -339,7 +344,16 @@ router.post(
         orderId: record.order.id,
         actorUserId: actor.id,
         action: `designer_task_${nextStatus === "paused" ? "paused" : current.status === "paused" ? "resumed" : nextStatus}`,
-        summary: `تغيرت حالة مهمة «${record.item.productName}» من ${current.status} إلى ${resolved.nextStatus}${body.data.reason ? `؛ السبب: ${body.data.reason.trim()}` : ""}.`,
+        summary: `${nextStatus === "paused"
+          ? "تم إيقاف مهمة التصميم مؤقتاً"
+          : current.status === "paused"
+            ? "تم استئناف مهمة التصميم"
+            : nextStatus === "cancelled"
+              ? "تم إلغاء مهمة التصميم"
+              : nextStatus === "completed"
+                ? "تم إنجاز مهمة التصميم"
+                : "تم تحديث حالة مهمة التصميم"
+        } للمنتج «${record.item.productName}»: من «${designerTaskStatusLabel(current.status)}» إلى «${designerTaskStatusLabel(resolved.nextStatus)}»${body.data.reason?.trim() ? `؛ السبب: ${body.data.reason.trim()}` : ""}.`,
       });
       return updated;
     });
@@ -477,6 +491,8 @@ router.post(
         .from(orderItems)
         .where(eq(orderItems.id, record.item.id))
         .for("update");
+      const previousDesignStatus = currentItem?.designStatus ?? record.item.designStatus;
+      let nextDesignStatus = previousDesignStatus;
       if (await isItemDesignPermanentlyLocked(tx, record.item.id)) {
         return { kind: "design_permanently_locked" as const };
       }
@@ -549,12 +565,13 @@ router.post(
           .update(orderItems)
           .set({ designStatus: "in_progress", updatedAt: new Date() })
           .where(eq(orderItems.id, record.item.id));
+        nextDesignStatus = "in_progress";
       }
       await tx.insert(orderActivity).values({
         orderId: record.order.id,
         actorUserId: actor.id,
         action: "design_revision_added",
-        summary: `تمت إضافة النسخة ${created.revisionNumber} للمنتج «${record.item.productName}» (${body.data.revisionKind}).`,
+        summary: `تم رفع النسخة ${created.revisionNumber} للمنتج «${record.item.productName}» (${designRevisionKindLabel(body.data.revisionKind)})${previousDesignStatus !== nextDesignStatus ? `؛ ${workflowStatusTransition("designStatus", previousDesignStatus, nextDesignStatus)}` : ""}.`,
       });
       return { kind: "created" as const, revision: created, taskId: task.id };
     });
@@ -636,6 +653,7 @@ router.post(
       id: orders.id,
       branchId: orders.branchId,
       orderNumber: orders.orderNumber,
+      productName: orderItems.productName,
     }).from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id)).where(eq(orderItems.id, revision.itemId)).limit(1);
     const decisionResult = await db.transaction(async (tx) => {
       const [lockedItem] = await tx
@@ -643,6 +661,8 @@ router.post(
         .from(orderItems)
         .where(eq(orderItems.id, revision.itemId))
         .for("update");
+      const previousDesignStatus = lockedItem?.designStatus ?? "waiting";
+      let nextDesignStatus = previousDesignStatus;
       if (await isItemDesignPermanentlyLocked(tx, revision.itemId)) {
         return { kind: "design_permanently_locked" as const };
       }
@@ -680,16 +700,19 @@ router.post(
           .update(orderItems)
           .set({ designStatus: "approved", updatedAt: new Date() })
           .where(eq(orderItems.id, revision.itemId));
+        nextDesignStatus = "approved";
       } else if (reviewerType === "management" && outcome === "returned") {
         await tx
           .update(orderItems)
           .set({ designStatus: "requires_revision", updatedAt: new Date() })
           .where(eq(orderItems.id, revision.itemId));
+        nextDesignStatus = "requires_revision";
       } else if (reviewerType === "customer" && outcome === "changes_requested") {
         await tx
           .update(orderItems)
           .set({ designStatus: "in_progress", updatedAt: new Date() })
           .where(eq(orderItems.id, revision.itemId));
+        nextDesignStatus = "in_progress";
       } else if (
         reviewerType === "customer" &&
         outcome === "approved" &&
@@ -699,6 +722,7 @@ router.post(
           .update(orderItems)
           .set({ designStatus: "in_progress", updatedAt: new Date() })
           .where(eq(orderItems.id, revision.itemId));
+        nextDesignStatus = "in_progress";
       }
       const revisionRequest =
         (reviewerType === "customer" && outcome === "changes_requested") ||
@@ -727,7 +751,10 @@ router.post(
         orderId: order.id,
         actorUserId: actor.id,
         action: "design_revision_reviewed",
-        summary: `تم تسجيل مراجعة ${reviewerType} للنسخة ${revision.revisionNumber}: ${outcome}${body.data.notes ? `؛ ${body.data.notes.trim()}` : ""}.`,
+        summary: `${reviewerType === "customer"
+          ? outcome === "approved" ? "وافق العميل على التصميم" : "طلب العميل تعديلات على التصميم"
+          : outcome === "approved" ? "وافقت الإدارة على التصميم" : "أعادت الإدارة التصميم للمراجعة"
+        } للمنتج «${order.productName}» في النسخة ${revision.revisionNumber}${previousDesignStatus !== nextDesignStatus ? `؛ ${workflowStatusTransition("designStatus", previousDesignStatus, nextDesignStatus)}` : ""}${body.data.notes?.trim() ? `؛ الملاحظة: ${body.data.notes.trim()}` : ""}.`,
       });
       return {
         kind: "saved" as const,

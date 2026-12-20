@@ -26,6 +26,7 @@ import { getAppUsersByIds, isItemDesignPermanentlyLocked, orderForUser, serializ
 import { recommendDesignersForItem } from "../lib/designerRecommendations";
 import { hasLatestRevisionApprovals } from "../lib/designerWorkflowRules";
 import { latestReviewerDecisions } from "../lib/reviewDecisionRules";
+import { workflowStatusTransition } from "../lib/workflowActivity";
 import {
   createNotificationInTransaction,
   dispatchNotificationPushBestEffort,
@@ -90,6 +91,24 @@ router.patch(
     }
 
     const updates = parsed.data;
+    const isAdminCancellationAction =
+      actor.role === "admin" &&
+      updates.status === "cancelled" &&
+      Object.keys(updates).every((field) =>
+        ["status", "cancellationReason"].includes(field),
+      );
+    if (
+      actor.role === "admin" &&
+      ["designStatus", "productionStatus", "status"].some(
+        (field) => updates[field as keyof typeof updates] !== undefined,
+      ) &&
+      !isAdminCancellationAction
+    ) {
+      res.status(403).json({
+        error: "Operational statuses must be changed through their authorized workflow actions.",
+      });
+      return;
+    }
     const canManageDesignerAssignment =
       actor.role === "admin" || actor.role === "order_reception";
     const assignmentKeys = [
@@ -572,23 +591,87 @@ router.patch(
           summary: assignmentSummary,
         });
       }
-      const itemFieldsChanged = Object.keys(updates).some((key) =>
-        !["designerUserId", "assignmentPriority", "assignmentDueDate", "assignmentNotes", "reassignmentReason"].includes(key),
-      );
-      if (itemFieldsChanged) {
+      const statusChanges: Array<{
+        field: "designStatus" | "productionStatus" | "status";
+        previousStatus: string;
+        nextStatus: string;
+      }> = [];
+      if (updates.designStatus !== undefined && updates.designStatus !== current.designStatus) {
+        statusChanges.push({
+          field: "designStatus",
+          previousStatus: current.designStatus,
+          nextStatus: updates.designStatus,
+        });
+      }
+      if (updates.productionStatus !== undefined && updates.productionStatus !== current.productionStatus) {
+        statusChanges.push({
+          field: "productionStatus",
+          previousStatus: current.productionStatus,
+          nextStatus: updates.productionStatus,
+        });
+      }
+      if (updates.status !== undefined && updates.status !== current.status) {
+        statusChanges.push({
+          field: "status",
+          previousStatus: current.status,
+          nextStatus: updates.status,
+        });
+      }
+      for (const change of statusChanges) {
+        const transition = workflowStatusTransition(
+          change.field,
+          change.previousStatus,
+          change.nextStatus,
+        );
+        const isDesignSubmission =
+          change.field === "designStatus" && change.nextStatus === "under_review";
+        const isCustomerSubmission =
+          change.field === "designStatus" &&
+          change.nextStatus === "awaiting_customer_approval";
+        const action =
+          isDesignSubmission
+            ? "design_submitted_for_approval"
+            : change.field === "designStatus"
+              ? "design_status_changed"
+              : change.field === "productionStatus"
+                ? "production_status_changed"
+                : change.nextStatus === "cancelled"
+                  ? "item_cancelled"
+                  : "product_status_changed";
+        const description = isDesignSubmission
+          ? `تم إرسال تصميم «${current.productName}» لموافقة الإدارة بعد موافقة العميل. ${transition}`
+          : isCustomerSubmission
+            ? `تم إرسال تصميم «${current.productName}» لموافقة العميل. ${transition}`
+            : `تغيّرت ${transition} للمنتج «${current.productName}»`;
+        const reason = change.field === "status" && change.nextStatus === "cancelled"
+          ? updates.cancellationReason?.trim()
+          : updates.notes?.trim();
         await tx.insert(orderActivity).values({
           orderId: order.id,
           actorUserId: actor.id,
-          action: updates.designStatus === "under_review" && current.designStatus !== "under_review"
-            ? "design_submitted_for_approval"
-            : "item_updated",
-          summary: updates.status === "cancelled"
-            ? `تم إلغاء المنتج «${current.productName}». السبب: ${updates.cancellationReason?.trim()}`
-            : updates.designStatus === "under_review" && current.designStatus !== "under_review"
-              ? managementHandoffPending
-                ? `تم إرسال تصميم «${current.productName}» لموافقة الإدارة بعد موافقة العميل`
-                : `تم إرسال تصميم «${current.productName}» لمراجعة العميل`
-              : `تم تحديث تفاصيل المنتج أو تقدم العمل: ${current.productName}`,
+          action,
+          summary: `${description}${reason ? `؛ ${change.nextStatus === "cancelled" ? "السبب" : "الملاحظة"}: ${reason}` : ""}.`,
+        });
+      }
+      const nonStatusItemFieldsChanged = Object.keys(updates).some((key) =>
+        ![
+          "designerUserId",
+          "assignmentPriority",
+          "assignmentDueDate",
+          "assignmentNotes",
+          "reassignmentReason",
+          "designStatus",
+          "productionStatus",
+          "status",
+          "cancellationReason",
+        ].includes(key),
+      );
+      if (nonStatusItemFieldsChanged) {
+        await tx.insert(orderActivity).values({
+          orderId: order.id,
+          actorUserId: actor.id,
+          action: "item_updated",
+          summary: `تم تحديث بيانات المنتج «${current.productName}».`,
         });
       }
       if (

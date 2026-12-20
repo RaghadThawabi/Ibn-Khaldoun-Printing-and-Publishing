@@ -54,6 +54,7 @@ import {
   createNotificationInTransaction,
   dispatchNotificationPushBestEffort,
 } from "../lib/notificationPush";
+import { workflowStatusTransition } from "../lib/workflowActivity";
 
 const router: IRouter = Router();
 
@@ -552,7 +553,16 @@ router.patch(
     } else if (changes.statusReason !== undefined) {
       update.statusReason = changes.statusReason?.trim() || null;
     }
-    const summary = changes.responsibleUserId !== undefined
+    const orderStatusChanged =
+      changes.statusOverride !== undefined &&
+      changes.statusOverride !== current.statusOverride;
+    const summary = orderStatusChanged
+      ? `تم تغيير ${workflowStatusTransition(
+          "orderStatusOverride",
+          current.statusOverride,
+          changes.statusOverride!,
+        )}${changes.statusReason?.trim() ? `؛ السبب: ${changes.statusReason.trim()}` : ""}.`
+      : changes.responsibleUserId !== undefined
       ? changes.responsibleUserId
         ? "تم تحديث المسؤول عن الطلب"
         : "تم إلغاء تعيين المسؤول عن الطلب"
@@ -569,7 +579,7 @@ router.patch(
       await tx.insert(orderActivity).values({
         orderId: current.id,
         actorUserId: user.id,
-        action: "order_updated",
+        action: orderStatusChanged ? "order_exception_status_changed" : "order_updated",
         summary,
       });
     });

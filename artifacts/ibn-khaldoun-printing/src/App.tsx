@@ -55,7 +55,7 @@ import {
 } from '@/lib/notification-arrivals';
 import { consumeSystemAlertIds } from '@/lib/browser-push';
 import { BrowserPushControl } from '@/components/browser-push-control';
-import { designerDesignStatusKeys, designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus, selectableDesignStatusKeys } from '@/lib/status-labels';
+import { designerDesignStatusKeys, designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus } from '@/lib/status-labels';
 import '@/index.css';
 
 const queryClient = new QueryClient();
@@ -98,6 +98,7 @@ const statusClass = (s: string) => ['on_hold', 'cancelled'].includes(s) ? 'badge
   ['new', 'in_progress', 'partially_ready'].includes(s) ? 'badge badge-warn' : 'badge';
 const displayStatus = (s?: string | null) => s ? copy[s] || s : '—';
 const niceDate = (d?: string | null) => d ? new Intl.DateTimeFormat('ar', { dateStyle: 'medium' }).format(new Date(d)) : 'غير محدد';
+const niceDateTime = (d?: string | null) => d ? new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(d)) : 'غير محدد';
 const errText = (e: unknown) => e instanceof Error ? e.message : 'تعذّر إتمام العملية. حاول مرة أخرى.';
 
 function Busy({ label = 'جارٍ تحميل البيانات' }: { label?: string }) {
@@ -839,8 +840,8 @@ function OrderDetail() {
   const role = profile.data?.user?.role || '';
   const canEditOrder = ['admin', 'order_reception'].includes(role);
   const canAssignDesigner = ['admin', 'order_reception'].includes(role);
-  const canEditDesign = role === 'admin' || role === 'designer';
-  const canEditProduction = role === 'admin' || role === 'production_employee';
+  const canEditDesign = role === 'designer';
+  const canEditProduction = role === 'production_employee';
   const canAssignOrder = canEditOrder;
   const team = useListAppUsers({ query: { enabled: canAssignOrder, queryKey: getListAppUsersQueryKey() } });
   const recommendationItemIds = (q.data?.items ?? [])
@@ -1096,7 +1097,8 @@ function OrderDetail() {
         <section className="panel">
           <h2 style={{ fontSize: 20, marginTop: 0 }}>المنتجات والتقدم</h2>
           {o.items.map(item => {
-            const canUpdateThisDesign = canEditOrder || (role === 'designer' && item.designerUserId === profile.data?.user?.id);
+            const canUpdateThisDesign = role === 'designer' && item.designerUserId === profile.data?.user?.id;
+            const canEditThisDesignStatus = canUpdateThisDesign && designerDesignStatusKeys.includes(item.designStatus as (typeof designerDesignStatusKeys)[number]);
             const currentDesigner = item.designer
               ? [item.designer.firstName, item.designer.lastName].filter(Boolean).join(' ') || item.designer.email
               : 'غير معيّن';
@@ -1225,32 +1227,37 @@ function OrderDetail() {
                 existingFiles={itemAttachments.map(attachment => ({ id: attachment.id, fileName: attachment.fileName }))}
               />}
               <div className="form-grid">
-                {canEditDesign ? <div className="field">
+                {canEditDesign && canEditThisDesignStatus ? <div className="field">
                   <label htmlFor={`select-design-status-${item.id}`}>حالة التصميم</label>
-                  <select id={`select-design-status-${item.id}`} className="select" value={role === 'designer' && !designerDesignStatusKeys.includes(item.designStatus as (typeof designerDesignStatusKeys)[number]) ? 'in_progress' : item.designStatus} disabled={!canUpdateThisDesign} onChange={e => void updateItemValue(item.id, 'designStatus', e.target.value)} data-testid={`select-design-status-${item.id}`}>
-                    {(role === 'designer' ? designerDesignStatusKeys : selectableDesignStatusKeys).map(value => (
+                  <select id={`select-design-status-${item.id}`} className="select" value={item.designStatus} onChange={e => void updateItemValue(item.id, 'designStatus', e.target.value)} data-testid={`select-design-status-${item.id}`}>
+                    {designerDesignStatusKeys.map(value => (
                       <option
                         key={value}
                         value={value}
-                        disabled={role === 'designer' && value === 'under_review'}
+                        disabled={value === 'under_review'}
                       >
                         {designStatusLabels[value]}
                       </option>
                     ))}
                   </select>
-                </div> : <div className="meta-row"><span>حالة التصميم</span><strong>{displayStageStatus(designStatusLabels, item.designStatus)}</strong></div>}
-                {canEditProduction ? <div className="field">
+                </div> : <div className="meta-row" data-testid={`readonly-design-status-${item.id}`}><span>حالة التصميم</span><strong>{displayStageStatus(designStatusLabels, item.designStatus)}</strong></div>}
+                {canEditProduction && item.status !== 'cancelled' ? <div className="field">
                   <label htmlFor={`select-production-status-${item.id}`}>حالة الإنتاج</label>
                   <select id={`select-production-status-${item.id}`} className="select" value={item.productionStatus} onChange={e => void updateItemValue(item.id, 'productionStatus', e.target.value)} data-testid={`select-production-status-${item.id}`}>
                     {Object.entries(productionStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
-                </div> : <div className="meta-row"><span>حالة الإنتاج</span><strong>{displayStageStatus(productionStatusLabels, item.productionStatus)}</strong></div>}
-                {canEditProduction ? <div className="field">
+                </div> : <div className="meta-row" data-testid={`readonly-production-status-${item.id}`}><span>حالة الإنتاج</span><strong>{displayStageStatus(productionStatusLabels, item.productionStatus)}</strong></div>}
+                {canEditProduction && item.status !== 'cancelled' ? <div className="field">
                   <label htmlFor={`select-item-status-${item.id}`}>حالة المنتج</label>
                   <select id={`select-item-status-${item.id}`} className="select" value={item.status} onChange={e => void updateItemValue(item.id, 'status', e.target.value)} data-testid={`select-item-status-${item.id}`}>
-                    {Object.entries(productStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    {Object.entries(productStatusLabels).filter(([value]) => value !== 'cancelled').map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
-                </div> : null}
+                </div> : <div className="meta-row" data-testid={`readonly-product-status-${item.id}`}><span>حالة المنتج</span><strong>{displayStageStatus(productStatusLabels, item.status)}</strong></div>}
+                {role === 'admin' && !['cancelled', 'delivered'].includes(item.status) && <div className="field">
+                  <label>إجراء المنتج</label>
+                  <button type="button" className="btn btn-danger" onClick={() => void updateItemValue(item.id, 'status', 'cancelled')} disabled={updateItem.isPending} data-testid={`button-cancel-product-${item.id}`}>إلغاء المنتج</button>
+                  <small>يتطلب الإلغاء إدخال السبب.</small>
+                </div>}
               </div>
               <OrderItemAddToPlate
                 status={prepressItemStatuses.data?.find(entry => entry.itemId === item.id)}
@@ -1288,7 +1295,7 @@ function OrderDetail() {
           <button type="button" className="btn btn-outline activity-drawer-close" ref={activityCloseButtonRef} aria-label="إغلاق سجل النشاط" onClick={() => setActivityDrawerOpen(false)} data-testid="button-close-order-activity"><X size={18} /></button>
         </header>
         <div className="activity-drawer-content">
-          {activity.isLoading ? <div className="skeleton" /> : activity.isError ? <p>تعذّر تحميل سجل النشاط.</p> : (activity.data || o.activity).length ? (activity.data || o.activity).map(a => <div className="activity-row" key={a.id}><span className="activity-dot" /><div><strong>{a.summary}</strong><div style={{ color: '#718080', fontSize: 12, marginTop: 4 }}>{a.actorName} · {niceDate(a.occurredAt)}</div></div></div>) : <p style={{ color: '#718080' }}>لا يوجد نشاط مسجل بعد.</p>}
+          {activity.isLoading ? <div className="skeleton" /> : activity.isError ? <p>تعذّر تحميل سجل النشاط.</p> : (activity.data || o.activity).length ? (activity.data || o.activity).map(a => <div className="activity-row" key={a.id}><span className="activity-dot" /><div><strong>{a.summary}</strong><div style={{ color: '#718080', fontSize: 12, marginTop: 4 }}>{a.actorName} · {niceDateTime(a.occurredAt)}</div></div></div>) : <p style={{ color: '#718080' }}>لا يوجد نشاط مسجل بعد.</p>}
         </div>
       </aside>
     </div>}
