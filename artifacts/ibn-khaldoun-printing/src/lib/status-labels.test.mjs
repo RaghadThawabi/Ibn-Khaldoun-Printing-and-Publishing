@@ -92,6 +92,7 @@ test("mobile active orders combine primary fields while retaining the unchanged 
   const app = fs.readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   const css = fs.readFileSync(new URL("../index.css", import.meta.url), "utf8");
   const orders = app.slice(app.indexOf("function Orders()"), app.indexOf("type ItemDraft"));
+  const narrowCss = css.slice(css.indexOf("@media(max-width:359px){"));
   assert.ok(orders.includes("{!showCancelled && <div className=\"orders-mobile-list\""));
   assert.ok(orders.includes('href={`/orders/${o.id}`} className="orders-mobile-card"'));
   assert.ok(orders.includes('{showCancelled && <div className="orders-mobile-list cancelled-orders-mobile-list"'));
@@ -117,7 +118,39 @@ test("mobile active orders combine primary fields while retaining the unchanged 
   ]) assert.ok(orders.includes(`<th>${label}</th>`), `desktop orders table must retain ${label}`);
   assert.ok(css.includes("@media(max-width:700px){\n  .orders-active-table-wrap{display:none}"));
   assert.ok(css.includes(".orders-cancelled-table-wrap{display:none}"));
-  assert.ok(css.includes("@media(max-width:359px){\n  .orders-mobile-card{grid-template-columns:repeat(2,minmax(0,1fr))"));
+  assert.ok(narrowCss.includes(".orders-mobile-card{grid-template-columns:repeat(2,minmax(0,1fr))"));
+});
+
+test("mobile logout uses the existing shared Clerk sign-out flow and closes the menu", () => {
+  const app = fs.readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const css = fs.readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  const shell = app.slice(app.indexOf("function Shell("), app.indexOf("function Dashboard("));
+  assert.ok(shell.includes("const signOut = async () => {"));
+  assert.ok(shell.includes("resetNotificationClientState();"));
+  assert.ok(shell.includes("await queryClient.cancelQueries();"));
+  assert.ok(shell.includes("queryClient.clear();"));
+  assert.ok(shell.includes("await clerk.signOut({ redirectUrl: basePath || '/' });"));
+  assert.ok(shell.includes("setMobileMenuOpen(false);"));
+  assert.ok(shell.includes('data-testid="mobile-button-signout"'));
+  assert.ok(shell.includes("<span>تسجيل الخروج</span>"));
+  assert.ok(shell.includes("<LogOut size={18} aria-hidden=\"true\" />"));
+  assert.ok(shell.includes('data-testid="button-signout"'));
+  assert.ok(css.includes("grid-template-rows:auto minmax(0,1fr) auto"));
+  assert.ok(css.includes(".mobile-navigation-logout:focus-visible"));
+});
+
+test("sign-in page keeps Clerk path routing and fits mobile and desktop layouts", () => {
+  const app = fs.readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const css = fs.readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  const signIn = app.slice(app.indexOf("function SignInPage()"), app.indexOf("function SignUpPage()"));
+  assert.ok(signIn.includes('className="sign-in-page"'));
+  assert.ok(signIn.includes('className="sign-in-brand-panel"'));
+  assert.ok(signIn.includes('className="sign-in-mobile-brand"'));
+  assert.ok(signIn.includes('<SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />'));
+  assert.ok(css.includes(".sign-in-page{min-height:100dvh"));
+  assert.ok(css.includes("@media(max-width:900px){\n  .sign-in-page{grid-template-columns:minmax(240px,.72fr)"));
+  assert.ok(css.includes("@media(max-width:700px){\n  .sign-in-page{grid-template-columns:minmax(0,1fr)}"));
+  assert.ok(css.includes(".sign-in-main .cl-formFieldInput{box-sizing:border-box;width:100%"));
 });
 
 test("designer dashboard places معادة للتعديل before بانتظار موافقة الإدارة", () => {

@@ -218,7 +218,40 @@ function AuthStatus() {
     </div>
   );
 }
-function SignInPage() { return <div className="welcome-main" style={{ minHeight: '100dvh' }}><SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} /></div>; }
+function SignInPage() {
+  return (
+    <main className="sign-in-page" dir="rtl">
+      <aside className="sign-in-brand-panel">
+        <div className="sign-in-brand-lockup">
+          <BrandLogo size={52} />
+          <div>
+            <strong>مطبعة ابن خلدون</strong>
+            <span>إدارة الطلبات</span>
+          </div>
+        </div>
+        <div className="sign-in-brand-copy">
+          <span className="sign-in-brand-label">بوابة الموظفين</span>
+          <h1>مساحة عمل واحدة لفريق المطبعة.</h1>
+          <p>سجّل الدخول لمتابعة الطلبات وسير العمل.</p>
+        </div>
+        <span className="sign-in-brand-foot">تسجيل الدخول بحساب العمل</span>
+      </aside>
+      <section className="sign-in-main">
+        <div className="sign-in-form-shell">
+          <div className="sign-in-mobile-brand">
+            <BrandLogo size={44} />
+            <div>
+              <strong>مطبعة ابن خلدون</strong>
+              <span>بوابة الموظفين</span>
+            </div>
+          </div>
+          <p className="sign-in-context">دخول آمن إلى مساحة العمل</p>
+          <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />
+        </div>
+      </section>
+    </main>
+  );
+}
 function SignUpPage() { return <div className="welcome-main" style={{ minHeight: '100dvh' }}><SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} /></div>; }
 
 const navigation = [
@@ -315,6 +348,13 @@ function Shell({ children }: { children: ReactNode }) {
         ...visibleNavigation.map(([href, label, Icon]) => [href, label, Icon] as const),
         ...(role === 'admin' ? [['/designer-tasks/archive', 'أرشيف المهام المنجزة', ClipboardCheck] as const] : []),
       ];
+  const signOut = async () => {
+    setMobileMenuOpen(false);
+    resetNotificationClientState();
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    await clerk.signOut({ redirectUrl: basePath || '/' });
+  };
   return <div className="app-shell" dir="rtl">
     <aside className="sidebar">
       <div className="brand-row"><BrandLogo size={50} /><div><strong>ابن خلدون</strong><div style={{ fontSize: 11, color: '#b9cbc5' }}>إدارة الطلبات</div></div></div>
@@ -335,7 +375,7 @@ function Shell({ children }: { children: ReactNode }) {
       <div className="sidebar-foot">
         <div style={{ fontWeight: 700, color: '#f5f1e7' }}>{fullName}</div>
         <div>{roleNames[user?.role || ''] || user?.role}</div>
-        <button className="nav-link" style={{ marginTop: 16, width: '100%', background: 'transparent', border: 0, cursor: 'pointer' }} onClick={async () => { resetNotificationClientState(); await queryClient.cancelQueries(); queryClient.clear(); await clerk.signOut({ redirectUrl: basePath || '/' }); }} data-testid="button-signout"><LogOut size={17} />تسجيل الخروج</button>
+        <button className="nav-link" style={{ marginTop: 16, width: '100%', background: 'transparent', border: 0, cursor: 'pointer' }} onClick={() => void signOut()} data-testid="button-signout"><LogOut size={17} />تسجيل الخروج</button>
       </div>
     </aside>
     <div className="workspace">
@@ -368,6 +408,17 @@ function Shell({ children }: { children: ReactNode }) {
                   </Link>;
                 })}
               </nav>
+              <div className="mobile-navigation-footer">
+                <button
+                  type="button"
+                  className="mobile-navigation-logout"
+                  onClick={() => void signOut()}
+                  data-testid="mobile-button-signout"
+                >
+                  <LogOut size={18} aria-hidden="true" />
+                  <span>تسجيل الخروج</span>
+                </button>
+              </div>
             </div>
             <button
               ref={mobileMenuButtonRef}
