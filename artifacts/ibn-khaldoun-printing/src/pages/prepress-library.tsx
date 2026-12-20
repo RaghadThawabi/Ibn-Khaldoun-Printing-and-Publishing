@@ -211,10 +211,10 @@ export default function PrepressLibraryPage() {
       <div className="panel" style={{ marginBottom: 18 }}>
         <div className="inline" style={{ justifyContent: "space-between", flexWrap: "wrap", marginBottom: 12 }}>
           <strong style={{ color: "#203b45" }}>تصنيفات الخامات المتاحة للفرز</strong>
-          <div className="inline" style={{ flexWrap: "wrap" }}>
+          <div className="inline" style={{ flexWrap: "wrap", maxWidth: "100%" }}>
             <input
               className="input"
-              style={{ width: 220 }}
+              style={{ flex: "1 1 180px", minWidth: 0, maxWidth: "100%" }}
               placeholder="إضافة خامة جديدة للنظام..."
               value={newMaterialName}
               onChange={(e) => setNewMaterialName(e.target.value)}
@@ -342,7 +342,7 @@ export default function PrepressLibraryPage() {
           <div className="inline" style={{ flexWrap: "wrap", gap: 10 }}>
             <select
               className="select"
-              style={{ minWidth: 230 }}
+              style={{ flex: "1 1 200px", minWidth: 0, maxWidth: "100%" }}
               value={targetPlateId}
               onChange={(e) => setTargetPlateId(e.target.value)}
               data-testid="select-target-plate"

@@ -327,7 +327,7 @@ export default function PrepressPlatesPage() {
       {createOpen && (
         <form className="panel" onSubmit={(e) => void handleCreatePlate(e)} style={{ marginBottom: 18 }}>
           <h3 style={{ marginTop: 0 }}>إنشاء بليت جديد</h3>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
+          <div className="plate-form-grid">
             <div>
               <label>الفرع</label>
               <select className="select" value={newBranchId} onChange={(e) => setNewBranchId(e.target.value)} data-testid="select-new-plate-branch">
@@ -407,20 +407,17 @@ export default function PrepressPlatesPage() {
           ) : !platesQuery.data?.length ? (
             <p style={{ color: "#718080", fontSize: 13 }}>لا توجد بليتات مطابقة حالياً.</p>
           ) : (
-            <div style={{ display: "grid", gap: 8 }}>
+            <div style={{ display: "grid", gap: 8, minWidth: 0 }}>
               {platesQuery.data.map((p) => (
                 <button
                   type="button"
                   key={p.id}
                   onClick={() => setSelectedPlateId(p.id)}
                   data-testid={`plate-list-item-${p.id}`}
+                  className="plate-list-item"
                   style={{
-                    textAlign: "right",
-                    padding: 12,
-                    borderRadius: 10,
                     border: selectedPlateId === p.id ? "2px solid #286d64" : "1px solid #e1e6dd",
                     background: selectedPlateId === p.id ? "#f2f9f6" : "#fff",
-                    cursor: "pointer",
                   }}
                 >
                   <div className="inline" style={{ justifyContent: "space-between", marginBottom: 4 }}>
@@ -445,7 +442,7 @@ export default function PrepressPlatesPage() {
         </div>
 
         {/* Right pane: Plate detail + Digital Sorting Form */}
-        <div>
+        <div className="plate-detail-pane">
           {!selectedPlateId || !plate ? (
             <div className="panel empty-state">
               <div className="empty-mark"><Layers size={25} /></div>
@@ -453,7 +450,7 @@ export default function PrepressPlatesPage() {
               <p>أو أنشئ بليتاً جديداً وأضف إليه منتجات متوافقة من مكتبة المنتجات والملفات الجاهزة للفرز.</p>
             </div>
           ) : (
-            <div style={{ display: "grid", gap: 16 }}>
+            <div className="plate-detail-stack">
               {/* Header & Status Actions */}
               <div className="panel">
                 <div className="inline" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
@@ -728,7 +725,7 @@ export default function PrepressPlatesPage() {
               {/* Digital Sorting Form */}
               <form className="panel" onSubmit={(e) => void handleSaveSortingForm(e)}>
                 <h3 style={{ marginTop: 0 }}>نموذج الفرز الرقمي</h3>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
+                <div className="plate-form-grid">
                   <div>
                     <label>اسم ملف الفرز</label>
                     <input
