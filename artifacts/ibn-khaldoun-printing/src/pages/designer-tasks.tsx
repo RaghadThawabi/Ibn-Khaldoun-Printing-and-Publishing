@@ -50,7 +50,46 @@ export default function DesignerTasksPage() {
     {tasks.isLoading ? <div className="designer-table-skeleton" aria-label="جارٍ تحميل المهام">{[0,1,2,3].map(row => <div className="designer-skeleton-row" key={row}><i/><i/><i/><i/></div>)}</div>
       : tasks.isError ? <section className="panel designer-task-empty" role="alert"><ClipboardCheck size={25}/><h3>تعذّر تحميل المهام</h3><p>تحقق من الاتصال ثم أعد المحاولة.</p><button className="btn btn-outline" onClick={() => void tasks.refetch()}>إعادة المحاولة</button></section>
       : !visible.length ? <section className="panel designer-task-empty"><ClipboardCheck size={25}/><h3>{search || status || lifecycle !== 'all' || priority || due ? 'لا توجد مهام مطابقة' : 'لا توجد مهام تصميم مسندة'}</h3><p>ستظهر هنا المنتجات التي تم إسناد تصميمها إليك.</p></section>
-      : <div className="designer-table-frame"><table className="designer-tasks-table">
+      : <>
+        <div className="designer-task-mobile-list" aria-label="قائمة المهام على الهاتف">
+          {visible.map(task => <article className={`designer-task-mobile-card${task.taskStatus === 'paused' ? ' is-paused' : ''}`} key={task.itemId} data-testid={`card-designer-task-${task.itemId}`}>
+            <div className="designer-task-mobile-head">
+              <div className="designer-task-mobile-order-group">
+                <Link className="designer-task-mobile-order" href={`/designer-tasks/${task.itemId}`} data-testid={`mobile-link-task-details-${task.itemId}`}>
+                  {task.orderNumber}<ArrowLeft size={14} aria-hidden="true"/>
+                </Link>
+                <span className="designer-task-mobile-customer">{task.customerName}</span>
+              </div>
+              {task.taskStatus === 'paused' && <span className="paused-task-badge"><PauseCircle size={13}/>متوقفة مؤقتاً</span>}
+            </div>
+            <div className="designer-task-mobile-product">
+              <strong>{task.productName}</strong>
+              <small>{task.designType === 'new_design' ? 'تصميم جديد' : task.designType === 'modification' ? 'تعديل تصميم' : task.designType === 'ready_to_print' ? 'جاهز للطباعة' : task.designRequired ? 'تصميم مطلوب' : 'لا يتطلب تصميماً'}</small>
+            </div>
+            <dl className="designer-task-mobile-meta">
+              <div>
+                <dt>الفرع والكمية</dt>
+                <dd><strong>{task.branchName}</strong><span>{task.quantity} {task.unit || 'قطعة'}</span></dd>
+              </div>
+              <div>
+                <dt>حالة التصميم</dt>
+                <dd><span className={`badge ${task.taskStatus === 'paused' ? 'badge-warn' : ''}`}>{displayStageStatus(designStatusLabels, task.designStatus)}</span></dd>
+              </div>
+              <div>
+                <dt>الأولوية</dt>
+                <dd><span className={`task-priority task-priority-${task.assignmentPriority}`}>{priorities[task.assignmentPriority] || task.assignmentPriority}</span></dd>
+              </div>
+              <div>
+                <dt>الموعد المطلوب</dt>
+                <dd>{task.assignmentDueDate ? new Intl.DateTimeFormat('ar', { dateStyle: 'medium' }).format(new Date(task.assignmentDueDate)) : <span className="muted-cell">دون موعد</span>}</dd>
+              </div>
+            </dl>
+            <Link className="designer-task-mobile-details" href={`/designer-tasks/${task.itemId}`} aria-label={`فتح تفاصيل مهمة ${task.orderNumber}`} data-testid={`mobile-task-details-action-${task.itemId}`}>
+              التفاصيل<ArrowLeft size={15} aria-hidden="true"/>
+            </Link>
+          </article>)}
+        </div>
+        <div className="designer-table-frame"><table className="designer-tasks-table">
         <thead><tr><th>الطلب / العميل</th><th>المنتج</th><th>الفرع والكمية</th><th>الموعد</th><th>الأولوية</th><th>حالة التصميم</th><th><span className="sr-only">التفاصيل</span></th></tr></thead>
         <tbody>{visible.map(task => <tr key={task.itemId} className={task.taskStatus === 'paused' ? 'is-paused' : ''} data-testid={`row-designer-task-${task.itemId}`}>
           <td><Link className="designer-table-order" href={`/designer-tasks/${task.itemId}`} data-testid={`link-task-details-${task.itemId}`}>{task.orderNumber}<ArrowLeft size={14}/></Link><span className="designer-table-customer">{task.customerName}</span>{task.taskStatus === 'paused' && <span className="paused-task-badge"><PauseCircle size={13}/>متوقفة مؤقتاً</span>}</td>
@@ -61,6 +100,7 @@ export default function DesignerTasksPage() {
           <td><span className={`badge ${task.taskStatus === 'paused' ? 'badge-warn' : ''}`}>{displayStageStatus(designStatusLabels, task.designStatus)}</span></td>
           <td><Link className="designer-open-link" href={`/designer-tasks/${task.itemId}`} aria-label={`فتح مهمة ${task.orderNumber}`}>التفاصيل<ArrowLeft size={15}/></Link></td>
         </tr>)}</tbody>
-      </table></div>}
+        </table></div>
+      </>}
   </div>;
 }

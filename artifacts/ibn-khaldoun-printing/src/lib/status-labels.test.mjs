@@ -18,15 +18,27 @@ test("designer Design Status dropdown contains exactly the four confirmed option
   assert.ok(!designerDesignStatusKeys.includes("requires_revision"));
 });
 
-test("designer task list is compact and links into the dedicated task details page", () => {
+test("designer task list has mobile cards and preserves the desktop table and details route", () => {
   const source = fs.readFileSync(
     new URL("../pages/designer-tasks.tsx", import.meta.url),
     "utf8",
   );
+  const css = fs.readFileSync(new URL("../index.css", import.meta.url), "utf8");
   assert.ok(source.includes("designer-tasks-table"));
+  assert.ok(source.includes('className="designer-task-mobile-list"'));
+  assert.ok(source.includes("designer-task-mobile-card"));
   assert.ok(source.includes("link-task-details-"));
+  assert.ok(source.includes("mobile-link-task-details-"));
   assert.ok(source.includes("task.taskStatus === 'paused'"));
-  assert.ok(!source.includes("className=\"designer-task-card\""));
+  assert.ok(source.includes("task.productName"));
+  assert.ok(source.includes("task.customerName"));
+  assert.ok(source.includes("task.branchName"));
+  assert.ok(source.includes("task.quantity"));
+  assert.ok(source.includes("task.assignmentPriority"));
+  assert.ok(source.includes("task.assignmentDueDate"));
+  assert.ok(source.includes("displayStageStatus(designStatusLabels, task.designStatus)"));
+  assert.ok(source.includes("<th>الطلب / العميل</th><th>المنتج</th><th>الفرع والكمية</th><th>الموعد</th><th>الأولوية</th><th>حالة التصميم</th>"));
+  assert.ok(css.includes("@media(max-width:700px){.designer-task-mobile-list{display:grid;gap:10px}.designer-tasks-page .designer-table-frame{display:none}}"));
   assert.ok(!source.includes("<DesignerWorkflowPanel"));
 });
 
