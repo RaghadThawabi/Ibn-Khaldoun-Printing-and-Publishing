@@ -489,7 +489,38 @@ router.patch(
             .limit(1))[0] ?? null
         : null;
       await tx.update(orderItems).set(update).where(eq(orderItems.id, current.id));
+      let orderAutoCancelled = false;
       if (updates.status === "cancelled" && current.status !== "cancelled") {
+        const [remainingActiveItem] = await tx
+          .select({ id: orderItems.id })
+          .from(orderItems)
+          .where(and(
+            eq(orderItems.orderId, order.id),
+            notInArray(orderItems.status, ["cancelled", "delivered"]),
+          ))
+          .limit(1);
+        if (!remainingActiveItem) {
+          const cancellationReason = updates.cancellationReason?.trim() || null;
+          const statusTransition = workflowStatusTransition(
+            "orderStatusOverride",
+            lockedOrder.statusOverride,
+            "cancelled",
+          );
+          await tx.update(orders)
+            .set({
+              statusOverride: "cancelled",
+              statusReason: cancellationReason,
+              updatedAt: new Date(),
+            })
+            .where(eq(orders.id, order.id));
+          await tx.insert(orderActivity).values({
+            orderId: order.id,
+            actorUserId: actor.id,
+            action: "order_cancelled",
+            summary: `تم إلغاء الطلب ${order.orderNumber} تلقائياً بعد إلغاء جميع المنتجات النشطة؛ ${statusTransition}${cancellationReason ? `؛ السبب: ${cancellationReason}` : ""}.`,
+          });
+          orderAutoCancelled = true;
+        }
         const openTasks = await tx
           .select()
           .from(designerTasks)
@@ -524,8 +555,10 @@ router.patch(
             actorUserId: actor.id,
             itemId: current.id,
             taskId: latestTaskForDesigner?.id ?? null,
-            kind: "task_cancelled",
-            message: `تم إلغاء المنتج «${current.productName}» في الطلب ${order.orderNumber}.${updates.cancellationReason?.trim() ? ` السبب: ${updates.cancellationReason.trim()}` : ""}`,
+            kind: orderAutoCancelled ? "order_cancelled" : "task_cancelled",
+            message: orderAutoCancelled
+              ? `تم إلغاء الطلب ${order.orderNumber} تلقائياً بعد إلغاء جميع المنتجات النشطة؛ المنتج الأخير «${current.productName}».${updates.cancellationReason?.trim() ? ` السبب: ${updates.cancellationReason.trim()}` : ""}`
+              : `تم إلغاء المنتج «${current.productName}» في الطلب ${order.orderNumber}.${updates.cancellationReason?.trim() ? ` السبب: ${updates.cancellationReason.trim()}` : ""}`,
           }, req.log);
           pushNotificationIds.push(notification.id);
         }

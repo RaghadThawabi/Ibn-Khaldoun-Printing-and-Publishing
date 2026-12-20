@@ -1626,11 +1626,29 @@ test("designer workflow API authorization, isolation, and approval contracts", a
       });
       assert.equal(cancelled.status, 200, JSON.stringify(cancelled.data));
       assert.equal((await readItem(item.id)).status, "cancelled");
+      const singleItemOrder = await request(fixture.users.managerA.id, "GET", `/orders/${order.id}`);
+      assert.equal(singleItemOrder.status, 200);
+      assert.equal(singleItemOrder.data.orderExceptionStatus, "cancelled");
+      assert.equal(singleItemOrder.data.cancellationReason, "isolated test cancellation");
+      assert.ok(singleItemOrder.data.cancelledAt);
+      const activeOrders = await request(fixture.users.managerA.id, "GET", "/orders");
+      const cancelledOrders = await request(
+        fixture.users.managerA.id,
+        "GET",
+        "/orders?orderExceptionStatus=cancelled",
+      );
+      assert.equal(activeOrders.data.some((entry) => entry.id === order.id), false);
+      assert.ok(cancelledOrders.data.some((entry) => entry.id === order.id));
       const activity = await db.select().from(schema.orderActivity)
         .where(eq(schema.orderActivity.orderId, order.id));
       assert.ok(activity.some((event) =>
         event.action === "item_cancelled" &&
         event.summary.includes("حالة المنتج من «جديد» إلى «ملغي»") &&
+        event.summary.includes("isolated test cancellation") &&
+        event.actorUserId === fixture.users.managerA.id,
+      ));
+      assert.ok(activity.some((event) =>
+        event.action === "order_cancelled" &&
         event.summary.includes("isolated test cancellation") &&
         event.actorUserId === fixture.users.managerA.id,
       ));
@@ -2449,6 +2467,13 @@ test("order-level cancellation workflow across orders, designer tasks, and notif
         status: "new",
         designStatus: "waiting",
       }).returning();
+      const [deliveredItem] = await db.insert(schema.orderItems).values({
+        orderId: multiOrder.id,
+        productName: "Historical Delivered Product",
+        quantity: "1",
+        designRequired: false,
+        status: "delivered",
+      }).returning();
       const item1Task = await request(designerA.id, "POST", `/order-items/${item1.id}/tasks`);
       assert.equal(item1Task.status, 201);
       const item2Task = await request(designerA.id, "POST", `/order-items/${item2.id}/tasks`);
@@ -2506,6 +2531,81 @@ test("order-level cancellation workflow across orders, designer tasks, and notif
         })).status,
         409,
       );
+
+      // Cancelling the last active product auto-cancels the order, while delivered history remains intact.
+      const cancelLastActive = await request(admin.id, "PATCH", `/order-items/${item2.id}`, {
+        status: "cancelled",
+        cancellationReason: "إلغاء آخر منتج نشط",
+      });
+      assert.equal(cancelLastActive.status, 200, JSON.stringify(cancelLastActive.data));
+      const autoCancelledDetail = await request(admin.id, "GET", `/orders/${multiOrder.id}`);
+      assert.equal(autoCancelledDetail.data.orderExceptionStatus, "cancelled");
+      assert.equal(autoCancelledDetail.data.cancellationReason, "إلغاء آخر منتج نشط");
+      assert.ok(autoCancelledDetail.data.cancelledAt);
+      assert.equal((await readItem(deliveredItem.id)).status, "delivered");
+      const activeAfterLastCancel = await request(admin.id, "GET", "/orders");
+      assert.equal(activeAfterLastCancel.data.some((o) => o.id === multiOrder.id), false);
+      const cancelledAfterLastCancel = await request(
+        admin.id,
+        "GET",
+        "/orders?orderExceptionStatus=cancelled",
+      );
+      assert.ok(cancelledAfterLastCancel.data.some((o) => o.id === multiOrder.id));
+
+      const productCancellationNotifications = await db
+        .select()
+        .from(schema.appNotifications)
+        .where(and(
+          inArray(schema.appNotifications.itemId, [item1.id, item2.id]),
+          inArray(schema.appNotifications.kind, ["task_cancelled", "order_cancelled"]),
+        ));
+      assert.equal(
+        productCancellationNotifications.filter((entry) => entry.itemId === item1.id).length,
+        1,
+      );
+      assert.equal(
+        productCancellationNotifications.find((entry) => entry.itemId === item1.id)?.kind,
+        "task_cancelled",
+      );
+      assert.equal(
+        productCancellationNotifications.filter((entry) => entry.itemId === item2.id).length,
+        1,
+      );
+      assert.equal(
+        productCancellationNotifications.find((entry) => entry.itemId === item2.id)?.kind,
+        "order_cancelled",
+      );
+      const cancellationEventsBeforeRepeat = await db
+        .select()
+        .from(schema.orderActivity)
+        .where(and(
+          eq(schema.orderActivity.orderId, multiOrder.id),
+          inArray(schema.orderActivity.action, ["item_cancelled", "order_cancelled"]),
+        ));
+      assert.equal(cancellationEventsBeforeRepeat.filter((event) => event.action === "item_cancelled").length, 2);
+      assert.equal(cancellationEventsBeforeRepeat.filter((event) => event.action === "order_cancelled").length, 1);
+
+      const repeatedProductCancellation = await request(admin.id, "PATCH", `/order-items/${item2.id}`, {
+        status: "cancelled",
+        cancellationReason: "إلغاء آخر منتج نشط",
+      });
+      assert.equal(repeatedProductCancellation.status, 409);
+      const notificationsAfterRepeat = await db
+        .select()
+        .from(schema.appNotifications)
+        .where(and(
+          inArray(schema.appNotifications.itemId, [item1.id, item2.id]),
+          inArray(schema.appNotifications.kind, ["task_cancelled", "order_cancelled"]),
+        ));
+      const cancellationEventsAfterRepeat = await db
+        .select()
+        .from(schema.orderActivity)
+        .where(and(
+          eq(schema.orderActivity.orderId, multiOrder.id),
+          inArray(schema.orderActivity.action, ["item_cancelled", "order_cancelled"]),
+        ));
+      assert.equal(notificationsAfterRepeat.length, productCancellationNotifications.length);
+      assert.equal(cancellationEventsAfterRepeat.length, cancellationEventsBeforeRepeat.length);
     }),
   );
 });
