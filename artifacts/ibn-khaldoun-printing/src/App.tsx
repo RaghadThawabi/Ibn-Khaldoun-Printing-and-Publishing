@@ -772,11 +772,39 @@ function Orders() {
       </div>
       <div style={{ position: 'relative', flex: 1, minWidth: 220 }}><Search size={18} style={{ position: 'absolute', right: 13, top: 14, color: '#758480' }} /><input className="input" style={{ paddingRight: 40 }} placeholder="رقم الطلب أو العميل" value={search} onChange={e => setSearch(e.target.value)} data-testid="input-search-orders" /></div><select className="select" style={{ maxWidth: 280 }} value={workflowStatus} onChange={e => setWorkflowStatus(e.target.value)} data-testid="select-order-status"><option value="">كل حالات المنتجات</option>{Object.entries(productWorkflowLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select>
     </div>
-    {q.isLoading ? <Busy /> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : !q.data?.length ? <div className="panel"><Empty title={showCancelled ? 'لا توجد طلبات ملغاة' : search || workflowStatus ? 'لا توجد نتائج مطابقة' : 'لا توجد طلبات حتى الآن'} detail={showCancelled ? 'ستظهر هنا الطلبات الملغاة للمراجعة التاريخية.' : search || workflowStatus ? 'جرّب تغيير كلمات البحث أو حالة المنتج.' : 'سيظهر هنا كل طلب جديد يتم تسجيله في النظام.'} action={canCreateOrder && !showCancelled && !search && !workflowStatus ? <Link href="/orders/new" className="btn btn-primary">إنشاء طلب</Link> : undefined} /></div> :
-      <div className="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>حالة المنتجات</th><th>المصمم</th><th>المسؤول</th><th>الموعد المطلوب</th>{showCancelled && <><th>تاريخ الإلغاء</th><th>سبب الإلغاء</th></>}</tr></thead><tbody>{q.data.map(o => {
-        const assignedDesigners = [...new Set(o.workflowItems.map(item => item.designerName?.trim()).filter(Boolean))];
-        return <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}{o.orderExceptionStatus !== 'none' && <div><span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span></div>}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><div className="workflow-product-list">{o.workflowItems.map(item => <div className="workflow-product-row" key={item.id}><span>{item.productName}</span><ProductWorkflowBadge status={item.workflowStatus} /></div>)}{!o.workflowItems.length && <span className="board-no-products">لا توجد منتجات.</span>}</div></td><td>{assignedDesigners.length ? assignedDesigners.join('، ') : 'غير معيّن'}</td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td>{showCancelled && <><td>{o.cancelledAt ? niceDate(o.cancelledAt) : '—'}</td><td>{o.cancellationReason || '—'}</td></>}</tr>;
-      })}</tbody></table></div>}
+     {q.isLoading ? <Busy /> : q.isError ? <ErrorBox retry={() => void q.refetch()} /> : !q.data?.length ? <div className="panel"><Empty title={showCancelled ? 'لا توجد طلبات ملغاة' : search || workflowStatus ? 'لا توجد نتائج مطابقة' : 'لا توجد طلبات حتى الآن'} detail={showCancelled ? 'ستظهر هنا الطلبات الملغاة للمراجعة التاريخية.' : search || workflowStatus ? 'جرّب تغيير كلمات البحث أو حالة المنتج.' : 'سيظهر هنا كل طلب جديد يتم تسجيله في النظام.'} action={canCreateOrder && !showCancelled && !search && !workflowStatus ? <Link href="/orders/new" className="btn btn-primary">إنشاء طلب</Link> : undefined} /></div> : <>
+       {!showCancelled && <div className="orders-mobile-list" aria-label="الطلبات">
+         {q.data.map(o => <Link key={o.id} href={`/orders/${o.id}`} className="orders-mobile-card" data-testid={`mobile-order-${o.id}`}>
+           <dl className="orders-mobile-field orders-mobile-order-field">
+             <dt>الطلب / العميل</dt>
+             <dd>
+               <strong>{o.orderNumber}</strong>
+               <span>{o.customer.name}</span>
+               {o.orderExceptionStatus !== 'none' && <span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span>}
+             </dd>
+           </dl>
+           <dl className="orders-mobile-field">
+             <dt>الفرع / المنتجات</dt>
+             <dd>
+               <strong>{o.branch.name}</strong>
+               <ul>{o.workflowItems.map(item => <li key={item.id}>{item.productName}</li>)}</ul>
+               {!o.workflowItems.length && <span className="board-no-products">لا توجد منتجات.</span>}
+             </dd>
+           </dl>
+           <dl className="orders-mobile-field">
+             <dt>حالة المنتجات</dt>
+             <dd className="orders-mobile-statuses">
+               {o.workflowItems.map(item => <ProductWorkflowBadge key={item.id} status={item.workflowStatus} />)}
+               {!o.workflowItems.length && <span className="board-no-products">—</span>}
+             </dd>
+           </dl>
+         </Link>)}
+       </div>}
+       <div className={`table-wrap orders-desktop-table-wrap ${showCancelled ? 'orders-cancelled-table-wrap' : 'orders-active-table-wrap'}`}><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>حالة المنتجات</th><th>المصمم</th><th>المسؤول</th><th>الموعد المطلوب</th>{showCancelled && <><th>تاريخ الإلغاء</th><th>سبب الإلغاء</th></>}</tr></thead><tbody>{q.data.map(o => {
+         const assignedDesigners = [...new Set(o.workflowItems.map(item => item.designerName?.trim()).filter(Boolean))];
+         return <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}{o.orderExceptionStatus !== 'none' && <div><span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span></div>}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><div className="workflow-product-list">{o.workflowItems.map(item => <div className="workflow-product-row" key={item.id}><span>{item.productName}</span><ProductWorkflowBadge status={item.workflowStatus} /></div>)}{!o.workflowItems.length && <span className="board-no-products">لا توجد منتجات.</span>}</div></td><td>{assignedDesigners.length ? assignedDesigners.join('، ') : 'غير معيّن'}</td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td>{showCancelled && <><td>{o.cancelledAt ? niceDate(o.cancelledAt) : '—'}</td><td>{o.cancellationReason || '—'}</td></>}</tr>;
+       })}</tbody></table></div>
+     </>}
   </>;
 }
 type ItemDraft = { productName: string; quantity: string; unit: string; specifications: string; dimensions: string; material: string; requiresSorting: boolean; printerType: string; templateType: string; designType: 'new_design' | 'modification' | 'ready_to_print' | ''; designBrief: string; customerRequirements: string; designInternalNotes: string; requiredCapabilityIds: number[]; designerUserId: string; files: File[] };

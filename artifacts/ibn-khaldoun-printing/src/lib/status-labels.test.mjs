@@ -88,6 +88,33 @@ test("mobile plate cards preserve grouped-product data, source downloads, and re
   assert.ok(css.includes(".prepress-plate-layout{grid-template-columns:minmax(0,1fr)"));
 });
 
+test("mobile active orders combine primary fields while retaining the unchanged desktop table", () => {
+  const app = fs.readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const css = fs.readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  const orders = app.slice(app.indexOf("function Orders()"), app.indexOf("type ItemDraft"));
+  assert.ok(orders.includes("{!showCancelled && <div className=\"orders-mobile-list\""));
+  assert.ok(orders.includes('href={`/orders/${o.id}`} className="orders-mobile-card"'));
+  assert.ok(orders.includes("<ProductWorkflowBadge key={item.id} status={item.workflowStatus} />"));
+  assert.ok(orders.includes("className={`table-wrap orders-desktop-table-wrap"));
+  assert.ok(orders.includes("orders-cancelled-table-wrap"));
+  for (const label of [
+    "الطلب / العميل",
+    "الفرع / المنتجات",
+    "حالة المنتجات",
+  ]) assert.ok(orders.includes(`<dt>${label}</dt>`), `mobile orders must show ${label}`);
+  for (const label of [
+    "رقم الطلب",
+    "العميل",
+    "الفرع",
+    "حالة المنتجات",
+    "المصمم",
+    "المسؤول",
+    "الموعد المطلوب",
+  ]) assert.ok(orders.includes(`<th>${label}</th>`), `desktop orders table must retain ${label}`);
+  assert.ok(css.includes("@media(max-width:700px){\n  .orders-active-table-wrap{display:none}"));
+  assert.ok(css.includes("@media(max-width:359px){\n  .orders-mobile-card{grid-template-columns:repeat(2,minmax(0,1fr))"));
+});
+
 test("designer dashboard places معادة للتعديل before بانتظار موافقة الإدارة", () => {
   const source = fs.readFileSync(
     new URL("../components/designer-dashboard.tsx", import.meta.url),
