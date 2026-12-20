@@ -598,7 +598,7 @@ export default function PrepressPlatesPage() {
                     لم تُضف أي منتجات بعد. انتقل إلى مكتبة المنتجات والملفات الجاهزة للفرز لاختيار منتجات متوافقة بنفس الخامة ({plate.materialName}).
                   </p>
                 ) : (
-                  <div className="table-wrap">
+                  <div className="table-wrap plate-items-table-wrap">
                     <table>
                       <thead>
                         <tr>
@@ -655,6 +655,72 @@ export default function PrepressPlatesPage() {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                )}
+                {!!plate.items.length && (
+                  <div className="plate-items-mobile" data-testid="plate-items-mobile-list">
+                    {plate.items.map((item) => (
+                      <article
+                        className="plate-item-card"
+                        key={item.plateItemId}
+                        data-testid={`plate-item-card-${item.orderItemId}`}
+                      >
+                        <h4 className="plate-item-title">{item.productName}</h4>
+                        <dl className="plate-item-fields">
+                          <div className="plate-item-field">
+                            <dt>الطلب / العميل</dt>
+                            <dd>
+                              <Link href={`/orders/${item.orderId}`} className="plate-item-order-link">
+                                {item.orderNumber}
+                              </Link>
+                              <span>{item.customerName}</span>
+                            </dd>
+                          </div>
+                          <div className="plate-item-field">
+                            <dt>المصمم الأصلي</dt>
+                            <dd>{item.originalDesignerName}</dd>
+                          </div>
+                          <div className="plate-item-field">
+                            <dt>الكمية</dt>
+                            <dd>{item.quantity} {item.unit || ""}</dd>
+                          </div>
+                          <div className="plate-item-field">
+                            <dt>الخامة</dt>
+                            <dd>{item.material || "—"}</dd>
+                          </div>
+                          <div className="plate-item-field plate-item-source">
+                            <dt>ملف المصدر</dt>
+                            <dd>
+                              <a
+                                href={storageDownloadUrl(item.objectPath)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="btn btn-outline plate-item-download"
+                                aria-label={`تنزيل ملف المصدر ${item.fileName}`}
+                                title={item.fileName}
+                              >
+                                <ArrowDownToLine size={15} aria-hidden="true" />
+                                <span>{item.fileName}</span>
+                              </a>
+                            </dd>
+                          </div>
+                        </dl>
+                        {plate.status === "preparing" && canEditCurrentPlate && (
+                          <div className="plate-item-actions">
+                            <button
+                              type="button"
+                              className="btn btn-quiet"
+                              disabled={busy}
+                              onClick={() => void handleRemoveItem(item.orderItemId)}
+                              data-testid={`button-remove-plate-item-mobile-${item.orderItemId}`}
+                            >
+                              <Trash2 size={15} aria-hidden="true" />
+                              إزالة
+                            </button>
+                          </div>
+                        )}
+                      </article>
+                    ))}
                   </div>
                 )}
               </div>

@@ -51,15 +51,41 @@ test("designer sidebar navigation has the exact five items in order for designer
 test("mobile navigation preserves role-allowed links and closes with selection, outside click, and Escape", () => {
   const app = fs.readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   const css = fs.readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  const topbarStart = app.indexOf('<header className="topbar">');
+  const topbarEnd = app.indexOf("</header>", topbarStart);
   assert.ok(app.includes("const mobileNavigation = role === 'designer'"));
   assert.ok(app.includes("visibleNavigation.map(([href, label, Icon])"));
   assert.ok(app.includes("role === 'admin' ? [['/designer-tasks/archive'"));
+  assert.ok(app.slice(topbarStart, topbarEnd).includes('className="mobile-navigation"'));
   assert.ok(app.includes("aria-expanded={mobileMenuOpen}"));
   assert.ok(app.includes("event.key === 'Escape'"));
   assert.ok(app.includes("document.addEventListener('pointerdown', closeOnOutsideClick)"));
   assert.ok(app.includes("onClick={() => setMobileMenuOpen(false)}"));
   assert.ok(css.includes(".mobile-navigation-panel"));
   assert.ok(css.includes("overflow-y:auto"));
+  assert.ok(css.includes(".topbar{position:sticky"));
+  assert.ok(!css.includes(".mobile-navigation{display:block;position:fixed"));
+});
+
+test("mobile plate cards preserve grouped-product data, source downloads, and removal action", () => {
+  const page = fs.readFileSync(
+    new URL("../pages/prepress-plates.tsx", import.meta.url),
+    "utf8",
+  );
+  const css = fs.readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  for (const field of [
+    "item.productName",
+    "item.orderNumber",
+    "item.customerName",
+    "item.originalDesignerName",
+    "item.quantity",
+    "item.material",
+    "item.fileName",
+  ]) assert.ok(page.includes(field), `mobile plate cards should retain ${field}`);
+  assert.ok(page.includes("storageDownloadUrl(item.objectPath)"));
+  assert.ok(page.includes("button-remove-plate-item-mobile-"));
+  assert.ok(css.includes("@media(max-width:700px){.plate-items-table-wrap{display:none}.plate-items-mobile{display:grid"));
+  assert.ok(css.includes(".prepress-plate-layout{grid-template-columns:minmax(0,1fr)"));
 });
 
 test("designer dashboard places معادة للتعديل before بانتظار موافقة الإدارة", () => {

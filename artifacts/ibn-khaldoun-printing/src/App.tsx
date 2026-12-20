@@ -341,49 +341,53 @@ function Shell({ children }: { children: ReactNode }) {
     <div className="workspace">
       <header className="topbar">
         <div className="inline" style={{ color: '#60716f', fontSize: 14 }}><span style={{ width: 8, height: 8, borderRadius: 50, background: '#60a08b' }} />مساحة عمل مطبعة ابن خلدون</div>
-        <div className="inline"><NotificationsInbox key={user?.id || 'no-user'} userId={user?.id || ''} role={role} /><span className="topbar-user-name" title={fullName}>{fullName}</span><span className="badge topbar-user-role">{roleNames[user?.role || ''] || user?.role}</span></div>
+        <div className="inline topbar-user-actions">
+          <div className="mobile-navigation" ref={mobileNavigationRef}>
+            <div className="mobile-navigation-panel" id="mobile-primary-navigation" hidden={!mobileMenuOpen}>
+              <div className="mobile-navigation-heading">
+                <strong>التنقل</strong>
+                <span>{roleNames[user?.role || ''] || user?.role}</span>
+              </div>
+              <nav className="mobile-navigation-links" aria-label="التنقل الرئيسي">
+                {mobileNavigation.map(([href, label, Icon]) => {
+                  const isActive = path === href
+                    || (href === '/orders' && path.startsWith('/orders/') && path !== '/orders/board')
+                    || (href === '/customers' && path.startsWith('/customers/'))
+                    || (href === '/designer-tasks' && /^\/designer-tasks\/\d+$/.test(path));
+                  return <Link
+                    href={href}
+                    key={href}
+                    className={`mobile-navigation-link${isActive ? ' active' : ''}`}
+                    aria-current={isActive ? 'page' : undefined}
+                    data-testid={`mobile-nav-${href.slice(1)}`}
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <Icon size={19} aria-hidden="true" />
+                    <span>{label}</span>
+                    {isActive && <span className="mobile-navigation-current">الحالية</span>}
+                  </Link>;
+                })}
+              </nav>
+            </div>
+            <button
+              ref={mobileMenuButtonRef}
+              type="button"
+              className="mobile-navigation-trigger"
+              aria-label={mobileMenuOpen ? 'إغلاق قائمة التنقل' : 'فتح قائمة التنقل'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-primary-navigation"
+              onClick={() => setMobileMenuOpen(open => !open)}
+              data-testid="button-mobile-navigation"
+            >
+              {mobileMenuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
+            </button>
+          </div>
+          <NotificationsInbox key={user?.id || 'no-user'} userId={user?.id || ''} role={role} />
+          <span className="topbar-user-name" title={fullName}>{fullName}</span>
+          <span className="badge topbar-user-role">{roleNames[user?.role || ''] || user?.role}</span>
+        </div>
       </header>
       <main className="page-content">{restrictedPage ? <div className="panel"><Empty title={restrictedTitle} detail={restrictedDetail} /></div> : children}</main>
-    </div>
-    <div className="mobile-navigation" ref={mobileNavigationRef}>
-      <div className="mobile-navigation-panel" id="mobile-primary-navigation" hidden={!mobileMenuOpen}>
-        <div className="mobile-navigation-heading">
-          <strong>التنقل</strong>
-          <span>{roleNames[user?.role || ''] || user?.role}</span>
-        </div>
-        <nav className="mobile-navigation-links" aria-label="التنقل الرئيسي">
-          {mobileNavigation.map(([href, label, Icon]) => {
-            const isActive = path === href
-              || (href === '/orders' && path.startsWith('/orders/') && path !== '/orders/board')
-              || (href === '/customers' && path.startsWith('/customers/'))
-              || (href === '/designer-tasks' && /^\/designer-tasks\/\d+$/.test(path));
-            return <Link
-              href={href}
-              key={href}
-              className={`mobile-navigation-link${isActive ? ' active' : ''}`}
-              aria-current={isActive ? 'page' : undefined}
-              data-testid={`mobile-nav-${href.slice(1)}`}
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              <Icon size={19} aria-hidden="true" />
-              <span>{label}</span>
-              {isActive && <span className="mobile-navigation-current">الحالية</span>}
-            </Link>;
-          })}
-        </nav>
-      </div>
-      <button
-        ref={mobileMenuButtonRef}
-        type="button"
-        className="mobile-navigation-trigger"
-        aria-label={mobileMenuOpen ? 'إغلاق قائمة التنقل' : 'فتح قائمة التنقل'}
-        aria-expanded={mobileMenuOpen}
-        aria-controls="mobile-primary-navigation"
-        onClick={() => setMobileMenuOpen(open => !open)}
-        data-testid="button-mobile-navigation"
-      >
-        {mobileMenuOpen ? <X size={23} aria-hidden="true" /> : <Menu size={23} aria-hidden="true" />}
-      </button>
     </div>
   </div>;
 }
