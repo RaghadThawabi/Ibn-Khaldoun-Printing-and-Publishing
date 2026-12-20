@@ -284,6 +284,7 @@ router.get(
           eq(orderItems.designerUserId, userId),
           inArray(orderItems.designStatus, activeDesignStatuses),
           ne(orderItems.status, "cancelled"),
+          ne(orders.statusOverride, "cancelled"),
         ),
       )
       .orderBy(orders.orderNumber, orderItems.id);
@@ -350,11 +351,13 @@ router.post(
         const unresolvedAssignments = await tx
           .select({ id: orderItems.id })
           .from(orderItems)
+          .innerJoin(orders, eq(orderItems.orderId, orders.id))
           .where(
             and(
               eq(orderItems.designerUserId, target.id),
               inArray(orderItems.designStatus, activeDesignStatuses),
               ne(orderItems.status, "cancelled"),
+              ne(orders.statusOverride, "cancelled"),
             ),
           )
           .limit(1);

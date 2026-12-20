@@ -417,6 +417,10 @@ export async function fetchOrderDetail(orderId: number) {
     sourceDetails: record.order.sourceDetails,
     status: derivedOrderStatus(record.order.statusOverride, serializedItems),
     orderExceptionStatus: record.order.statusOverride,
+    cancellationReason:
+      record.order.statusOverride === "cancelled" ? record.order.statusReason : null,
+    cancelledAt:
+      record.order.statusOverride === "cancelled" ? toIso(record.order.updatedAt) : null,
     responsibleUser: record.order.responsibleUserId
       ? users.get(record.order.responsibleUserId) ?? null
       : null,

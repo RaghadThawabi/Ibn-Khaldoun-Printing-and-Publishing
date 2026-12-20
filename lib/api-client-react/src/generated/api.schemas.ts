@@ -1364,6 +1364,7 @@ export type ListOrdersParams = {
 search?: string;
 branchId?: number;
 status?: OrderStatus;
+orderExceptionStatus?: OrderExceptionStatus;
 workflowStatus?: ProductWorkflowStatus;
 source?: OrderSource;
 assignedUserId?: string;

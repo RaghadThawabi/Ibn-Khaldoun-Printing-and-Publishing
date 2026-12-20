@@ -126,6 +126,8 @@ router.get(
           source: order.source,
           status: order.status,
           orderExceptionStatus: order.orderExceptionStatus,
+          cancellationReason: order.cancellationReason,
+          cancelledAt: order.cancelledAt,
           responsibleUser: order.responsibleUser,
           requestedDeliveryDate: order.requestedDeliveryDate,
           itemCount: order.itemCount,

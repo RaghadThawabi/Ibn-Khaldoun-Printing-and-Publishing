@@ -146,6 +146,7 @@ export async function recommendDesignersForItem(itemId: number) {
         and(
           inArray(orderItems.designerUserId, eligibleIds),
           ne(orderItems.status, "cancelled"),
+          ne(orders.statusOverride, "cancelled"),
         ),
       ),
   ]);

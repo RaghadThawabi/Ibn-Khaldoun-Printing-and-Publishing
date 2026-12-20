@@ -797,6 +797,7 @@ export const ListOrdersQueryParams = zod.object({
   "search": zod.coerce.string().optional(),
   "branchId": zod.coerce.number().int().optional(),
   "status": zod.enum(['new', 'in_progress', 'partially_ready', 'ready', 'partially_delivered', 'completed', 'on_hold', 'cancelled']).optional(),
+  "orderExceptionStatus": zod.enum(['none', 'on_hold', 'cancelled']).optional(),
   "workflowStatus": zod.enum(['new', 'awaiting_design', 'in_design', 'design_paused', 'needs_revision', 'customer_changes_requested', 'awaiting_customer_approval', 'customer_approved_awaiting_submission', 'awaiting_management_approval', 'management_changes_requested', 'awaiting_sorting', 'preparing_plate', 'ready_for_printing', 'on_hold', 'cancelled', 'outside_confirmed_scope']).optional(),
   "source": zod.enum(['whatsapp', 'messenger', 'phone', 'manager_phone', 'in_person', 'internal', 'other']).optional(),
   "assignedUserId": zod.coerce.string().optional(),

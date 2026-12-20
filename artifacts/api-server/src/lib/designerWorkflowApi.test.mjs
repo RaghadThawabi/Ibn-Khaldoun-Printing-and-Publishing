@@ -339,24 +339,29 @@ async function createFixture() {
   async function cleanup() {
     await db.transaction(async (tx) => {
       const userIds = Object.values(users).map((user) => user.id);
-      const requests = itemIds.length
+      const orderItemRows = orderIds.length
+        ? await tx.select({ id: schema.orderItems.id }).from(schema.orderItems)
+            .where(inArray(schema.orderItems.orderId, orderIds))
+        : [];
+      const allItemIds = [...new Set([...itemIds, ...orderItemRows.map(({ id }) => id)])];
+      const requests = allItemIds.length
         ? await tx.select({ id: schema.designerRequests.id }).from(schema.designerRequests)
-            .where(inArray(schema.designerRequests.itemId, itemIds))
+            .where(inArray(schema.designerRequests.itemId, allItemIds))
         : [];
-      const revisions = itemIds.length
+      const revisions = allItemIds.length
         ? await tx.select({ id: schema.designRevisions.id }).from(schema.designRevisions)
-            .where(inArray(schema.designRevisions.itemId, itemIds))
+            .where(inArray(schema.designRevisions.itemId, allItemIds))
         : [];
-      const taskRows = itemIds.length
+      const taskRows = allItemIds.length
         ? await tx.select({ id: schema.designerTasks.id }).from(schema.designerTasks)
-            .where(inArray(schema.designerTasks.itemId, itemIds))
+            .where(inArray(schema.designerTasks.itemId, allItemIds))
         : [];
 
       const notificationFilters = [
         inArray(schema.appNotifications.recipientUserId, userIds),
         inArray(schema.appNotifications.actorUserId, userIds),
       ];
-      if (itemIds.length) notificationFilters.push(inArray(schema.appNotifications.itemId, itemIds));
+      if (allItemIds.length) notificationFilters.push(inArray(schema.appNotifications.itemId, allItemIds));
       await tx.delete(schema.appNotifications).where(or(...notificationFilters));
       if (orderIds.length) {
         await tx.delete(schema.orderActivity).where(inArray(schema.orderActivity.orderId, orderIds));
@@ -1246,9 +1251,13 @@ test("designer workflow API authorization, isolation, and approval contracts", a
         `/orders/${order.id}/activity`,
       );
       const exceptionEvents = activity.data.filter(
-        (event) => event.action === "order_exception_status_changed",
+        (event) =>
+          event.action === "order_exception_status_changed" ||
+          event.action === "order_cancelled",
       );
       assert.equal(exceptionEvents.length, 2);
+      assert.equal(exceptionEvents[0].action, "order_exception_status_changed");
+      assert.equal(exceptionEvents[1].action, "order_cancelled");
       assert.match(exceptionEvents[0].summary, /حالة الطلب الاستثنائية من «لا توجد حالة استثنائية» إلى «معلّق»/);
       assert.match(exceptionEvents[1].summary, /حالة الطلب الاستثنائية من «معلّق» إلى «ملغي»/);
       assert.ok(exceptionEvents.every((event) => event.actorName === "receptionA API Test"));
@@ -2147,6 +2156,315 @@ test("employee deactivation and reactivation preserve assignment history", async
       assert.equal((await readItem((await fixture.createItem()).item.id)).designerUserId, activeEmployee.id);
       assert.equal(clerkBannedUserIds.has(activeEmployee.id), false);
       assert.equal(clerkBannedUserIds.has(suspendedEmployee.id), false);
+    }),
+  );
+});
+
+test("order-level cancellation workflow across orders, designer tasks, and notifications", async (t) => {
+  await t.test("cancelling an order removes active tasks, blocks workflow mutations, notifies assigned designers once, and preserves history", () =>
+    withFixture(async (fixture) => {
+      const designerA = fixture.users.designerA;
+      const designerB = fixture.users.designerOtherA;
+      const admin = fixture.users.admin;
+
+      // Create an order with two items assigned to two different designers, plus a second item for designerA to verify deduplication.
+      const { order, item: itemA1 } = await fixture.createItem({
+        designerUserId: designerA.id,
+      });
+      const [itemA2] = await db
+        .insert(schema.orderItems)
+        .values({
+          orderId: order.id,
+          productName: "Second Product for Designer A",
+          quantity: "250",
+          designRequired: true,
+          designType: "new_design",
+          designerUserId: designerA.id,
+          status: "new",
+          designStatus: "waiting",
+        })
+        .returning();
+      const [itemB1] = await db
+        .insert(schema.orderItems)
+        .values({
+          orderId: order.id,
+          productName: "Product for Designer B",
+          quantity: "500",
+          designRequired: true,
+          designType: "new_design",
+          designerUserId: designerB.id,
+          status: "new",
+          designStatus: "waiting",
+        })
+        .returning();
+
+      // Start tasks, upload a revision, record a customer decision, and submit a designer request so history exists before cancellation.
+      const taskA1 = await request(designerA.id, "POST", `/order-items/${itemA1.id}/tasks`);
+      assert.equal(taskA1.status, 201);
+      const taskA2 = await request(designerA.id, "POST", `/order-items/${itemA2.id}/tasks`);
+      assert.equal(taskA2.status, 201);
+      const taskB1 = await request(designerB.id, "POST", `/order-items/${itemB1.id}/tasks`);
+      assert.equal(taskB1.status, 201);
+
+      const revision = await createRevision(fixture, order.id, itemA1.id, designerA.id);
+      const customerDecision = await request(
+        designerA.id,
+        "POST",
+        `/design-revisions/${revision.id}/decisions`,
+        { reviewerType: "customer", outcome: "approved", notes: "موافقة العميل قبل الإلغاء" },
+      );
+      assert.equal(customerDecision.status, 201, JSON.stringify(customerDecision.data));
+
+      const designerReq = await request(
+        designerA.id,
+        "POST",
+        `/order-items/${itemA1.id}/designer-requests`,
+        { requestType: "additional_work", details: "توضيح مقاس قبل الإلغاء" },
+      );
+      assert.equal(designerReq.status, 201, JSON.stringify(designerReq.data));
+
+      // Verify order and tasks are active before cancellation.
+      const activeBefore = await request(admin.id, "GET", "/orders");
+      assert.equal(activeBefore.status, 200);
+      assert.ok(activeBefore.data.some((o) => o.id === order.id));
+      const tasksABefore = await request(designerA.id, "GET", "/designer-tasks");
+      assert.ok(tasksABefore.data.some((row) => row.itemId === itemA1.id));
+      const tasksBBefore = await request(designerB.id, "GET", "/designer-tasks");
+      assert.ok(tasksBBefore.data.some((row) => row.itemId === itemB1.id));
+
+      // Cancel the entire order.
+      const cancelReason = "العميل ألغى الطلب بالكامل";
+      const cancelRes = await request(admin.id, "PATCH", `/orders/${order.id}`, {
+        statusOverride: "cancelled",
+        statusReason: cancelReason,
+      });
+      assert.equal(cancelRes.status, 200, JSON.stringify(cancelRes.data));
+      assert.equal(cancelRes.data.orderExceptionStatus, "cancelled");
+      assert.equal(cancelRes.data.cancellationReason, cancelReason);
+      assert.ok(cancelRes.data.cancelledAt);
+
+      // 1. Active designer tasks must no longer include cancelled order items.
+      const tasksAAfter = await request(designerA.id, "GET", "/designer-tasks");
+      assert.equal(tasksAAfter.status, 200);
+      assert.equal(tasksAAfter.data.some((row) => row.orderId === order.id), false);
+      const tasksBAfter = await request(designerB.id, "GET", "/designer-tasks");
+      assert.equal(tasksBAfter.status, 200);
+      assert.equal(tasksBAfter.data.some((row) => row.orderId === order.id), false);
+
+      // Verify tasks are preserved in DB with status='cancelled' and task cancellation events recorded.
+      const savedTasks = await db
+        .select()
+        .from(schema.designerTasks)
+        .where(inArray(schema.designerTasks.id, [taskA1.data.id, taskA2.data.id, taskB1.data.id]));
+      assert.equal(savedTasks.length, 3);
+      assert.ok(savedTasks.every((row) => row.status === "cancelled"));
+
+      // 2 & 3. Direct API mutations on cancelled order/items/tasks/revisions/requests/uploads are rejected with 409.
+      assert.equal(
+        (await request(designerA.id, "POST", `/designer-tasks/${taskA1.data.id}/transitions`, {
+          status: "in_design",
+        })).status,
+        409,
+      );
+      assert.equal(
+        (await request(designerA.id, "POST", `/order-items/${itemA1.id}/tasks`)).status,
+        409,
+      );
+      assert.equal(
+        (await request(designerA.id, "PATCH", `/order-items/${itemA1.id}`, {
+          designStatus: "under_review",
+        })).status,
+        409,
+      );
+      const extraAttachment = await fixture.createAttachment(order.id, itemA1.id);
+      assert.equal(
+        (await request(designerA.id, "POST", `/order-items/${itemA1.id}/revisions`, {
+          attachmentId: extraAttachment.id,
+          revisionKind: "appearance_change",
+          notes: "should fail",
+        })).status,
+        409,
+      );
+      assert.equal(
+        (await request(admin.id, "POST", `/design-revisions/${revision.id}/decisions`, {
+          reviewerType: "management",
+          outcome: "approved",
+        })).status,
+        409,
+      );
+      assert.equal(
+        (await request(designerA.id, "POST", `/order-items/${itemA1.id}/designer-requests`, {
+          requestType: "modification",
+          details: "should fail",
+        })).status,
+        409,
+      );
+      assert.equal(
+        (await request(admin.id, "POST", `/designer-requests/${designerReq.data.id}/review`, {
+          outcome: "approved",
+        })).status,
+        409,
+      );
+      assert.equal(
+        (await request(designerA.id, "POST", "/storage/uploads/request-url", {
+          orderId: order.id,
+          itemId: itemA1.id,
+          name: "blocked.pdf",
+          size: 128,
+          contentType: "application/pdf",
+        })).status,
+        409,
+      );
+      assert.equal(
+        (await request(admin.id, "PATCH", `/orders/${order.id}`, {
+          notes: "should be read-only",
+        })).status,
+        409,
+      );
+
+      // 4. Reassignment cannot reactivate tasks on cancelled orders, and cancelled order does not block deactivation or count toward active workload.
+      assert.equal(
+        (await request(admin.id, "PATCH", `/order-items/${itemA1.id}`, {
+          designerUserId: fixture.users.designerThirdA.id,
+          reassignmentReason: "attempt reassign cancelled order",
+        })).status,
+        409,
+      );
+      const deactivationAssignments = await request(
+        admin.id,
+        "GET",
+        `/users/${designerA.id}/deactivation-assignments`,
+      );
+      assert.equal(deactivationAssignments.status, 200);
+      assert.equal(
+        deactivationAssignments.data.some((row) => row.orderId === order.id),
+        false,
+      );
+
+      // Check designer workload recommendation on a separate active item does not count the cancelled order's items.
+      const { item: activeProbeItem } = await fixture.createItem({
+        designerUserId: null,
+      });
+      const recRes = await request(
+        admin.id,
+        "GET",
+        `/order-items/${activeProbeItem.id}/designer-recommendations`,
+      );
+      assert.equal(recRes.status, 200);
+      const designerARec = recRes.data.recommendations.find((r) => r.designer.id === designerA.id);
+      assert.ok(designerARec);
+      assert.equal(designerARec.workload.activeTaskCount, 0);
+
+      // 5 & 6. Each assigned designer received exactly one order_cancelled notification with order number and customer name.
+      const notifsA = await request(designerA.id, "GET", "/notifications");
+      const cancelNotifsA = notifsA.data.filter((n) => n.kind === "order_cancelled" && n.orderId === order.id);
+      assert.equal(cancelNotifsA.length, 1);
+      assert.ok(cancelNotifsA[0].message.includes(order.orderNumber));
+      assert.ok(cancelNotifsA[0].message.includes(`${fixture.prefix} customer`));
+
+      const notifsB = await request(designerB.id, "GET", "/notifications");
+      const cancelNotifsB = notifsB.data.filter((n) => n.kind === "order_cancelled" && n.orderId === order.id);
+      assert.equal(cancelNotifsB.length, 1);
+      assert.ok(cancelNotifsB[0].message.includes(order.orderNumber));
+
+      // Idempotent re-cancellation must NOT duplicate notifications or activity events.
+      const idempotentCancel = await request(admin.id, "PATCH", `/orders/${order.id}`, {
+        statusOverride: "cancelled",
+        statusReason: cancelReason,
+      });
+      assert.equal(idempotentCancel.status, 200);
+      const notifsAAfterRepeat = (await request(designerA.id, "GET", "/notifications")).data.filter(
+        (n) => n.kind === "order_cancelled" && n.orderId === order.id,
+      );
+      assert.equal(notifsAAfterRepeat.length, 1);
+
+      // 7 & 8. Cancelled order disappears from active Orders list and appears in Cancelled Orders list.
+      const activeOrdersAfter = await request(admin.id, "GET", "/orders");
+      assert.equal(activeOrdersAfter.status, 200);
+      assert.equal(activeOrdersAfter.data.some((o) => o.id === order.id), false);
+
+      const cancelledOrdersList = await request(
+        admin.id,
+        "GET",
+        "/orders?orderExceptionStatus=cancelled",
+      );
+      assert.equal(cancelledOrdersList.status, 200);
+      const listedCancelled = cancelledOrdersList.data.find((o) => o.id === order.id);
+      assert.ok(listedCancelled);
+      assert.equal(listedCancelled.cancellationReason, cancelReason);
+      assert.ok(listedCancelled.cancelledAt);
+
+      // 9. Historical revisions, decisions, requests, order details, and activity events remain accessible.
+      const detailAfter = await request(admin.id, "GET", `/orders/${order.id}`);
+      assert.equal(detailAfter.status, 200);
+      assert.equal(detailAfter.data.items.length, 3);
+      const revisionsAfter = await request(admin.id, "GET", `/order-items/${itemA1.id}/revisions`);
+      assert.equal(revisionsAfter.status, 200);
+      assert.equal(revisionsAfter.data.length, 1);
+      assert.equal(revisionsAfter.data[0].decisions.length, 1);
+      const requestsAfter = await request(admin.id, "GET", `/order-items/${itemA1.id}/designer-requests`);
+      assert.equal(requestsAfter.status, 200);
+      assert.equal(requestsAfter.data.length, 1);
+      const activityAfter = await request(admin.id, "GET", `/orders/${order.id}/activity`);
+      assert.equal(activityAfter.status, 200);
+      const cancelEvents = activityAfter.data.filter((e) => e.action === "order_cancelled");
+      assert.equal(cancelEvents.length, 1);
+      assert.equal(cancelEvents[0].actorUserId, admin.id);
+      assert.ok(cancelEvents[0].summary.includes(cancelReason));
+    }),
+  );
+
+  await t.test("held orders and individual item cancellation keep existing behavior separate from whole-order cancellation", () =>
+    withFixture(async (fixture) => {
+      const admin = fixture.users.admin;
+      const designerA = fixture.users.designerA;
+
+      // 10. Held order remains in active Orders list and its task stays active (not cancelled).
+      const { order: heldOrder, item: heldItem } = await fixture.createItem({
+        designerUserId: designerA.id,
+      });
+      const heldTask = await request(designerA.id, "POST", `/order-items/${heldItem.id}/tasks`);
+      assert.equal(heldTask.status, 201);
+      const holdRes = await request(admin.id, "PATCH", `/orders/${heldOrder.id}`, {
+        statusOverride: "on_hold",
+        statusReason: "تأجيل مؤقت من العميل",
+      });
+      assert.equal(holdRes.status, 200);
+      const activeOrders = await request(admin.id, "GET", "/orders");
+      assert.ok(activeOrders.data.some((o) => o.id === heldOrder.id));
+      const cancelledOrders = await request(admin.id, "GET", "/orders?orderExceptionStatus=cancelled");
+      assert.equal(cancelledOrders.data.some((o) => o.id === heldOrder.id), false);
+
+      // 11. Individual product cancellation does NOT cancel the entire order.
+      const { order: multiOrder, item: item1 } = await fixture.createItem({
+        designerUserId: designerA.id,
+      });
+      await db.insert(schema.orderItems).values({
+        orderId: multiOrder.id,
+        productName: "Remaining Active Product",
+        quantity: "300",
+        designRequired: true,
+        designType: "new_design",
+        designerUserId: designerA.id,
+        status: "new",
+        designStatus: "waiting",
+      });
+      const cancelItemRes = await request(admin.id, "PATCH", `/order-items/${item1.id}`, {
+        status: "cancelled",
+        cancellationReason: "إلغاء منتج واحد فقط",
+      });
+      assert.equal(cancelItemRes.status, 200, JSON.stringify(cancelItemRes.data));
+      const multiDetail = await request(admin.id, "GET", `/orders/${multiOrder.id}`);
+      assert.equal(multiDetail.status, 200);
+      assert.equal(multiDetail.data.orderExceptionStatus, "none");
+      const activeAfterItemCancel = await request(admin.id, "GET", "/orders");
+      assert.ok(activeAfterItemCancel.data.some((o) => o.id === multiOrder.id));
+      const cancelledAfterItemCancel = await request(
+        admin.id,
+        "GET",
+        "/orders?orderExceptionStatus=cancelled",
+      );
+      assert.equal(cancelledAfterItemCancel.data.some((o) => o.id === multiOrder.id), false);
     }),
   );
 });

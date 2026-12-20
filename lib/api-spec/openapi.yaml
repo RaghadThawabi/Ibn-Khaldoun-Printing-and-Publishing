@@ -656,6 +656,11 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/OrderStatus"
+        - name: orderExceptionStatus
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/OrderExceptionStatus"
         - name: workflowStatus
           in: query
           required: false

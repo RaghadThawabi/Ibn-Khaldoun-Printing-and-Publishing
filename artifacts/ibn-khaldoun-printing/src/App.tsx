@@ -486,8 +486,12 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   const openNotification = async (notification: NonNullable<typeof notifications.data>[number]) => {
     if (!notification.readAt) await read(notification.id);
     setOpen(false);
-    if (notification.kind === 'order_cancelled' && notification.orderId) {
-      setLocation(`/orders/${notification.orderId}`);
+    if (notification.kind === 'order_cancelled') {
+      if (role === 'designer') {
+        setLocation('/designer-tasks');
+      } else if (notification.orderId) {
+        setLocation(`/orders/${notification.orderId}`);
+      }
     } else if (
       role === 'designer' &&
       notification.taskId &&
@@ -525,6 +529,7 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
       <BrowserPushControl />
       {notifications.isLoading ? <p>جارٍ التحميل...</p> : notifications.isError ? <p role="alert">تعذّر تحميل الإشعارات.</p> : !notifications.data?.length ? <p>لا توجد إشعارات.</p> :
         notifications.data.map(notification => <button className={`notification-row ${notification.readAt ? 'is-read' : 'is-unread'}`} type="button" key={notification.id} onClick={() => void openNotification(notification)} data-testid={`button-notification-${notification.id}`}>
+          {notification.kind === 'order_cancelled' && <span className="badge badge-red" style={{ alignSelf: 'flex-start', marginBottom: 4 }}>إلغاء طلب</span>}
           <span className="notification-message">{notification.message}</span>
           <small>{new Intl.DateTimeFormat('ar', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(notification.createdAt))}</small>
           <span className="notification-state">{notification.readAt ? 'مقروءة' : 'جديدة · اضغط لفتحها'}</span>
@@ -1042,8 +1047,8 @@ function OrderDetail() {
     <div className="order-layout">
       <div className="stack order-main-stack">
         {isOrderCancelled && <div className="panel" role="status" data-testid="cancelled-order-readonly">
-          <strong>الطلب ملغي · {niceDateTime(o.updatedAt)}</strong>
-          <p style={{ marginBottom: 0 }}>سبب الإلغاء: {o.statusReason || 'لم يُسجل سبب.'} — التفاصيل التاريخية للعرض فقط.</p>
+          <strong>الطلب ملغي · {niceDateTime(o.cancelledAt || o.updatedAt)}</strong>
+          <p style={{ marginBottom: 0 }}>سبب الإلغاء: {o.cancellationReason || 'لم يُسجل سبب.'} — التفاصيل التاريخية للعرض فقط.</p>
         </div>}
         <section className="panel">
           <div className="inline" style={{ justifyContent: 'space-between', marginBottom: 12 }}>

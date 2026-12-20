@@ -364,6 +364,15 @@ router.post(
       res.status(403).json({ error: "Designers can only change their assigned tasks." });
       return;
     }
+    const record = await itemContext(task.itemId, actor);
+    if (!record) {
+      res.status(404).json({ error: "Task not found." });
+      return;
+    }
+    if (record.order.statusOverride === "cancelled") {
+      res.status(409).json({ error: "This order is cancelled; designer task actions are disabled." });
+      return;
+    }
     if (["paused", "cancelled"].includes(nextStatus) && !body.data.reason?.trim()) {
       res.status(400).json({ error: "A reason is required to pause or cancel a task." });
       return;
@@ -379,15 +388,6 @@ router.post(
         return;
       }
       res.status(400).json({ error: `Transition from ${task.status} to ${nextStatus} is not allowed.` });
-      return;
-    }
-    const record = await itemContext(task.itemId, actor);
-    if (!record) {
-      res.status(404).json({ error: "Task not found." });
-      return;
-    }
-    if (record.order.statusOverride === "cancelled") {
-      res.status(409).json({ error: "This order is cancelled; designer task actions are disabled." });
       return;
     }
     const result = await db.transaction(async (tx) => {
@@ -973,11 +973,12 @@ router.post(
     }
     let task = await latestTask(record.item.id);
     if (!task || task.designerUserId !== actor.id || terminalStatuses.includes(task.status as (typeof terminalStatuses)[number])) {
-      task = await createTask(record.item.id, actor.id, actor.id, record.order.id);
-      if (!task) {
+      const createdTask = await createTask(record.item.id, actor.id, actor.id, record.order.id);
+      if (!createdTask) {
         res.status(409).json({ error: "This order is cancelled; new design tasks are disabled." });
         return;
       }
+      task = createdTask;
     }
     const attachmentIds = [...new Set(body.data.attachmentIds ?? [])];
     const attachedFiles = attachmentIds.length
