@@ -7,6 +7,7 @@
  */
 
 export * from './activityEvent';
+export * from './allNotificationsReadResult';
 export * from './appNotification';
 export * from './appUser';
 export * from './appUserUpdate';

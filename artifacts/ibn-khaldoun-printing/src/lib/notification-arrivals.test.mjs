@@ -9,6 +9,65 @@ import {
   suppressNotificationSoundId,
   trackNotificationArrivals,
 } from "./notification-arrivals.ts";
+import {
+  notificationTitleForUnreadState,
+  updateNotificationFavicon,
+} from "./notification-visuals.ts";
+
+test("notification tab title adds and removes one visual marker without replacing the base title", () => {
+  assert.equal(
+    notificationTitleForUnreadState("Ibn Khaldoun Printing", true),
+    "(●) Ibn Khaldoun Printing",
+  );
+  assert.equal(
+    notificationTitleForUnreadState("(●) Ibn Khaldoun Printing", true),
+    "(●) Ibn Khaldoun Printing",
+  );
+  assert.equal(
+    notificationTitleForUnreadState("(●) Orders · Ibn Khaldoun Printing", false),
+    "Orders · Ibn Khaldoun Printing",
+  );
+});
+
+test("favicon gets an alert badge while unread notifications exist and restores its original URL", () => {
+  const previousDocument = globalThis.document;
+  const previousImage = globalThis.Image;
+  const originalHref = "https://example.test/ibn-khaldoun-logo.png";
+  const link = { href: originalHref, dataset: {} };
+  const drawingCalls = [];
+  globalThis.document = {
+    getElementById: () => link,
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        drawImage: (...args) => drawingCalls.push(["drawImage", ...args]),
+        beginPath: () => drawingCalls.push(["beginPath"]),
+        arc: (...args) => drawingCalls.push(["arc", ...args]),
+        fill: () => drawingCalls.push(["fill"]),
+        stroke: () => drawingCalls.push(["stroke"]),
+      }),
+      toDataURL: () => "data:image/png;base64,alert",
+    }),
+  };
+  globalThis.Image = class {
+    set src(value) {
+      this.source = value;
+      this.onload();
+    }
+  };
+  try {
+    updateNotificationFavicon(true);
+    assert.equal(link.href, "data:image/png;base64,alert");
+    assert.ok(drawingCalls.some(([name]) => name === "drawImage"));
+    assert.ok(drawingCalls.some(([name]) => name === "arc"));
+    updateNotificationFavicon(false);
+    assert.equal(link.href, originalHref);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.Image = previousImage;
+  }
+});
 
 test("initial notification data establishes a baseline without arrivals", () => {
   const result = trackNotificationArrivals(null, [{ id: 1 }, { id: 2 }]);

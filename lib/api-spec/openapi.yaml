@@ -984,6 +984,18 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/AppNotification"
+  /notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      tags: [application]
+      summary: Mark all of the signed-in user's notifications as read
+      responses:
+        "200":
+          description: Number of unread notifications changed to read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AllNotificationsReadResult"
   /notifications/{notificationId}:
     get:
       operationId: getNotification
@@ -2468,6 +2480,13 @@ components:
         createdAt:
           type: string
           format: date-time
+    AllNotificationsReadResult:
+      type: object
+      required: [updatedCount]
+      properties:
+        updatedCount:
+          type: integer
+          minimum: 0
     PushConfigResponse:
       type: object
       required: [enabled, vapidPublicKey]

@@ -1614,6 +1614,18 @@ export const ListNotificationsResponse = zod.array(ListNotificationsResponseItem
 
 
 /**
+ * @summary Mark all of the signed-in user's notifications as read
+ */
+export const markAllNotificationsReadResponseUpdatedCountMin = 0;
+
+
+
+export const MarkAllNotificationsReadResponse = zod.object({
+  "updatedCount": zod.int().min(markAllNotificationsReadResponseUpdatedCountMin)
+})
+
+
+/**
  * @summary Get one recipient-owned notification
  */
 

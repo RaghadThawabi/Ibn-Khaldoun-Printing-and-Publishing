@@ -16,7 +16,7 @@ import {
   useGetOrder, getGetOrderQueryKey, useUpdateOrder, useLinkIncomingReference, useAddOrderAttachment, useUpdateOrderItem,
   getGetDesignerRecommendationsQueryOptions, getGetDesignerRecommendationsQueryKey,
   getListDesignerTasksQueryKey,
-  getListNotificationsQueryKey, useListNotifications, useMarkNotificationRead,
+  getListNotificationsQueryKey, useListNotifications, useMarkNotificationRead, useMarkAllNotificationsRead,
   getGetNotificationQueryKey, useGetNotification,
   useListOrderActivity, getListOrderActivityQueryKey, useRequestUploadUrl, useGetPrivateStorageObject, getGetPrivateStorageObjectQueryKey,
 } from '@workspace/api-client-react';
@@ -51,9 +51,11 @@ import {
   ingestNotificationSnapshot,
   playPendingNotificationSounds,
   suppressNotificationSoundId,
+  trackNotificationArrivals,
   type NotificationSoundState,
 } from '@/lib/notification-arrivals';
 import { consumeSystemAlertIds } from '@/lib/browser-push';
+import { notificationTitleForUnreadState, updateNotificationFavicon } from '@/lib/notification-visuals';
 import { BrowserPushControl } from '@/components/browser-push-control';
 import { designerDesignStatusKeys, designStatusLabels, productionStatusLabels, productStatusLabels, displayStageStatus } from '@/lib/status-labels';
 import '@/index.css';
@@ -323,6 +325,10 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
   const inboxRef = useRef<HTMLDivElement | null>(null);
   const systemAlertIds = useRef<Set<number>>(new Set());
   const handledPushNotificationId = useRef<number | null>(null);
+  const visualDetectedIds = useRef<Set<number> | null>(null);
+  const arrivalTimer = useRef<number | null>(null);
+  const crossTabChannel = useRef<BroadcastChannel | null>(null);
+  const unreadRef = useRef(0);
   const notificationQueryKey = useMemo(
     () => [...getListNotificationsQueryKey(), userId],
     [userId],
@@ -350,8 +356,83 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
     },
   });
   const markRead = useMarkNotificationRead();
+  const markAllRead = useMarkAllNotificationsRead();
   const [open, setOpen] = useState(false);
+  const [newNotificationArrived, setNewNotificationArrived] = useState(false);
   const unread = notifications.data?.filter(notification => !notification.readAt).length || 0;
+  unreadRef.current = unread;
+  useEffect(() => {
+    const syncNotifications = () => {
+      void queryClient.invalidateQueries({ queryKey: notificationQueryKey });
+    };
+    const channelName = `ibn-khaldoun-notifications-${userId}`;
+    const channel = userId && typeof BroadcastChannel !== 'undefined'
+      ? new BroadcastChannel(channelName)
+      : null;
+    crossTabChannel.current = channel;
+    if (channel) {
+      channel.onmessage = event => {
+        if (event.data?.type === 'notification-read-state-changed') syncNotifications();
+      };
+    } else if (userId) {
+      const storageKey = `${channelName}-changed`;
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === storageKey) syncNotifications();
+      };
+      window.addEventListener('storage', onStorage);
+      return () => {
+        window.removeEventListener('storage', onStorage);
+        crossTabChannel.current = null;
+      };
+    }
+    return () => {
+      channel?.close();
+      if (crossTabChannel.current === channel) crossTabChannel.current = null;
+    };
+  }, [queryClient, notificationQueryKey, userId]);
+  useEffect(() => {
+    const titleElement = document.querySelector('title');
+    if (!titleElement) return;
+    const syncTitle = () => {
+      const currentTitle = document.title;
+      const nextTitle = notificationTitleForUnreadState(currentTitle, unreadRef.current > 0);
+      if (currentTitle !== nextTitle) document.title = nextTitle;
+    };
+    const observer = new MutationObserver(syncTitle);
+    observer.observe(titleElement, { childList: true, characterData: true, subtree: true });
+    syncTitle();
+    return () => {
+      observer.disconnect();
+      const currentTitle = document.title;
+      const restoredTitle = notificationTitleForUnreadState(currentTitle, false);
+      if (currentTitle !== restoredTitle) document.title = restoredTitle;
+    };
+  }, []);
+  useEffect(() => {
+    updateNotificationFavicon(unread > 0);
+    const currentTitle = document.title;
+    const nextTitle = notificationTitleForUnreadState(currentTitle, unread > 0);
+    if (currentTitle !== nextTitle) document.title = nextTitle;
+  }, [unread]);
+  useEffect(() => {
+    if (!notifications.data || !notifications.isFetchedAfterMount) return;
+    const arrivals = trackNotificationArrivals(visualDetectedIds.current, notifications.data);
+    visualDetectedIds.current = arrivals.seenIds;
+    const hasNewUnread = arrivals.newIds.some(id =>
+      notifications.data?.some(notification => notification.id === id && !notification.readAt),
+    );
+    if (!hasNewUnread) return;
+    setNewNotificationArrived(true);
+    if (arrivalTimer.current !== null) window.clearTimeout(arrivalTimer.current);
+    arrivalTimer.current = window.setTimeout(() => {
+      setNewNotificationArrived(false);
+      arrivalTimer.current = null;
+    }, 900);
+  }, [notifications.data, notifications.isFetchedAfterMount]);
+  useEffect(() => () => {
+    if (arrivalTimer.current !== null) window.clearTimeout(arrivalTimer.current);
+    updateNotificationFavicon(false);
+  }, []);
   const getOrCreateAudioContext = (): AudioContext | null => {
     if (typeof window === 'undefined' || !window.AudioContext) {
       return null;
@@ -440,6 +521,7 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
       if (data.systemNotificationShown) {
         systemAlertIds.current.add(data.notificationId);
         suppressNotificationSoundId(getNotificationSoundState(userId), data.notificationId);
+        void queryClient.invalidateQueries({ queryKey: notificationQueryKey });
         return;
       }
       if (data.foreground) {
@@ -475,10 +557,35 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
       document.removeEventListener('keydown', onDocumentKeyDown);
     };
   }, [open]);
+  const broadcastReadStateChanged = () => {
+    if (crossTabChannel.current) {
+      crossTabChannel.current.postMessage({ type: 'notification-read-state-changed' });
+      return;
+    }
+    try {
+      localStorage.setItem(
+        `ibn-khaldoun-notifications-${userId}-changed`,
+        `${Date.now()}-${Math.random()}`,
+      );
+    } catch {
+      // The current tab still refreshes its own notifications.
+    }
+  };
   const read = async (id: number) => {
     try {
       await markRead.mutateAsync({ notificationId: id });
       await queryClient.invalidateQueries({ queryKey: notificationQueryKey });
+      broadcastReadStateChanged();
+    } catch {
+      await notifications.refetch();
+    }
+  };
+  const markAllAsRead = async () => {
+    if (!unread) return;
+    try {
+      await markAllRead.mutateAsync();
+      await queryClient.invalidateQueries({ queryKey: notificationQueryKey });
+      broadcastReadStateChanged();
     } catch {
       await notifications.refetch();
     }
@@ -520,12 +627,12 @@ function NotificationsInbox({ role, userId }: { role: string; userId: string }) 
     }
   }, [pushNotificationId, pushedNotification.data, pushedNotification.isError]);
   return <div ref={inboxRef} className="notification-inbox">
-    <button className="btn btn-outline notification-trigger" type="button" aria-label={`فتح الإشعارات، ${unread} غير مقروءة`} aria-expanded={open} aria-controls="notification-center" onClick={() => setOpen(value => !value)} data-testid="button-notification-center">
-      <Bell size={18} aria-hidden="true" /> <span>الإشعارات</span>
+    <button className={`btn btn-outline notification-trigger ${unread > 0 ? 'has-unread' : ''}`} type="button" title="الإشعارات" aria-label={`الإشعارات، ${unread} غير مقروءة`} aria-expanded={open} aria-controls="notification-center" onClick={() => setOpen(value => !value)} data-testid="button-notification-center">
+      <Bell className={`notification-bell ${unread > 0 ? 'has-unread' : ''} ${newNotificationArrived ? 'is-arriving' : ''}`} size={18} aria-hidden="true" />
       <span className={`notification-count ${unread > 0 ? 'has-unread' : 'is-zero'}`} aria-live="polite" data-testid="text-unread-notification-count">{unread}</span>
     </button>
     {open && <div id="notification-center" className="notification-popover" role="dialog" aria-label="مركز الإشعارات" dir="rtl">
-      <div className="notification-popover-heading"><strong>مركز الإشعارات</strong><span>{unread} غير مقروءة</span></div>
+      <div className="notification-popover-heading"><div><strong>مركز الإشعارات</strong><span>{unread} غير مقروءة</span></div>{unread > 0 && <button className="btn btn-quiet" type="button" onClick={() => void markAllAsRead()} disabled={markAllRead.isPending} data-testid="button-mark-all-notifications-read">قراءة الكل</button>}</div>
       <BrowserPushControl />
       {notifications.isLoading ? <p>جارٍ التحميل...</p> : notifications.isError ? <p role="alert">تعذّر تحميل الإشعارات.</p> : !notifications.data?.length ? <p>لا توجد إشعارات.</p> :
         notifications.data.map(notification => <button className={`notification-row ${notification.readAt ? 'is-read' : 'is-unread'}`} type="button" key={notification.id} onClick={() => void openNotification(notification)} data-testid={`button-notification-${notification.id}`}>

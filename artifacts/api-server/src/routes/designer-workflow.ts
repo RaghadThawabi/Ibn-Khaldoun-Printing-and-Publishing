@@ -18,6 +18,7 @@ import {
   ListDesignerRequestsParams,
   ListDesignerRequestsResponse,
   ListNotificationsResponse,
+  MarkAllNotificationsReadResponse,
   MarkNotificationReadParams,
   MarkNotificationReadResponse,
   RecordDesignRevisionDecisionBody,
@@ -1255,6 +1256,17 @@ router.get("/notifications", requireAppUser, async (req, res): Promise<void> => 
     readAt: row.readAt ? toIso(row.readAt) : null,
     createdAt: toIso(row.createdAt),
   }))));
+});
+
+router.post("/notifications/read-all", requireAppUser, async (req, res): Promise<void> => {
+  const updated = await db.update(appNotifications)
+    .set({ readAt: new Date() })
+    .where(and(
+      eq(appNotifications.recipientUserId, req.appUser!.id),
+      isNull(appNotifications.readAt),
+    ))
+    .returning({ id: appNotifications.id });
+  res.json(MarkAllNotificationsReadResponse.parse({ updatedCount: updated.length }));
 });
 
 router.get(

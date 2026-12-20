@@ -949,6 +949,11 @@ export interface AppNotification {
   createdAt: string;
 }
 
+export interface AllNotificationsReadResult {
+  /** @minimum 0 */
+  updatedCount: number;
+}
+
 export interface PushConfigResponse {
   enabled: boolean;
   /** @nullable */

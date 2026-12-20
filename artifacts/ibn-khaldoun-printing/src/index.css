@@ -390,12 +390,23 @@ span.designer-task-order:hover{text-decoration:none}
 .task-event-row { display: grid; gap: 4px; padding: 8px; border-radius: 8px; background: white; }
 .task-event-row small { color: #718080; }
 .notification-inbox { position: relative; }
-.notification-trigger { position: relative; min-height: 42px; padding-inline: 12px; }
+.notification-trigger { position: relative; min-width: 68px; min-height: 42px; padding-inline: 10px; gap: 8px; justify-content: center; }
+.notification-trigger.has-unread { border-color: #d9a49b; background: #fff8f6; }
+.notification-bell.has-unread { color: #a64434; }
+.notification-bell.is-arriving { animation: notification-bell-arrival 850ms ease-out; }
+@keyframes notification-bell-arrival {
+  0% { transform: rotate(0) scale(1); }
+  24% { transform: rotate(-14deg) scale(1.12); }
+  48% { transform: rotate(12deg) scale(1.12); }
+  72% { transform: rotate(-6deg) scale(1.04); }
+  100% { transform: rotate(0) scale(1); }
+}
 .notification-count { display: inline-grid; place-items: center; min-width: 21px; height: 21px; border-radius: 999px; padding: 0 5px; font-size: 11px; line-height: 1; font-variant-numeric: tabular-nums; }
 .notification-count.has-unread { background: #a64434; color: white; }
 .notification-count.is-zero { background: #e7ece7; color: #526662; }
 .notification-popover { position: absolute; z-index: 50; inset-inline-end: 0; top: calc(100% + 8px); width: min(360px, 90vw); max-height: 65vh; overflow: auto; display: grid; gap: 8px; padding: 14px; border: 1px solid #dce5df; border-radius: 12px; background: white; box-shadow: 0 12px 34px #203b4526; }
 .notification-popover-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 5px; }
+.notification-popover-heading > div { display: grid; gap: 3px; }
 .notification-popover-heading span { color: #718080; font-size: 12px; }
 .notification-row { display: grid; gap: 5px; padding: 11px; border: 1px solid #e5ebe6; border-radius: 9px; background: #f6faf6; color: #203b45; text-align: start; cursor: pointer; }
 .notification-row.is-unread { border-inline-start: 4px solid #286d64; background: #edf5ef; }
@@ -417,11 +428,12 @@ span.designer-task-order:hover{text-decoration:none}
 .pause-task-form label { color: #664d20; font-size: 13px; font-weight: 700; }
 .designer-task-card:focus { outline: 3px solid #83b6a6; outline-offset: 3px; }
 @media (max-width: 720px) { .notification-popover { position: fixed; inset-inline: 12px; top: 72px; width: auto; } }
+@media (prefers-reduced-motion: reduce) { .notification-bell.is-arriving { animation: none; } }
 @media (max-width: 700px) {
   .topbar { padding-inline: 12px; }
   .topbar > .inline:first-child { display: none; }
   .topbar > .inline:last-child { width: 100%; justify-content: space-between; }
-  .notification-trigger { min-height: 40px; padding-inline: 9px; gap: 6px; font-size: 13px; }
+  .notification-trigger { min-width: 64px; min-height: 40px; padding-inline: 9px; gap: 6px; font-size: 13px; }
 }
 .kanban-board-scroll { overflow-x: auto; padding-bottom: 10px; margin-bottom: 18px; -webkit-overflow-scrolling: touch; }
 .kanban-board-grid { display: grid; grid-template-columns: repeat(4, minmax(275px, 1fr)); gap: 14px; align-items: start; min-width: 1142px; }

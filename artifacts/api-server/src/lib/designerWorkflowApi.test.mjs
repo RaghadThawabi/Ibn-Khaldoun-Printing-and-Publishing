@@ -518,6 +518,50 @@ test("designer workflow API authorization, isolation, and approval contracts", a
     }),
   );
 
+  await t.test("marks all unread notifications read only for the authenticated recipient", () =>
+    withFixture(async (fixture) => {
+      const { item } = await fixture.createItem();
+      const designer = fixture.users.designerA;
+      const otherDesigner = fixture.users.designerOtherA;
+      const [first, second] = await db.insert(schema.appNotifications).values([
+        {
+          recipientUserId: designer.id,
+          actorUserId: fixture.users.admin.id,
+          itemId: item.id,
+          kind: "task_assigned",
+          message: "first unread notification",
+        },
+        {
+          recipientUserId: designer.id,
+          actorUserId: fixture.users.admin.id,
+          itemId: item.id,
+          kind: "task_cancelled",
+          message: "second unread notification",
+        },
+      ]).returning();
+      const [otherRecipient] = await db.insert(schema.appNotifications).values({
+        recipientUserId: otherDesigner.id,
+        actorUserId: fixture.users.admin.id,
+        itemId: item.id,
+        kind: "task_assigned",
+        message: "must remain unread for the other recipient",
+      }).returning();
+
+      const marked = await request(designer.id, "POST", "/notifications/read-all");
+      assert.equal(marked.status, 200);
+      assert.equal(marked.data.updatedCount, 2);
+      const saved = await db.select().from(schema.appNotifications)
+        .where(inArray(schema.appNotifications.id, [first.id, second.id, otherRecipient.id]));
+      assert.ok(saved.find((entry) => entry.id === first.id)?.readAt);
+      assert.ok(saved.find((entry) => entry.id === second.id)?.readAt);
+      assert.equal(saved.find((entry) => entry.id === otherRecipient.id)?.readAt, null);
+
+      const repeated = await request(designer.id, "POST", "/notifications/read-all");
+      assert.equal(repeated.status, 200);
+      assert.equal(repeated.data.updatedCount, 0);
+    }),
+  );
+
   await t.test("scopes push subscriptions to the authenticated user and rejects cross-origin mutations", () =>
     withFixture(async (fixture) => {
       const endpoint = `https://fcm.googleapis.com/send/${randomUUID()}`;
