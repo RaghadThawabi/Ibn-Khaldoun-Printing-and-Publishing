@@ -858,6 +858,7 @@ function OrderDetail() {
   const profile = useGetMyAppProfile();
   const role = profile.data?.user?.role || '';
   const isOrderCancelled = q.data?.orderExceptionStatus === 'cancelled';
+  const activeProductCount = (q.data?.items ?? []).filter(entry => !['cancelled', 'delivered'].includes(entry.status)).length;
   const canChangeOrderException = ['admin', 'order_reception'].includes(role);
   const canEditOrder = canChangeOrderException && !isOrderCancelled;
   const canAssignDesigner = canEditOrder;
@@ -1293,7 +1294,7 @@ function OrderDetail() {
                 {role === 'admin' && !isOrderCancelled && !['cancelled', 'delivered'].includes(item.status) && <div className="field">
                   <label>إجراء المنتج</label>
                   <button type="button" className="btn btn-danger" onClick={() => void updateItemValue(item.id, 'status', 'cancelled')} disabled={updateItem.isPending} data-testid={`button-cancel-product-${item.id}`}>إلغاء المنتج</button>
-                  <small>يلغي هذا المنتج فقط دون إلغاء الطلب بالكامل (يتطلب إدخال السبب).</small>
+                  <small>{activeProductCount <= 1 ? 'إلغاء آخر منتج نشط سيؤدي تلقائياً إلى إلغاء الطلب بالكامل (يتطلب إدخال السبب).' : 'يلغي هذا المنتج فقط ويبقي الطلب نشطاً طالما توجد منتجات نشطة أخرى (يتطلب إدخال السبب).'}</small>
                 </div>}
               </div>
               <OrderItemAddToPlate
