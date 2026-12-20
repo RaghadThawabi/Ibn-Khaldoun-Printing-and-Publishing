@@ -94,7 +94,11 @@ test("mobile active orders combine primary fields while retaining the unchanged 
   const orders = app.slice(app.indexOf("function Orders()"), app.indexOf("type ItemDraft"));
   assert.ok(orders.includes("{!showCancelled && <div className=\"orders-mobile-list\""));
   assert.ok(orders.includes('href={`/orders/${o.id}`} className="orders-mobile-card"'));
+  assert.ok(orders.includes('{showCancelled && <div className="orders-mobile-list cancelled-orders-mobile-list"'));
+  assert.ok(orders.includes('className="orders-mobile-card cancelled-orders-mobile-card"'));
   assert.ok(orders.includes("<ProductWorkflowBadge key={item.id} status={item.workflowStatus} />"));
+  assert.ok(orders.includes("تاريخ الإلغاء"));
+  assert.ok(orders.includes("سبب الإلغاء"));
   assert.ok(orders.includes("className={`table-wrap orders-desktop-table-wrap"));
   assert.ok(orders.includes("orders-cancelled-table-wrap"));
   for (const label of [
@@ -112,6 +116,7 @@ test("mobile active orders combine primary fields while retaining the unchanged 
     "الموعد المطلوب",
   ]) assert.ok(orders.includes(`<th>${label}</th>`), `desktop orders table must retain ${label}`);
   assert.ok(css.includes("@media(max-width:700px){\n  .orders-active-table-wrap{display:none}"));
+  assert.ok(css.includes(".orders-cancelled-table-wrap{display:none}"));
   assert.ok(css.includes("@media(max-width:359px){\n  .orders-mobile-card{grid-template-columns:repeat(2,minmax(0,1fr))"));
 });
 

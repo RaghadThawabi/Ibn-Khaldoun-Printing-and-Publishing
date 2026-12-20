@@ -800,6 +800,40 @@ function Orders() {
            </dl>
          </Link>)}
        </div>}
+       {showCancelled && <div className="orders-mobile-list cancelled-orders-mobile-list" aria-label="الطلبات الملغاة">
+         {q.data.map(o => <Link key={o.id} href={`/orders/${o.id}`} className="orders-mobile-card cancelled-orders-mobile-card" data-testid={`mobile-cancelled-order-${o.id}`}>
+           <dl className="orders-mobile-field orders-mobile-order-field">
+             <dt>الطلب / العميل</dt>
+             <dd>
+               <strong>{o.orderNumber}</strong>
+               <span>{o.customer.name}</span>
+               <span className="badge badge-red">الطلب ملغي</span>
+             </dd>
+           </dl>
+           <dl className="orders-mobile-field">
+             <dt>الفرع / المنتجات</dt>
+             <dd>
+               <strong>{o.branch.name}</strong>
+               <ul>{o.workflowItems.map(item => <li key={item.id}>{item.productName}</li>)}</ul>
+               {!o.workflowItems.length && <span className="board-no-products">لا توجد منتجات.</span>}
+             </dd>
+           </dl>
+           <dl className="orders-mobile-field">
+             <dt>حالة المنتجات</dt>
+             <dd className="orders-mobile-statuses">
+               {o.workflowItems.map(item => <ProductWorkflowBadge key={item.id} status={item.workflowStatus} />)}
+               {!o.workflowItems.length && <span className="board-no-products">—</span>}
+             </dd>
+           </dl>
+           <dl className="orders-mobile-field orders-mobile-cancellation-field">
+             <dt>بيانات الإلغاء</dt>
+             <dd>
+               <span><small>تاريخ الإلغاء</small>{o.cancelledAt ? niceDate(o.cancelledAt) : '—'}</span>
+               <span><small>سبب الإلغاء</small>{o.cancellationReason || '—'}</span>
+             </dd>
+           </dl>
+         </Link>)}
+       </div>}
        <div className={`table-wrap orders-desktop-table-wrap ${showCancelled ? 'orders-cancelled-table-wrap' : 'orders-active-table-wrap'}`}><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الفرع</th><th>حالة المنتجات</th><th>المصمم</th><th>المسؤول</th><th>الموعد المطلوب</th>{showCancelled && <><th>تاريخ الإلغاء</th><th>سبب الإلغاء</th></>}</tr></thead><tbody>{q.data.map(o => {
          const assignedDesigners = [...new Set(o.workflowItems.map(item => item.designerName?.trim()).filter(Boolean))];
          return <tr key={o.id} data-clickable="true" onClick={() => setLocation(`/orders/${o.id}`)} data-testid={`row-order-${o.id}`}><td style={{ fontWeight: 700, color: '#286d64' }}>{o.orderNumber}{o.orderExceptionStatus !== 'none' && <div><span className={`badge ${o.orderExceptionStatus === 'cancelled' ? 'badge-red' : 'badge-warn'}`}>{o.orderExceptionStatus === 'cancelled' ? 'الطلب ملغي' : 'الطلب معلّق'}</span></div>}</td><td>{o.customer.name}</td><td>{o.branch.name}</td><td><div className="workflow-product-list">{o.workflowItems.map(item => <div className="workflow-product-row" key={item.id}><span>{item.productName}</span><ProductWorkflowBadge status={item.workflowStatus} /></div>)}{!o.workflowItems.length && <span className="board-no-products">لا توجد منتجات.</span>}</div></td><td>{assignedDesigners.length ? assignedDesigners.join('، ') : 'غير معيّن'}</td><td>{o.responsibleUser ? [o.responsibleUser.firstName, o.responsibleUser.lastName].filter(Boolean).join(' ') || o.responsibleUser.email : 'غير معيّن'}</td><td>{niceDate(o.requestedDeliveryDate)}</td>{showCancelled && <><td>{o.cancelledAt ? niceDate(o.cancelledAt) : '—'}</td><td>{o.cancellationReason || '—'}</td></>}</tr>;
